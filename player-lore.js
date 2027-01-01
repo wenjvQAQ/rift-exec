@@ -27,7 +27,9 @@
     2021: { spring: 'GZH', summer: 'WHY' },
     2022: { spring: 'GZH', summer: 'SHC' },
     2023: { spring: 'SHC', summer: 'SHC' },
-    2024: { spring: 'BJD', summer: 'BJD' }
+    2024: { spring: 'BJD', summer: 'BJD' },
+    2025: { s1: 'SZB', s2: 'XME', s3: 'BJD' },
+    2026: { s1: 'BJD', s2: 'BJD', s3: 'XME' }
   };
   const MSI_CHAMPS_LPL = { 2015: 'WHY', 2018: 'GZH', 2021: 'GZH', 2022: 'GZH', 2023: 'SHC' };
 
@@ -323,7 +325,7 @@
     ['Tarzan', P(1999, KR, 2017, ['Lee Sin', 'Graves', 'Sejuani', 'Jarvan IV'],
       'GRF 天才打野，峡谷之巅路人王出身，长期稳居韩服前列；2021 年加盟 LNG 打进世界赛，后在 WBG、AL 保持顶尖竞争力。',
       [[2017, 2019, 'GRF', 'Griffin', 'LCK'], [2020, 2022, 'LNG', 'LNG Esports（LNG 前身 LNG 于 2021 正式进入 LPL）', 'LPL'], [2023, 2023, 'GEN', '自由调整后加盟 WBG（2024）', 'LCK'], [2024, 2024, 'HZX', 'Weibo Gaming', 'LPL'], [2025, 2026, 'XME', 'Anyone\'s Legend', 'LPL']],
-      [H_L(2025, 'LPL 第一赛段优胜', 'AL')], [2019, 2024, 88])],
+      [H_A(2025, 'LPL 第二赛段 FMVP', 'AL'), H_A(2026, 'LPL 年度总决赛 FMVP', 'AL')], [2019, 2024, 88])],
 
     // ===================== LPL 传奇与明星 =====================
     ['Uzi', P(1997, CN, 2013, ['Vayne', 'Kai\'Sa', 'Lucian', 'Caitlyn'],
@@ -365,7 +367,7 @@
     ['Viper', P(1999, KR, 2018, ['Kai\'Sa', 'Lucian', 'Aphelios', 'Ezreal'],
       'GRF 出道的天才 AD，2021 年加盟 EDG 组成“代练级”下路，S11 全球总决赛冠军成员，后回韩国效力 HLE，2026 年重返 LPL 加盟 BLG。',
       [[2017, 2019, 'GRF', 'Griffin', 'LCK'], [2021, 2021, 'EDG', 'EDward Gaming', 'LPL'], [2022, 2025, 'HLE', 'Hanwha Life Esports', 'LCK'], [2026, 2026, 'BLG', 'Bilibili Gaming', 'LPL']],
-      [H_W(2021, 'EDG'), H_L(2021, 'LPL 夏季赛冠军', 'EDG'), H_F(2025, 'HLE'), H_F(2026, 'BLG')], [2021, 2024, 89])],
+      [H_W(2021, 'EDG'), H_L(2021, 'LPL 夏季赛冠军', 'EDG'), H_F(2025, 'HLE'), H_F(2026, 'BLG'), H_W(2026, 'BLG')], [2021, 2024, 89])],
     ['Xiaohu', P(1998, CN, 2014, ['Ryze', 'Azir', 'Orianna', 'Zoe'],
       '春之虎帝。LPL 三届 MSI 冠军中单（2018、2021、2022），国产中单荣誉天花板，既能玩大核也能玩工具人中单，后转型上单仍拿 MSI 冠军，再回中路效力 RNG 与 WBG。',
       [[2014, 2014, 'GT', 'Gamtee（GT 战队）', 'LPL'], [2015, 2022, 'RNG', 'Royal Never Give Up', 'LPL'], [2023, 2026, 'WBG', 'Weibo Gaming', 'LPL']],
@@ -389,7 +391,7 @@
     ['JackeyLove', P(2000, CN, 2018, ['Kai\'Sa', 'Lucian', 'Jhin', 'Draven'],
       'S8 最年轻的全球总决赛冠军 ADC。未到年龄时在 IG 直播与青训苦等两年，2018 年上场即随 IG 夺得 S8 世界冠军（赌上职业生涯的闪现），2019 LPL 春冠后转会 TES 成为绝对核心，后又夺 2020 MSC 与夏季赛冠军。',
       [[2016, 2017, 'IG-Y', 'Invictus Gaming 青训 / 直播（未满年龄未上场）', 'LPL'], [2018, 2019, 'IG', 'Invictus Gaming', 'LPL'], [2020, 2026, 'TES', 'Top Esports', 'LPL']],
-      [H_W(2018, 'iG'), H_L(2019, 'LPL 春季赛冠军', 'iG'), H_L(2020, 'LPL 夏季赛冠军', 'TES')], [2018, 2022, 90])],
+      [H_W(2018, 'iG'), H_L(2019, 'LPL 春季赛冠军', 'iG'), H_L(2020, 'LPL 夏季赛冠军', 'TES'), H_A(2025, 'LPL 第一赛段 FMVP', 'TES')], [2018, 2022, 90])],
     ['Baolan', P(1999, CN, 2016, ['洛', '布隆', '塔姆', '锤石'],
       'S8 全球总决赛冠军辅助，洛的冠军皮肤拥有者，IG 完全体五人组拼图之一，与 JackeyLove 多年下路搭档默契深厚。',
       [[2016, 2021, 'IG', 'Invictus Gaming', 'LPL'], [2023, 2023, 'UP', 'Ultra Prime', 'LPL']],
@@ -417,7 +419,7 @@
     ['knight', P(2000, CN, 2018, ['Orianna', 'LeBlanc', 'Akali', 'Ahri'],
       '黄金左手，LPL 天赋最顶级的中单之一。2018 年出道于 TES（前身 TOP），多次单杀秀惊艳赛场，后效力 JDG 夺 2023 MSI 冠军与 LPL 春夏双冠，再回 BLG 统治联赛。',
       [[2018, 2019, 'TES', 'Top Esports / Topsports Gaming（早期 TOP）', 'LPL'], [2020, 2021, 'TES', 'Top Esports', 'LPL'], [2022, 2023, 'JDG', 'JDG Gaming', 'LPL'], [2024, 2026, 'BLG', 'Bilibili Gaming', 'LPL']],
-      [H_M(2023, 'JDG'), H_L(2023, 'LPL 春季赛、夏季赛冠军', 'JDG'), H_L(2024, 'LPL 春季赛、夏季赛冠军', 'BLG'), H_F(2026, 'BLG')], [2020, 2025, 90])],
+      [H_M(2023, 'JDG'), H_L(2023, 'LPL 春季赛、夏季赛冠军', 'JDG'), H_L(2024, 'LPL 春季赛、夏季赛冠军', 'BLG'), H_F(2026, 'BLG'), H_W(2026, 'BLG'), H_A(2025, 'LPL 总决赛 FMVP', 'BLG'), H_A(2026, 'LPL 第二赛段 FMVP', 'BLG')], [2020, 2025, 90])],
     ['369', P(2001, CN, 2019, ['Jayce', 'Renekton', 'Ornn', 'K\'Sante'],
       'TES 与 JDG 的明星上单，从“拉扯圣经”到 JDG 2023 大满贯之旅的绝对核心上单，英雄池覆盖重装、坦克与战士。',
       [[2019, 2021, 'TES', 'Top Esports', 'LPL'], [2022, 2023, 'JDG', 'JDG Gaming', 'LPL'], [2024, 2026, 'TES', 'Top Esports', 'LPL']],
@@ -425,7 +427,7 @@
     ['Bin', P(2003, CN, 2020, ['Aatrox', 'Jax', 'Gwen', 'Fiora'],
       '国产进攻上单旗帜，S10 全球总决赛决赛剑姬五杀名震天下（SN 亚军），后效力 BLG 夺得 2023 MSI 亚军、2024 LPL 春夏双冠与 2024 MSI 参赛席位，血性十足。',
       [[2020, 2021, 'SN', 'Suning Gaming', 'LPL'], [2022, 2022, 'RNG', 'Royal Never Give Up（2022 春随队夺春冠与 MSI）', 'LPL', '2022 春'], [2022, 2026, 'BLG', 'Bilibili Gaming', 'LPL', '2022 夏起']],
-      [H_M(2022, 'RNG'), H_L(2022, 'LPL 春季赛冠军', 'RNG'), H_L(2024, 'LPL 春季赛、夏季赛冠军', 'BLG'), H_F(2026, 'BLG'), H_A(2026, '全球先锋赛 FMVP', 'BLG')], [2020, 2025, 89])],
+      [H_M(2022, 'RNG'), H_L(2022, 'LPL 春季赛冠军', 'RNG'), H_L(2024, 'LPL 春季赛、夏季赛冠军', 'BLG'), H_F(2026, 'BLG'), H_W(2026, 'BLG'), H_A(2026, '全球先锋赛 FMVP', 'BLG'), H_A(2026, 'LPL 第一赛段 FMVP', 'BLG')], [2020, 2025, 89])],
     ['Kanavi', P(2000, KR, 2019, ['Nidalee', 'Graves', 'Lee Sin', 'Vi'],
       'JDG 野核发动机，从 GRG 转会京东后迅速成长为 LPL 顶级打野，2020 LPL 春冠、2022/2023 联赛冠军与 2023 MSI 冠军核心成员。',
       [[2019, 2024, 'JDG', 'JDG Gaming（早期 GRG 青训）', 'LPL'], [2025, 2026, 'HLE', 'Hanwha Life Esports', 'LCK']],
@@ -449,11 +451,11 @@
     ['ON', P(2003, CN, 2021, ['洛', '锤石', '蕾欧娜', '巴德'],
       'BLG 首发辅助，打法极具想象力与侵略性，随 BLG 夺得 2024 LPL 春夏双冠并打入 S14 决赛。',
       [[2021, 2021, 'SN', 'Suning Gaming（WBG 前身）', 'LPL'], [2022, 2022, 'WBG', 'Weibo Gaming', 'LPL'], [2023, 2026, 'BLG', 'Bilibili Gaming', 'LPL']],
-      [H_L(2024, 'LPL 春季赛、夏季赛冠军', 'BLG'), H_F(2026, 'BLG')], [2023, 2025, 87])],
+      [H_L(2024, 'LPL 春季赛、夏季赛冠军', 'BLG'), H_F(2026, 'BLG'), H_W(2026, 'BLG')], [2023, 2025, 87])],
     ['Xun', P(2002, CN, 2021, ['Nidalee', 'Kindred', 'Lee Sin', 'Graves'],
       'IG 与 BLG 主力打野，招牌豹女与千珏，BLG 2024 春夏双冠成员之一，后转会 JDG。',
       [[2021, 2023, 'IG', 'Invictus Gaming', 'LPL'], [2024, 2024, 'BLG', 'Bilibili Gaming', 'LPL'], [2025, 2025, 'JDG', 'JDG Gaming', 'LPL'], [2026, 2026, 'BLG', 'Bilibili Gaming', 'LPL']],
-      [H_L(2024, 'LPL 夏季赛冠军', 'BLG'), H_F(2026, 'BLG')], [2023, 2024, 87])],
+      [H_L(2024, 'LPL 夏季赛冠军', 'BLG'), H_F(2026, 'BLG'), H_W(2026, 'BLG')], [2023, 2024, 87])],
     ['GALA', P(2001, CN, 2019, ['Kai\'Sa', 'Aphelios', 'Jinx', 'Ezreal'],
       'RNG 两代 MSI 冠军主力 AD（2021、2022），卡莎一飞冲天名场面缔造者，后效力 LNG 与 IG。',
       [[2019, 2020, 'DMO', 'DMO（前 SDG）', 'LPL'], [2020, 2022, 'RNG', 'Royal Never Give Up', 'LPL'], [2023, 2025, 'LNG', 'LNG Esports（后加盟 IG）', 'LPL']],
@@ -832,8 +834,12 @@
           const lc = LPL_CHAMPS[y];
           if (lc) {
             const ck = canon(n);
-            if (lc.spring === cid && playerInClubSplit(n, y, 'spring', cid)) addAutoHonor(ck, { year: y, type: 'league', title: `${y} LPL 春季赛冠军`, team: meta.name });
-            if (lc.summer === cid && playerInClubSplit(n, y, 'summer', cid)) addAutoHonor(ck, { year: y, type: 'league', title: `${y} LPL 夏季赛冠军`, team: meta.name });
+            const SPLIT_TITLES = { spring: '春季赛', summer: '夏季赛', s1: '第一赛段', s2: '第二赛段', s3: '第三赛段 / 年度总决赛' };
+            Object.keys(lc).forEach(function (sp) {
+              if (lc[sp] !== cid) return;
+              if ((sp === 'spring' || sp === 'summer') && !playerInClubSplit(n, y, sp, cid)) return;
+              addAutoHonor(ck, { year: y, type: 'league', title: `${y} LPL ${SPLIT_TITLES[sp] || sp}冠军`, team: meta.name });
+            });
           }
           if (MSI_CHAMPS_LPL[y] === cid) {
             addAutoHonor(canon(n), { year: y, type: 'msi', title: `${y} 季中冠军赛冠军`, team: meta.name });
@@ -850,21 +856,18 @@
     Object.keys(LPL_CHAMPS).forEach(function (ys) {
       const y = Number(ys), lc = LPL_CHAMPS[y];
       if (beforeYear != null && y >= Number(beforeYear)) return;
-      ['spring', 'summer'].forEach(function (sp) {
+      const SPLIT_TITLES = { spring: '春季赛', summer: '夏季赛', s1: '第一赛段', s2: '第二赛段', s3: '第三赛段 / 年度总决赛' };
+      Object.keys(lc).forEach(function (sp) {
         const cid = lc[sp]; if (!cid) return;
         const meta = clubLabelFor(cid, y);
-        rows.push({ year: y, label: sp === 'spring' ? '春季赛' : '夏季赛', cid: cid, code: meta.code, name: meta.name });
+        rows.push({ year: y, label: SPLIT_TITLES[sp] || sp, cid: cid, code: meta.code, name: meta.name });
       });
     });
-    [
-      { year: 2025, label: '第二赛段', cid: 'XME' },
-      { year: 2025, label: '年度总冠军（第三赛段）', cid: 'BJD' }
-    ].forEach(function (x) {
-      if (beforeYear != null && x.year >= Number(beforeYear)) return;
-      const meta = clubLabelFor(x.cid, x.year);
-      rows.push({ year: x.year, label: x.label, cid: x.cid, code: meta.code, name: meta.name });
-    });
-    return rows.sort(function (a, b) { return a.year - b.year || a.label.localeCompare(b.label); });
+    const seen = {};
+    return rows.filter(function (r) {
+      const k = r.year + '|' + r.label + '|' + r.cid;
+      if (seen[k]) return false; seen[k] = true; return true;
+    }).sort(function (a, b) { return a.year - b.year || a.label.localeCompare(b.label); });
   }
   function clubLplTitles(cid, code, beforeYear) {
     const fam = clubFamily(cid, code);
@@ -877,7 +880,8 @@
   const WORLDS_LPL_WINNERS = {
     2018: { club: 'XAC', members: ['TheShy', 'Duke', 'Ning', 'Rookie', 'JackeyLove', 'Baolan'], name: 'iG' },
     2019: { club: 'CSX', members: ['GimGoon', 'Tian', 'Doinb', 'Lwx', 'Crisp'], name: 'FPX' },
-    2021: { club: 'WHY', members: ['Flandre', 'Jiejie', 'Scout', 'Viper', 'Meiko', 'JunJia'], name: 'EDG' }
+    2021: { club: 'WHY', members: ['Flandre', 'Jiejie', 'Scout', 'Viper', 'Meiko', 'JunJia'], name: 'EDG' },
+    2026: { club: 'BJD', members: ['Bin', 'Xun', 'knight', 'Viper', 'ON'], name: 'BLG' }
   };
   Object.keys(WORLDS_LPL_WINNERS).forEach(function (ys) {
     const y = Number(ys), w = WORLDS_LPL_WINNERS[y];
@@ -888,9 +892,9 @@
 
   const IR = global.RiftIntlRosters;
   const INTL_WINNER_TEAMS = {
-    firststand: { 2025: ['HLE'] },
-    msi: { 2016: ['SKT'], 2017: ['SKT'], 2019: ['G2'], 2024: ['GEN'], 2025: ['GEN'] },
-    worlds: { 2013: ['SKT'], 2014: ['SSW'], 2015: ['SKT'], 2016: ['SKT'], 2017: ['SSG'], 2020: ['DWG'], 2022: ['DRX'], 2023: ['T1'], 2024: ['T1'] }
+    firststand: { 2025: ['HLE'], 2026: ['BLG'] },
+    msi: { 2016: ['SKT'], 2017: ['SKT'], 2019: ['G2'], 2024: ['GEN'], 2025: ['GEN'], 2026: ['HLE'] },
+    worlds: { 2013: ['SKT'], 2014: ['SSW'], 2015: ['SKT'], 2016: ['SKT'], 2017: ['SSG'], 2020: ['DWG'], 2022: ['DRX'], 2023: ['T1'], 2024: ['T1'], 2025: ['T1'], 2026: ['BLG'] }
   };
   if (IR && IR.data) {
     Object.keys(IR.data).forEach(function (ys) {
@@ -1014,8 +1018,7 @@
     }
     (AUTO_HONORS[ck] || []).forEach(function (h) {
       const exists = honors.some(function (x) {
-        if (x.year !== h.year || x.type !== h.type) return false;
-        return true;
+        return x.year === h.year && x.type === h.type && x.title === h.title;
       });
       if (!exists) honors.push(Object.assign({ manual: false }, h));
     });

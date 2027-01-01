@@ -1,5 +1,7 @@
 # 峡谷操盘手 · RIFT EXEC
 
+> **在线试玩（GitHub Pages）**：https://wenjvqaq.github.io/rift-exec/ ｜ 源码仓库：https://github.com/wenjvQAQ/rift-exec
+
 一款纯前端、零构建、可直接离线游玩的 **LOL 电竞战队经理模拟器**。覆盖 **2013–2026** 年代演化、LPL 与次级联赛（LSPL / LDL）、真实历史名单与队标、国际赛（MSI / 全球总决赛）、青训、转会、退役、俱乐部运营，以及逐分钟推进的**涌现式团战模拟引擎**与**音效 / 语音解说 / 自定义语音包**。
 
 ## 功能亮点

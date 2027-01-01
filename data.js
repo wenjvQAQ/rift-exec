@@ -54,7 +54,7 @@
     {
       id: 'lpl', name: '接手 LPL 俱乐部', en: 'TAKE OVER AN LPL CLUB', glyph: '掌',
       tag: '即插即战 · 顶级联赛',
-      desc: '从 12 支 LPL 俱乐部中选择一家接手，替换原经理，立刻面对冠军与董事会的双重压力。',
+      desc: '从当年真实的 LPL 参赛俱乐部中选择一家接手（按赛季还原真实参赛规模，如 2024 年完整 17 队），替换原经理，立刻面对冠军与董事会的双重压力。',
       lead: '阵容、薪资、战术体系全部继承，你要做的是在现有基础上交出成绩。',
       league: 'lpl'
     }
@@ -76,7 +76,7 @@
   // 自建俱乐部门槛：仅 LSPL 时代可自建（LSPL 2014-2017，LDL 自 2018 起不再开放）
   function customClubAllowed(year) { return !year || (year >= 2014 && year <= LEAGUES.secondary.lsplUntil); }
 
-  /* ------------------------------ 12 支 LPL 俱乐部 ------------------------------ */
+  /* ------------------------------ 俱乐部基础模板（ID 稳定兼容存档；LPL 年度队数由 CLUB_LINEAGE 决定） ------------------------------ */
   // code 为对外显示的联盟简称，id 为存档兼容用的内部标识
   const TEAMS = [
     {
@@ -226,7 +226,7 @@
   ];
 
   /* ------------------------------ 次级联赛（LDL）队伍 ------------------------------ */
-  // 11 支 AI 队伍 + 玩家自建队 = 12 队，与 LPL 共用同一套 22 轮双循环赛制
+  // 次级联赛 11 支 AI 队伍 + 玩家自建队 = 12 队（22 轮双循环）；LPL 队数与周数按年份真实规模变化
   const SECONDARY_TEAMS = [
     { id: 'LNB', code: 'NBW', name: 'Ningbo Waves', en: 'NINGBO WAVES', city: 'Ningbo', glyph: 'N', colors: { primary: '#3B9AD8', secondary: '#13293C' }, tier: 'D', tierLabel: '发展联赛', rep: 2.0, baseOvr: 68.4, starRole: 'MID', cash: 1200, fanbase: 34, initialChem: 56, facilities: { training: 1, analysis: 1, medical: 1, academy: 1, business: 1 }, targetRank: 4, targetFinish: 3, financeTarget: 900, arena: 'Ningbo · Waves Hall', motto: '后浪推前浪', desc: '发展联赛的老牌劲旅，擅长培养中单。', tactics: { style: 'teamfight', tempo: 'standard', focus: 'mid' }, subRoles: ['TOP', 'JGL', 'SUP'] },
     { id: 'LFS', code: 'FSL', name: 'Foshan Lions', en: 'FOSHAN LIONS', city: 'Foshan', glyph: 'F', colors: { primary: '#E06C3C', secondary: '#3A1B10' }, tier: 'D', tierLabel: '发展联赛', rep: 1.9, baseOvr: 67.6, starRole: 'TOP', cash: 1120, fanbase: 32, initialChem: 55, facilities: { training: 1, analysis: 1, medical: 1, academy: 2, business: 1 }, targetRank: 4, targetFinish: 3, financeTarget: 850, arena: 'Foshan · Lions Hall', motto: '醒狮出山', desc: '上野对抗强硬，青训投入在次级联赛中少见。', tactics: { style: 'early', tempo: 'aggressive', focus: 'top' }, subRoles: ['JGL', 'MID', 'SUP'] },
@@ -284,7 +284,7 @@
     'Rain','TANK','Ohq','Beast','Ella','Athena','Raphael','Republic','Ggoong','UCAL','Burdol','Rich','deokdam',
     'Kingen','Morgan','ADD','Avoidless','BuLLDoG','Chieftain','Croco','Flawless','Fury','gideon','Grizzly','Guwon',
     'Hena','Heru','Holder','HOYA','Jinoo','Juhan','Kael','Karis','Moham','Plex','Poss','Ray','Ruby','SamD',
-    'SeTab','Taeyoon','Yoon','Zet'
+    'SeTab','Taeyoon','Yoon','Zet','VicLa','yolo'
   ];
   const KR_HANDLES = KR_LPL_NAMES.slice();
   // LMS / 港澳台赛区注册选手：按 LPL 官方规则占用外援名额（非国籍含义）
@@ -594,12 +594,16 @@
 
   /* ======================================================================
      年份体系与俱乐部谱系（按真实 LPL 历史核对）
-     - 每年联赛名单由该年活跃俱乐部 + 补位新军动态生成
+     - LPL 每年参赛规模遵循真实历史：2013-2014 为 8 队，2015 扩为 12 队，2018 为 14 队，
+       2019 为 16 队，2020-2024 为 17 队，2025（RA 退出）为 16 队，2026（RNG/FPX 退出）为 14 队。
+     - 联赛池只放当年真实活跃俱乐部，不再按声望砍成固定 12 支、也不用虚构英文新军凑数；
+       2015-2017 因春夏季升降级名单不同，年度代表名录收录当年出战过的真实核心俱乐部。
      - 俱乐部可更名 / 迁城 / 加入 / 退出；真实首发见 rosters.js
      ====================================================================== */
   const YEAR_MIN = 2013;
   const YEAR_MAX = 2026;
   const YEAR_LIST = (() => { const a = []; for (let y = YEAR_MIN; y <= YEAR_MAX; y++) a.push(y); return a; })();
+  // 次级联赛默认队数（LSPL/LDL 仍为 11 AI + 1 自建 = 12 队）；LPL 队数按年份由 leaguePoolForYear 决定
   const LEAGUE_SIZE = 12;
   const DEFAULT_START_YEAR = 2024;
 
@@ -616,13 +620,14 @@
     { id: 'LGD', code: 'LGD', name: 'LGD Gaming',            city: 'Hangzhou',   glyph: 'L', from: 2014, to: null, rep: 3.1, base: 74.5, curve: [[2013,-0.5],[2015,5.5],[2017,-1.0],[2020,-1.5]], star: 'MID', style: 'balanced',  tempo: 'flexible',   focus: 'mid', colors: { primary: '#C24A4A', secondary: '#2C1113' } },
     { id: 'PE',  code: 'PE',  name: 'Positive Energy',      city: 'Shanghai',   glyph: 'P', from: 2013, to: 2014, rep: 2.4, base: 71.0, curve: [[2013,7.5],[2014,1.0]], star: 'JGL', style: 'early',     tempo: 'aggressive', focus: 'top', colors: { primary: '#4E9E68', secondary: '#152C1C' } },
     { id: 'EP',  code: 'EP',  name: 'Energy Pacemaker',     city: 'Wuhan',      glyph: 'E', from: 2013, to: 2015, rep: 2.2, base: 69.0, star: 'TOP', style: 'teamfight', tempo: 'standard',   focus: 'mid', colors: { primary: '#5C7FC4', secondary: '#17233C' } },
+    { id: 'M3',  code: 'M3',  name: 'Master3',              city: 'Shanghai',   glyph: 'M', from: 2015, to: 2016, rep: 2.5, base: 70.0, curve: [[2015,0.0],[2016,-2.0]], star: 'TOP', style: 'teamfight', tempo: 'standard', focus: 'top', colors: { primary: '#8E5BC4', secondary: '#211336' } },
     { id: 'WHY', code: 'EDG', name: 'Edward Gaming',        city: 'Shanghai',   glyph: 'E', from: 2014, to: null, rep: 4.6, base: 81.0, curve: [[2014,1.0],[2016,2.0],[2017,2.5],[2019,-0.5],[2021,3.5],[2023,-1.5]], star: 'MID', style: 'macro',     tempo: 'standard',   focus: 'mid' },
     { id: 'VG',  code: 'VG',  name: 'Vici Gaming',          city: 'Shanghai',   glyph: 'V', from: 2015, to: 2020, rep: 2.8, base: 71.5, curve: [[2015,-1.0],[2017,-1.5]], star: 'JGL', style: 'early',     tempo: 'aggressive', focus: 'jgl', colors: { primary: '#7B62D6', secondary: '#1E1740' } },
     { id: 'SHC', code: 'JDG', name: 'JD Gaming',            city: 'Beijing',    glyph: 'J', from: 2015, to: null, rep: 5.0, base: 84.0, curve: [[2015,-4.0],[2017,-5.0],[2019,-2.5],[2020,1.0],[2021,-2.0],[2022,2.0],[2023,2.0],[2024,-1.0]], star: 'MID', style: 'macro',     tempo: 'standard',   focus: 'mid',
       // 2015–2016 以 Qiao Gu Reapers 参赛，2017 被京东收购更名 JD Gaming（同 id 折叠别名链）
       aliases: [{ from: 2015, to: 2016, code: 'QG', name: 'Qiao Gu Reapers', city: 'Shanghai', glyph: 'Q', rep: 3.0, base: 73.5, star: 'MID', style: 'teamfight', tempo: 'standard', focus: 'mid', colors: { primary: '#D1453F', secondary: '#361210' } }] },
-    { id: 'IM',  code: 'IM',  name: 'I May',                city: 'Shanghai',   glyph: 'M', from: 2016, to: 2016, rep: 2.7, base: 72.0, curve: [[2016,-1.0],[2017,-1.0]], star: 'SUP', style: 'macro',     tempo: 'standard',   focus: 'bot', colors: { primary: '#3B7FD4', secondary: '#12253F' } },
-    { id: 'BJD', code: 'BLG', name: 'Bilibili Gaming',      city: 'Shanghai',   glyph: 'B', from: 2017, to: null, rep: 5.0, base: 83.2, curve: [[2017,-6.0],[2019,-4.0],[2021,-2.0],[2022,-2.5],[2023,1.0],[2024,3.5]], star: 'ADC', style: 'early',     tempo: 'aggressive', focus: 'bot' },
+    { id: 'IM',  code: 'IM',  name: 'I May',                city: 'Shanghai',   glyph: 'M', from: 2016, to: 2017, rep: 2.7, base: 72.0, curve: [[2016,-1.0],[2017,-1.0]], star: 'SUP', style: 'macro',     tempo: 'standard',   focus: 'bot', colors: { primary: '#3B7FD4', secondary: '#12253F' } },
+    { id: 'BJD', code: 'BLG', name: 'Bilibili Gaming',      city: 'Shanghai',   glyph: 'B', from: 2018, to: null, rep: 5.0, base: 83.2, curve: [[2018,-6.0],[2019,-4.0],[2021,-2.0],[2022,-2.5],[2023,1.0],[2024,3.5]], star: 'ADC', style: 'early',     tempo: 'aggressive', focus: 'bot' },
     { id: 'CDR', code: 'LNG', name: 'LNG Esports',          city: 'Suzhou',     glyph: 'L', from: 2015, to: null, rep: 4.1, base: 79.0, curve: [[2016,-3.0],[2018,-2.0],[2021,0.5],[2023,2.5],[2024,-1.0]], star: 'JGL', style: 'scaling',   tempo: 'standard',   focus: 'bot',
       aliases: [{ from: 2015, to: 2018, code: 'SS', name: 'Snake Esports', city: 'Chongqing', glyph: 'S' }] },
     { id: 'SZB', code: 'TES', name: 'Top Esports',          city: 'Shanghai',   glyph: 'T', from: 2017, to: null, rep: 4.5, base: 82.0, curve: [[2017,-5.0],[2019,-1.0],[2020,3.0],[2022,1.5],[2024,1.5]], star: 'JGL', style: 'teamfight', tempo: 'aggressive', focus: 'mid',
@@ -637,19 +642,20 @@
       aliases: [{ from: 2023, to: null, code: 'NIP', name: 'Ninjas in Pyjamas', city: 'Shenzhen', glyph: 'N' }], colors: { primary: '#2FA98C', secondary: '#0E312A' } },
     { id: 'DMO', code: 'DMO', name: 'Dominus Esports',     city: 'Beijing',    glyph: 'D', from: 2019, to: 2020, rep: 2.5, base: 70.5, curve: [[2019,-0.5]], star: 'JGL', style: 'early',     tempo: 'aggressive', focus: 'jgl', colors: { primary: '#D08A4E', secondary: '#392313' },
       aliases: [{ from: 2019, to: 2019, code: 'SDG', name: 'SinoDragon Gaming', city: 'Chongqing', glyph: 'S' }] },
-    { id: 'ES',  code: 'ES',  name: 'EStar Gaming',         city: 'Wuhan',      glyph: 'E', from: 2020, to: 2021, rep: 2.6, base: 71.0, curve: [[2020,-0.5]], star: 'SUP', style: 'teamfight', tempo: 'aggressive', focus: 'mid', colors: { primary: '#D4669C', secondary: '#3A162A' } },
+    // eStar 于 2020 赛季征战 LPL，2021 起其 LPL 席位由 Ultra Prime（UP）接手
+    { id: 'ES',  code: 'ES',  name: 'EStar Gaming',         city: 'Wuhan',      glyph: 'E', from: 2020, to: 2020, rep: 2.6, base: 71.0, curve: [[2020,-0.5]], star: 'SUP', style: 'teamfight', tempo: 'aggressive', focus: 'mid', colors: { primary: '#D4669C', secondary: '#3A162A' } },
     { id: 'TT',  code: 'TT',  name: 'ThunderTalk Gaming',   city: 'Guangzhou',  glyph: 'T', from: 2021, to: null, rep: 2.9, base: 72.5, curve: [[2021,-1.0]], star: 'MID', style: 'early',     tempo: 'aggressive', focus: 'top', colors: { primary: '#7D8CA6', secondary: '#1E2531' } },
     { id: 'HZX', code: 'WBG', name: 'Weibo Gaming',         city: 'Beijing',    glyph: 'W', from: 2022, to: null, rep: 4.4, base: 81.0, curve: [[2022,-1.0],[2023,0.5],[2024,2.0]], star: 'TOP', style: 'teamfight', tempo: 'standard',   focus: 'top' },
     { id: 'XME', code: 'AL',  name: "Anyone's Legend",     city: 'Shanghai',   glyph: 'A', from: 2022, to: null, rep: 3.3, base: 76.0, curve: [[2022,-1.5],[2024,0.5],[2025,4.5]], star: 'MID', style: 'balanced',  tempo: 'standard',   focus: 'mid' },
-    // 2021 年 VG 席位由 Rare Atom 接手，2025 赛季后退出 LPL
-    { id: 'RA',  code: 'RA',  name: 'Rare Atom',            city: 'Beijing',    glyph: 'R', from: 2021, to: 2025, rep: 2.9, base: 72.5, curve: [[2021,-1.0]], star: 'MID', style: 'teamfight', tempo: 'standard',   focus: 'mid', colors: { primary: '#D1484F', secondary: '#321216' } },
+    // 2021 年 VG 更名 Rare Atom；RA 官方于 2024-11-18 官宣自 2025-01-01 起退出 LPL（故 2024 为最后一个参赛赛季）
+    { id: 'RA',  code: 'RA',  name: 'Rare Atom',            city: 'Beijing',    glyph: 'R', from: 2021, to: 2024, rep: 2.9, base: 72.5, curve: [[2021,-1.0]], star: 'MID', style: 'teamfight', tempo: 'standard',   focus: 'mid', colors: { primary: '#D1484F', secondary: '#321216' } },
     { id: 'UP',  code: 'UP',  name: 'Ultra Prime',          city: 'Guangzhou',  glyph: 'U', from: 2021, to: null, rep: 2.7, base: 71.5, curve: [[2021,-0.5]], star: 'ADC', style: 'scaling',   tempo: 'standard',   focus: 'bot', colors: { primary: '#B4678F', secondary: '#301A26' } },
     // 2013 年德玛西亚杯 Season 1 / LPL 夏季赛真实参赛队（补齐全年名录）
     { id: 'LMQ', code: 'LMQ', name: 'LMQ',                  city: 'Shanghai',   glyph: 'L', from: 2013, to: 2013, rep: 2.4, base: 69.0, star: 'MID', style: 'early',     tempo: 'aggressive', focus: 'mid', colors: { primary: '#3B6FD4', secondary: '#142043' } },
     { id: 'YG',  code: 'YG',  name: 'Young Glory',          city: 'Shanghai',   glyph: 'Y', from: 2013, to: 2014, rep: 2.3, base: 69.0, star: 'TOP', style: 'teamfight', tempo: 'standard',   focus: 'top', colors: { primary: '#C24A4A', secondary: '#1D1418' } }
   ];
 
-  // 动态新军池：活跃俱乐部不足 12 支时，按年份生成不重复的新军
+  // 次级联赛新军补位池：次级联赛轮换或特殊缺口时按年份确定性生成（LPL 常规年份不使用）
   const EXPANSION_CITIES = ['Hangzhou','Chengdu','Wuhan','Nanjing','Shenzhen','Guangzhou','Xiamen','Qingdao','Changsha','Zhengzhou','Tianjin','Chongqing','Suzhou','Jinan','Hefei','Fuzhou','Kunming','Shenyang','Ningbo','Foshan','Wuxi','Nanchang','Dalian','Harbin'];
   const EXPANSION_WORDS = ['Vanguard','Nexus','Tempest','Aurora','Sentinels','Titans','Echo','Horizon','Vertex','Pulse','Crown','Rift','Legion','Apex','Nova','Onyx','Zenith','Mirage','Ember','Falcon'];
   const EXPANSION_COLORS = [
@@ -681,14 +687,23 @@
     return a;
   }
 
+  // 年度代表参赛名单覆盖：仅用于春季赛/夏季赛参赛队不同的年份，明确指定一组当年真实参赛的 LPL 俱乐部
+  // 2014 春季赛官方 8 队：IG、OMG、WE、皇族(RYL/SHR)、LGD、EDG、EP、Positive Energy（夏季赛 YG、WE.A 替换 PE、EP）
+  const LPL_SEASON_CLUB_IDS = {
+    2014: ['XAC', 'NJL', 'QDH', 'GZH', 'LGD', 'WHY', 'PE', 'EP']
+  };
+
   // 该年份活跃的俱乐部模板（不含阵容）；baseOvr 随年代演进，不是写死的固定值
   function leaguePoolForYear(year) {
     const tplById = {};
     TEAMS.concat(SECONDARY_TEAMS).forEach((t) => { tplById[t.id] = t; });
     const era = (year - YEAR_MIN) * 0.26;
     const out = [];
+    const explicitIds = LPL_SEASON_CLUB_IDS[year] || null;
     CLUB_LINEAGE.forEach((e) => {
-      if (year < e.from || (e.to != null && year > e.to)) return;
+      if (explicitIds) {
+        if (explicitIds.indexOf(e.id) < 0) return;
+      } else if (year < e.from || (e.to != null && year > e.to)) return;
       const a = clubAtYear(e, year);
       const tpl = tplById[e.id] || {};
       const rep = a.rep != null ? a.rep : e.rep;
@@ -718,7 +733,16 @@
     return out;
   }
 
-  // 补足到 12 支：按年份确定性生成新军模板
+  // 当前年份游戏内 LPL 真实俱乐部池大小（按联赛池实际长度计算）
+  function leagueTeamCountForYear(year) {
+    return leaguePoolForYear(clampYear(year)).length;
+  }
+  function clampYear(year) {
+    const y = Number(year) || DEFAULT_START_YEAR;
+    return Math.max(YEAR_MIN, Math.min(YEAR_MAX + 30, y));
+  }
+
+  // 次级联赛或特殊缺口补位新军模板（LPL 常规年份不使用虚构新军）
   function expansionClubsForYear(year, count) {
     const out = [];
     for (let i = 0; i < count; i++) {
@@ -799,6 +823,7 @@
   }
 
   /* ------------------------------ 其他常量 ------------------------------ */
+  // SEASON_WEEKS 为次级联赛与旧版 12 队存档的默认轮次；LPL 实际周数 = state.schedule.length（由 engine.getSeasonWeeks 统一读取）
   const SEASON_WEEKS = 22;
   const PLAYOFF_TEAMS = 6;
   const MAX_ROSTER = 10;
@@ -814,7 +839,8 @@
   };
 
   const FINISH_LABELS = {
-    1: '总冠军', 2: '亚军', 3: '四强', 4: '季后赛', 5: '季后赛', 6: '季后赛', 7: '常规赛第7名', 8: '常规赛第8名', 9: '常规赛第9名', 10: '常规赛第10名', 11: '常规赛第11名', 12: '常规赛第12名'
+    1: '总冠军', 2: '亚军', 3: '四强', 4: '季后赛', 5: '季后赛', 6: '季后赛', 7: '常规赛第7名', 8: '常规赛第8名', 9: '常规赛第9名', 10: '常规赛第10名', 11: '常规赛第11名', 12: '常规赛第12名',
+    13: '常规赛第13名', 14: '常规赛第14名', 15: '常规赛第15名', 16: '常规赛第16名', 17: '常规赛第17名'
   };
 
   const TARGET_FINISH_LABELS = {
@@ -880,9 +906,9 @@
     ACADEMY_TIERS, ACADEMY_COACHES, ACADEMY_FOCUS, ACADEMY_BUDGETS, ACADEMY_SCOUTING, YOUTH,
     MAP_ZONES, LIVE_COMMANDS, LIVE_COMMAND_LIMIT,
     SPONSORS, SOCIAL_ACTIONS, SALARY_CAP_FACTOR, SALARY_CAP_WARN, RETIRE_POST_CAREERS,
-    YEAR_MIN, YEAR_MAX, YEAR_LIST, LEAGUE_SIZE, DEFAULT_START_YEAR, CLUB_LINEAGE,
+    YEAR_MIN, YEAR_MAX, YEAR_LIST, LEAGUE_SIZE, DEFAULT_START_YEAR, CLUB_LINEAGE, LPL_SEASON_CLUB_IDS,
     EXPANSION_CITIES, EXPANSION_WORDS, EXPANSION_COLORS, handlesForYear, CN_HANDLE_FALLBACK, eraLabel,
-    clubAtYear, leaguePoolForYear, expansionClubsForYear
+    clubAtYear, leaguePoolForYear, leagueTeamCountForYear, expansionClubsForYear
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = DATA;

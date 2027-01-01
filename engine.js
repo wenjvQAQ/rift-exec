@@ -18,7 +18,7 @@
     leaguePoolForYear, expansionClubsForYear, clubAtYear
   } = RD;
 
-  // 当前激活的联赛战队表（LPL 12 队 / 次级联赛 11 队 + 玩家自建队；次级联赛 2014-2017 为 LSPL，2018 起为 LDL）
+  // 当前激活的联赛战队表（LPL 按年份真实俱乐部名录动态组队 / 次级联赛 11 队 + 玩家自建队；次级联赛 2014-2017 为 LSPL，2018 起为 LDL）
   // 引擎内所有引用 TEAMS 的函数都会随 activateLeague 自动切换到对应联赛
   let TEAMS = RD.TEAMS.slice();
   // 当前年代：决定新生成选手使用哪一代 ID 名池，随年份与存档自动同步
@@ -40,6 +40,27 @@
   function getLeague(state) {
     if (state && state.leagueTier === 'secondary') return RD.leagueForYear('secondary', state.year);
     return LEAGUES[(state && state.leagueTier) || 'lpl'] || LEAGUES.lpl;
+  }
+  // 常规赛总周数：优先读取存档自身的 schedule.length（天然兼容旧版 22 周 12 队存档与新版按年份生成的赛程）
+  function getSeasonWeeks(state) {
+    if (state && Array.isArray(state.schedule) && state.schedule.length) return state.schedule.length;
+    if (state && Array.isArray(state.teams) && state.teams.length >= 2) {
+      const n = state.teams.length, m = n % 2 ? n + 1 : n;
+      return 2 * (m - 1);
+    }
+    return SEASON_WEEKS;
+  }
+  // 转会窗随赛季轮次缩放：22 周赛季保持 1-4 周与 11-13 周不变，其余周数按比例安排季中窗口
+  function getTransferWindows(state) {
+    const weeks = getSeasonWeeks(state);
+    if (weeks === SEASON_WEEKS) return TRANSFER_WINDOWS.map((w) => Object.assign({}, w));
+    const firstTo = Math.min(4, Math.max(2, weeks - 2));
+    const from = Math.max(firstTo + 1, Math.round(weeks * 0.5));
+    const to = Math.min(Math.max(from, weeks - 3), from + 2);
+    return [
+      { from: 1, to: firstTo, name: '赛季初转会窗' },
+      { from, to, name: '季中转会窗' }
+    ];
   }
   function absoluteWeek(state) { return ((state.season || 1) - 1) * 100 + (state.week || 1); }
 
@@ -398,7 +419,11 @@
      4. 赛程与新建游戏
      ====================================================================== */
   function generateSchedule(teamIds) {
-    const arr = teamIds.slice();
+    const arr = teamIds.filter(Boolean).slice();
+    if (arr.length < 2) return [];
+    // 奇数队采用标准轮空圆阵：补一个 BYE 哨兵位凑成偶数，每周恰好一队轮空，杜绝自配对或越界配对
+    const BYE = '__BYE__';
+    if (arr.length % 2 === 1) arr.push(BYE);
     const n = arr.length;
     const firstHalf = [];
     for (let r = 0; r < n - 1; r++) {
@@ -406,6 +431,7 @@
       for (let i = 0; i < n / 2; i++) {
         let a = arr[i], b = arr[n - 1 - i];
         if (r % 2 === 1) { const t = a; a = b; b = t; }
+        if (a === BYE || b === BYE) continue;
         pairs.push({ homeId: a, awayId: b });
       }
       firstHalf.push(pairs);
@@ -844,7 +870,7 @@
   }
   function getSalaryCap(state) {
     const fin = getWeeklyFinance(state);
-    const cap = Math.round((fin.leagueShare + fin.merch) * WEEKLY_SALARY_DIVISOR * SALARY_CAP_FACTOR);
+    const cap = Math.round((fin.leagueShare + fin.merch) * getSeasonWeeks(state) * SALARY_CAP_FACTOR);
     return { cap, used: fin.totalSalary, ratio: cap > 0 ? fin.totalSalary / cap : 0, over: fin.totalSalary > cap, warn: fin.totalSalary >= cap * SALARY_CAP_WARN };
   }
   function setSponsor(state, sponsorId) {
@@ -888,7 +914,7 @@
     rng = rng || Math.random;
     const op = ensureOperations(state);
     if (op.demand || (op.demandCooldown || 0) > 0) return null;
-    if (state.week < 3 || state.week > SEASON_WEEKS - 2) return null;
+    if (state.week < 3 || state.week > getSeasonWeeks(state) - 2) return null;
     const roster = getUserRoster(state);
     const starters = new Set(Object.values(state.lineup || {}));
     // 个人化退役意向：生涯末期 + 伤病/士气/下滑综合评分较高的老将，赛季中有概率向俱乐部表达退役想法
@@ -1238,23 +1264,18 @@
   /* ------------------------------ 新游戏 ------------------------------ */
   // 兼容旧签名 newGame(clubId, managerName, rng)
   // 新签名 newGame({ mode, clubId, customTeam, managerName }, _, rng)
-  // 按年份生成完整联赛战队表：名单、名称、更名链与实力都随年份变化，不使用固定名单
+  // 按年份生成完整 LPL 联赛战队表：使用该年全部真实活跃俱乐部，不按固定 12 支截断、也不用虚构新军凑数
   function buildLeagueTeams(year, rng, opts) {
     opts = opts || {};
     year = clamp(Number(year) || DEFAULT_START_YEAR, YEAR_MIN, YEAR_MAX);
     setEra(year);
-    let pool = leaguePoolForYear(year).map((t) => Object.assign({}, t));
-    if (pool.length > LEAGUE_SIZE) {
-      pool = pool.map((t) => ({ t, score: t.rep * 2 + ((year * 13 + t.id.charCodeAt(1) * 7) % 9) * 0.12 + rng() * 1.6 }))
-        .sort((a, b) => b.score - a.score).slice(0, LEAGUE_SIZE).map((x) => x.t);
-    }
-    if (pool.length < LEAGUE_SIZE) pool = pool.concat(expansionClubsForYear(year, LEAGUE_SIZE - pool.length));
-    // 玩家指定的俱乐部必须占一席（开局界面按同一函数给候选）
+    const pool = leaguePoolForYear(year).map((t) => Object.assign({}, t));
+    // 玩家指定的俱乐部若因特殊原因不在当年池内（例如跨赛季演化时玩家自建队仍在 LPL），确保其保留一席
     if (opts.forceClubId && !pool.some((t) => t.id === opts.forceClubId)) {
       const tpl = leaguePoolForYear(year).find((t) => t.id === opts.forceClubId);
-      if (tpl) pool[pool.length - 1] = Object.assign({}, tpl);
+      if (tpl) pool.push(Object.assign({}, tpl));
     }
-    return pool.slice(0, LEAGUE_SIZE);
+    return pool;
   }
 
   // 次级联赛池：老牌次级队（LDL/LSPL 共用模板）+ 按年份轮换的新军，始终 11 支 AI 队
@@ -3552,7 +3573,7 @@
     }).length;
     const merch = Math.round(state.fanbase * 0.45 * bizFactor * (1 + popularStarters * 0.04));
     const totalSalary = sum((state.rosters[state.clubId] || []).map((p) => p.salary));
-    const payroll = Math.round(totalSalary / WEEKLY_SALARY_DIVISOR);
+    const payroll = Math.round(totalSalary / getSeasonWeeks(state));
     const facilityLevels = sum(Object.values(state.facilities));
     const academyCost = getAcademyWeeklyCost(state);
     const upkeep = Math.round(facilityLevels * 3 + academyCost);
@@ -3564,7 +3585,7 @@
     state.cash = Math.round(state.cash + info.net);
     const dif = (RD.DIFFICULTIES || []).find((d) => d.id === state.difficulty) || (RD.DIFFICULTIES || [{}])[1] || {};
     state.boardConfidence = clamp(state.boardConfidence - (dif.board || 0), 5, 100);
-    const cap = Math.round((info.leagueShare + info.merch) * WEEKLY_SALARY_DIVISOR * SALARY_CAP_FACTOR);
+    const cap = Math.round((info.leagueShare + info.merch) * getSeasonWeeks(state) * SALARY_CAP_FACTOR);
     if (cap > 0 && info.totalSalary > cap) {
       state.boardConfidence = clamp(state.boardConfidence - 1.5, 5, 100);
     }
@@ -4624,13 +4645,68 @@
     return { trainingReport, youthReport, financeReport, pendingEvent: event, pendingDemand, transferMoves: transferMoves.moves };
   }
 
+  // 常规赛收官 / 季中冠军赛触发边界（finishRegularWeek 与轮空周结算共用）
+  function settleRegularSeasonBoundary(state, rng) {
+    const totalWeeks = getSeasonWeeks(state);
+    const standings = getStandings(state);
+    const userRow = standings.find((s) => s.teamId === state.clubId) || { rank: state.teams.length };
+    const userRank = userRow.rank;
+    let regularEnded = false, qualified = false, seed = null, intlEvent = null;
+    if (state.week > totalWeeks) {
+      regularEnded = true;
+      beginPlayoffs(state);
+      qualified = state.playoffs.seeds.includes(state.clubId);
+      seed = qualified ? state.playoffs.seeds.indexOf(state.clubId) + 1 : null;
+      addNews(state, 'league', `常规赛收官！${teamName(state.playoffs.seeds[0])} 夺得常规赛头名，季后赛六强全部产生。`);
+    } else if (state.year >= 2015 && state.week === Math.round(totalWeeks * 12 / SEASON_WEEKS) && userRank <= 2) {
+      // 国际赛·季中冠军赛（2015 年起设立）：常规赛约 54% 进度处（22 周赛程为第 12 周、11 轮赛后）、联赛排名前 2 获得资格
+      intlEvent = runIntlTournament(state, 'msi', rng);
+    }
+    return { standings, userRank, regularEnded, qualified, seed, intlEvent };
+  }
+
+  // 奇数队联赛轮空周结算：完成其他 AI 场次、全队休整恢复、推进周次并检查常规赛是否收官
+  function finishRegularByeWeek(state, context, rng) {
+    rng = rng || Math.random;
+    context = context || {};
+    const weekPlayed = state.week;
+    simulateOtherRegularMatches(state, weekPlayed, null, rng);
+    const bonuses = getFacilityBonuses(state);
+    getUserRoster(state).forEach((p) => {
+      p.stamina = clamp(p.stamina + 14 + bonuses.medicalRecovery, 0, 100);
+      p.form = clamp(p.form + (55 - p.form) * 0.10, 0, 100);
+      p.morale = clamp(p.morale + (58 - p.morale) * 0.04, 0, 100);
+      if (p.injuryWeeks > 0) p.injuryWeeks = Math.max(0, p.injuryWeeks - 1);
+      p.benchWeeks = 0;
+    });
+    recoverAITeams(state, 1);
+    addNews(state, 'match', `【第${weekPlayed}周】轮空休整 · 全队恢复体能，本周其他场次赛果已结算`);
+    state.week = weekPlayed + 1;
+    const cal = settleRegularSeasonBoundary(state, rng);
+    const weeklyReport = {
+      season: state.season, week: weekPlayed,
+      training: context.trainingReport || null,
+      finance: context.financeReport || null,
+      event: context.eventOutcome || null,
+      match: { bye: true, opponentId: null, opponentName: '轮空', home: true, win: false, score: 'BYE', mvp: '', games: 0 },
+      rankAfter: cal.userRank,
+      cashAfter: state.cash
+    };
+    state.lastWeekReport = weeklyReport;
+    const achievementsUnlocked = checkAchievements(state);
+    return { weeklyReport, regularEnded: cal.regularEnded, qualified: cal.qualified, seed: cal.seed, standings: cal.standings, intlEvent: cal.intlEvent, achievementsUnlocked, bye: true };
+  }
+
   function simulateUserRegularWeek(state, rng) {
     // 供快速测试使用：自动完成本周（不处理弹窗）
     rng = rng || Math.random;
     const pre = beginRegularWeek(state, rng);
     const week = state.week;
     const match = getUserMatch(state, week);
-    if (!match) { state.week++; return { pre }; }
+    if (!match) {
+      const report = finishRegularByeWeek(state, { trainingReport: pre.trainingReport, financeReport: pre.financeReport }, rng);
+      return { pre, series: null, report };
+    }
     simulateOtherRegularMatches(state, week, match.id, rng);
     const oppId = getOpponentId(match, state.clubId);
     const series = simulateSeries(state, match.homeId, match.awayId, 3, { rng, isPlayoff: false });
@@ -4696,8 +4772,7 @@
     addNews(state, 'match', `【第${weekPlayed}周】${won ? '胜' : '负'} ${teamName(oppId)}（${scoreText}）${series.mvp ? ' · 系列赛最佳：' + series.mvp.name : ''}`);
 
     state.week = weekPlayed + 1;
-    const standings = getStandings(state);
-    const userRank = standings.find((s) => s.teamId === state.clubId).rank;
+    const cal = settleRegularSeasonBoundary(state, rng);
 
     const weeklyReport = {
       season: state.season, week: weekPlayed,
@@ -4710,27 +4785,13 @@
         mvp: series.mvp ? series.mvp.name : '', games: series.games.length,
         seriesWinner: series.winnerId
       },
-      rankAfter: userRank,
+      rankAfter: cal.userRank,
       cashAfter: state.cash
     };
     state.lastWeekReport = weeklyReport;
 
-    let regularEnded = false, qualified = false, seed = null;
-    if (state.week > SEASON_WEEKS) {
-      regularEnded = true;
-      beginPlayoffs(state);
-      qualified = state.playoffs.seeds.includes(state.clubId);
-      seed = qualified ? state.playoffs.seeds.indexOf(state.clubId) + 1 : null;
-      addNews(state, 'league', `常规赛收官！${teamName(state.playoffs.seeds[0])} 夺得常规赛头名，季后赛六强全部产生。`);
-    }
-
-    // 国际赛·季中冠军赛（2015 年起设立）：常规赛第 11 轮打完、联赛排名前 2 时获得参赛资格
-    let intlEvent = null;
-    if (state.year >= 2015 && state.week === 12 && userRank <= 2) {
-      intlEvent = runIntlTournament(state, 'msi', rng);
-    }
     const achievementsUnlocked = checkAchievements(state);
-    return { weeklyReport, regularEnded, qualified, seed, standings, intlEvent, achievementsUnlocked };
+    return { weeklyReport, regularEnded: cal.regularEnded, qualified: cal.qualified, seed: cal.seed, standings: cal.standings, intlEvent: cal.intlEvent, achievementsUnlocked };
   }
 
   /* ======================================================================
@@ -4749,7 +4810,8 @@
   function beginPlayoffs(state) {
     const standings = getStandings(state);
     const seeds = standings.slice(0, PLAYOFF_TEAMS).map((s) => s.teamId);
-    while (seeds.length < 6) seeds.push(TEAMS[seeds.length].id);
+    while (seeds.length < 6 && seeds.length < standings.length) seeds.push(standings[seeds.length].teamId);
+    while (seeds.length < 6 && TEAMS[seeds.length]) seeds.push(TEAMS[seeds.length].id);
     const qf = [
       makePlayoffSeries(state, 0, 0, seeds[3], seeds[4], 4, 5, 3),
       makePlayoffSeries(state, 0, 1, seeds[2], seeds[5], 3, 6, 3)
@@ -5202,10 +5264,9 @@
       initialChem: old.initialChem || 58,
       desc: `从 ${RD.leagueForYear('secondary', state.year).fullName} 一路打上来的新军，如今站在 ${LEAGUES.lpl.fullName} 的舞台上。青训与务实经营，是这支队伍最大的资本。`
     });
-    // 按升级后年份动态取 11 支 LPL 俱乐部，玩家队占据第 12 席（不使用固定名单）
+    // 按升级后年份取全部真实 LPL 俱乐部，玩家自建队作为新军加入（不挤掉真实参赛队、不凑固定 12 支）
     const lplPool = buildLeagueTeams((state.year || DEFAULT_START_YEAR) + 1, rng, {});
-    state.teams = lplPool.filter((t) => t.id !== user).slice(0, 11).concat([promoted]);
-    while (state.teams.length < 12) state.teams.push(expansionClubsForYear(state.year || DEFAULT_START_YEAR, state.teams.length)[0]);
+    state.teams = lplPool.filter((t) => t.id !== user).concat([promoted]);
     activateLeague(state);
     const used = collectUsedNames(state);
     TEAMS.forEach((t) => {
@@ -5634,9 +5695,10 @@
      ====================================================================== */
   function getTransferWindow(state) {
     if (state.phase !== 'regular') return { open: false, name: null, message: state.phase === 'playoffs' ? '季后赛期间转会窗关闭' : '休赛期转会窗关闭，新赛季第 1 周开启' };
-    const win = TRANSFER_WINDOWS.find((w) => state.week >= w.from && state.week <= w.to);
+    const windows = getTransferWindows(state);
+    const win = windows.find((w) => state.week >= w.from && state.week <= w.to);
     if (win) return { open: true, name: win.name, from: win.from, to: win.to, message: `${win.name}开放中（第 ${win.from}-${win.to} 周）` };
-    const next = TRANSFER_WINDOWS.find((w) => state.week < w.from);
+    const next = windows.find((w) => state.week < w.from);
     if (next) return { open: false, name: null, message: `转会窗已关闭 · 第 ${next.from} 周开启${next.name}` };
     return { open: false, name: null, message: '转会窗已关闭 · 本赛季引援结束' };
   }
@@ -5676,7 +5738,7 @@
     const sameRole = roster.filter((p) => p.role === player.role).length;
     const fin = getWeeklyFinance(state);
     const salaryAfter = fin.totalSalary + ask.salary;
-    const payrollAfter = Math.round(salaryAfter / WEEKLY_SALARY_DIVISOR);
+    const payrollAfter = Math.round(salaryAfter / getSeasonWeeks(state));
     const netAfter = fin.net - (payrollAfter - fin.payroll);
     const price = ask.price || 0;
     const valueRatio = price > 0 ? round1(player.value / price) : null;
@@ -6054,7 +6116,8 @@
     // 排名
     getStandings, getUserMatch, getNextMatch, getOpponentId, initSeasonStats,
     // 常规赛
-    beginRegularWeek, simulateOtherRegularMatches, simulateUserMatchRecord, finishRegularWeek, simulateUserRegularWeek,
+    beginRegularWeek, simulateOtherRegularMatches, simulateUserMatchRecord, finishRegularWeek, finishRegularByeWeek, simulateUserRegularWeek,
+    getSeasonWeeks, getTransferWindows,
     updateUserPostMatch,
     // 季后赛
     beginPlayoffs, getPlayoffSeriesById, getUserPlayoffSeries, isRoundComplete, advancePlayoffsAI,

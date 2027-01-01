@@ -530,8 +530,37 @@
   }
 
   function finishRegularWithoutMatch() {
-    // 极端兜底：若本周没有用户比赛（正常不会发生）
-    ui.busy = false; ui.pendingAdvance = null; S.week += 1; autosave(); render();
+    // 奇数队赛程中的轮空周：正常模拟其他 AI 场次并结算全队休整，若常规赛收官则进入季后赛
+    const ctx = ui.pendingAdvance || {};
+    const week = S.week;
+    let res = null;
+    try {
+      res = E.finishRegularByeWeek(S, {
+        trainingReport: ctx.trainingReport, financeReport: ctx.financeReport, eventOutcome: ctx.eventOutcome
+      }, Math.random);
+    } catch (err) {
+      console.error(err);
+      ui.busy = false; ui.pendingAdvance = null; closeModal(true); render();
+      toast('轮空周结算出现异常，请重试。', 'error');
+      return;
+    }
+    ui.pendingAdvance = null; ui.busy = false;
+    closeModal(true);
+    ui.view = 'dashboard'; ui.standingsTab = null;
+    autosave(); render(); scrollTop();
+    if (res && res.regularEnded) {
+      openModal(M.regularEndModal(S, res), { size: 'lg', locked: !res.qualified });
+    } else if (res && res.intlEvent) {
+      ui.intlGameIdx = 0;
+      openModal(M.intlReportModal(S, 0), { size: 'xl' });
+    } else {
+      toast(`第 ${week} 周轮空：全队完成休整，其他场次赛果已更新`, 'info');
+    }
+    if (res && res.achievementsUnlocked && res.achievementsUnlocked.length) {
+      res.achievementsUnlocked.forEach((a, i) => {
+        setTimeout(() => toast(`成就解锁：「${a.name}」`, 'success', 3600), 400 + i * 900);
+      });
+    }
   }
 
   /* ======================================================================

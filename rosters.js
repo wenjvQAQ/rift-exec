@@ -37,6 +37,7 @@
       LGD: { TOP:'Acorn', JGL:'TBQ', MID:'GODV', ADC:'imp', SUP:'Pyl' },
       PE:  { TOP:'Aluka', JGL:'Ziv', MID:'JoJo', ADC:'NaMei', SUP:'Sicca' },
       EP:  { TOP:'AmazingJ', JGL:'Drizzle', MID:'Raphael', ADC:'kane', SUP:'x1u' },
+      M3:  { TOP:'Looper', JGL:'Condi', MID:'Dade', ADC:'S1mLz', SUP:'Lovecd' },
       WHY: { TOP:'Koro1', JGL:'ClearLove', MID:'PawN', ADC:'Deft', SUP:'Meiko' },
       VG:  { TOP:'Carry', JGL:'DanDy', MID:'Hetong', ADC:'Vasilii', SUP:'Mata' },
       SHC: { TOP:'V', JGL:'Swift', MID:'Doinb', ADC:'TnT', SUP:'TcT' },
@@ -53,6 +54,7 @@
       VG:  { TOP:'Loong', JGL:'DanDy', MID:'Easyhoon', ADC:'Endless', SUP:'caveMan' },
       SHC: { TOP:'V', JGL:'Swift', MID:'dade', ADC:'HappyY', SUP:'MorZB' },
       CDR: { TOP:'Flandre', JGL:'Zzr', MID:'TANK', ADC:'kRYST4L', SUP:'Ella' },
+      M3:  { TOP:'xy', JGL:'yolo', MID:'Raphael', ADC:'PentaQ', SUP:'Savoki' },
       IM:  { TOP:'AmazingJ', JGL:'Avoidless', MID:'Athena', ADC:'Jinjiao', SUP:'Road' }
     },
     2017: {
@@ -65,7 +67,7 @@
       VG:  { TOP:'Loong', JGL:'Bengi', MID:'Easyhoon', ADC:'XuanXuanPi', SUP:'Hetong' },
       SHC: { TOP:'Kabe', JGL:'Clid', MID:'Doinb', ADC:'Alone', SUP:'Ali' },
       CDR: { TOP:'Flandre', JGL:'SofM', MID:'Zz1tai', ADC:'Ohq', SUP:'Hudie' },
-      BJD: { TOP:'AmazingJ', JGL:'Chieftain', MID:'Mole', ADC:'Jinjiao', SUP:'Road' },
+      IM:  { TOP:'AmazingJ', JGL:'Avoidless', MID:'Athena', ADC:'Jinjiao', SUP:'Road' },
       SZB: { TOP:'Lies', JGL:'Karin', MID:'Ggoong', ADC:'Qiuqiu', SUP:'Cat' }
     },
     2018: {
@@ -157,6 +159,7 @@
       TT:  { TOP:'New', JGL:'Beichuan', MID:'UCAL', ADC:'Puff', SUP:'Southwind' },
       HZX: { TOP:'TheShy', JGL:'SofM', MID:'Angel', ADC:'huanfeng', SUP:'ON' },
       XME: { TOP:'Zdz', JGL:'Xiaohao', MID:'Forge', ADC:'Betty', SUP:'QiuQiu' },
+      RA:  { TOP:'Cube', JGL:'Leyan', MID:'Strive', ADC:'iBoy', SUP:'yuyanjia' },
       UP:  { TOP:'Zoom', JGL:'H4cker', MID:'Cryin', ADC:'Elk', SUP:'ShiauC' }
     },
     2023: {
@@ -175,6 +178,7 @@
       TT:  { TOP:'HOYA', JGL:'Beichuan', MID:'ucal', ADC:'huanfeng', SUP:'yaoyao' },
       HZX: { TOP:'TheShy', JGL:'Weiwei', MID:'Xiaohu', ADC:'Light', SUP:'Crisp' },
       XME: { TOP:'Zdz', JGL:'Xiaohao', MID:'pinz', ADC:'Betty', SUP:'SwordArt' },
+      RA:  { TOP:'Cube', JGL:'Leyan', MID:'Strive', ADC:'Assum', SUP:'Southwind' },
       UP:  { TOP:'Hery', JGL:'Ning', MID:'Forge', ADC:'Doggo', SUP:'SwordArt' }
     },
     2024: {
@@ -193,7 +197,8 @@
       TT:  { TOP:'HOYA', JGL:'Beichuan', MID:'ucal', ADC:'1xn', SUP:'QiuQiu' },
       HZX: { TOP:'Breathe', JGL:'Tarzan', MID:'Xiaohu', ADC:'Light', SUP:'Crisp' },
       XME: { TOP:'Ale', JGL:'Croco', MID:'Shanks', ADC:'Hope', SUP:'Kael' },
-      UP:  { TOP:'Decade', JGL:'H4cker', MID:'Yuekai', ADC:'Doggo', SUP:'Jwei' }
+      RA:  { TOP:'Xiaoxu', JGL:'Xiaohao', MID:'VicLa', ADC:'Assum', SUP:'Jwei' },
+      UP:  { TOP:'Decade', JGL:'H4cker', MID:'Yuekai', ADC:'Doggo', SUP:'Niket' }
     },
     2025: {
       XAC: { TOP:'TheShy', JGL:'Jiejie', MID:'Rookie', ADC:'GALA', SUP:'Meiko' },

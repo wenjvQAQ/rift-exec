@@ -29,8 +29,12 @@
   /* ======================================================================
      通用辅助
      ====================================================================== */
+  function seasonWeeks(S) {
+    return E.getSeasonWeeks ? E.getSeasonWeeks(S) : ((S.schedule && S.schedule.length) || D.SEASON_WEEKS);
+  }
+
   function phaseLabel(S) {
-    if (S.phase === 'regular') return `常规赛 · 第 ${S.week} / ${D.SEASON_WEEKS} 周`;
+    if (S.phase === 'regular') return `常规赛 · 第 ${S.week} / ${seasonWeeks(S)} 周`;
     if (S.phase === 'playoffs') {
       const round = S.playoffs && S.playoffs.rounds[S.playoffs.round];
       return `季后赛 · ${round ? round.name : '收官'}`;
@@ -69,6 +73,8 @@
       if (userStillAlive(S)) return { label: `推进${round ? round.name : '季后赛'}`, icon: 'play' };
       return { label: '模拟季后赛', icon: 'play' };
     }
+    const nextM = E.getNextMatch(S);
+    if (!nextM) return { label: `第${S.week}周 · 轮空休整`, icon: 'clock' };
     return { label: `第${S.week}周 · 开始比赛`, icon: 'play' };
   }
 
@@ -134,7 +140,7 @@
     const modeCards = D.GAME_MODES.map((m) => {
       const on = m.id === mode;
       const locked = m.id === 'custom' && !D.customClubAllowed(startYear);
-      const descTxt = m.id === 'custom' ? m.desc.replace('发展联赛', D.leagueForYear('secondary', startYear).name) : m.desc;
+      const descTxt = m.id === 'custom' ? m.desc.replace('发展联赛', D.leagueForYear('secondary', startYear).name) : `从 ${startYear} 赛季真实的 ${clubs.length} 支 LPL 参赛俱乐部中选择一家接手，替换原经理，立刻面对冠军与董事会的双重压力。`;
       return `<button class="mode-card ${on ? 'on' : ''} ${locked ? 'locked' : ''}" data-action="setStartMode" data-mode="${m.id}" aria-pressed="${on}" ${locked ? 'title="' + esc(lsplNote) + '"' : ''}>
         <span class="mc-glyph">${m.glyph}</span>
         <span class="mc-body"><span class="mc-kicker">${esc(m.en)}</span><strong>${esc(m.name)}</strong><small>${locked ? `仅 LSPL 时代（2014-${D.LEAGUES.secondary.lsplUntil}）可用` : esc(m.tag)}</small><span class="mc-desc">${esc(descTxt)}</span></span>
@@ -408,6 +414,13 @@
     const cta = ctaInfo(S, ui.busy);
     if (S.phase === 'regular') {
       const m = E.getNextMatch(S);
+      if (!m) {
+        const standing = getUserStanding(S);
+        return `<section class="panel next-match">
+          <div class="nm-head"><span class="kicker">BYE WEEK · 第 ${S.week} 周</span><span class="pill gold">本周轮空</span></div>
+          <div style="padding:10px 2px 6px"><h3 style="margin:0 0 8px">本周轮空 · 休整与训练</h3><p class="muted" style="margin:0;line-height:1.7">${esc(team.name)} 本周轮空（当前 ${standing.wins} 胜 ${standing.losses} 负，联赛第 ${standing.rank} 名）。点击右上角「${esc(cta.label)}」即可模拟本周其他对阵并让全队恢复体能。</p></div>
+        </section>`;
+      }
       const oppId = E.getOpponentId(m, S.clubId);
       const opp = U.TEAM_INDEX[oppId];
       const pv = previewForUser(S, m.homeId, m.awayId, 3);
@@ -562,13 +575,14 @@
       reportHtml = `<section class="panel weekly-report">
         <div class="panel-head">
           <div><span class="kicker">WEEKLY REPORT</span><h3>第 ${lastReport.week} 周周报</h3></div>
-          <span class="pill ${mt.win ? 'win' : 'loss'}">${mt.win ? '胜' : '负'} ${esc(mt.score)} · vs ${esc(mt.opponentName)}</span>
+          ${mt.bye ? '<span class="pill gold">轮空休整</span>' : `<span class="pill ${mt.win ? 'win' : 'loss'}">${mt.win ? '胜' : '负'} ${esc(mt.score)} · vs ${esc(mt.opponentName)}</span>`}
         </div>
         <div class="wr-grid">
           <div class="wr-cell">
             <span class="wr-label">${icon('standings', 14)} 比赛结果</span>
-            <strong>${mt.win ? '拿下胜利' : '遗憾落败'} <small>（${mt.games} 局 · BO3）</small></strong>
-            <p>系列赛最佳：<b>${esc(mt.mvp || '—')}</b> · 赛后联赛排名 <b>#${lastReport.rankAfter}</b></p>
+            ${mt.bye
+              ? `<strong>轮空周 · 体能恢复 <small>（无比赛）</small></strong><p>其他场次已模拟完成 · 赛后联赛排名 <b>#${lastReport.rankAfter}</b></p>`
+              : `<strong>${mt.win ? '拿下胜利' : '遗憾落败'} <small>（${mt.games} 局 · BO3）</small></strong><p>系列赛最佳：<b>${esc(mt.mvp || '—')}</b> · 赛后联赛排名 <b>#${lastReport.rankAfter}</b></p>`}
           </div>
           <div class="wr-cell">
             <span class="wr-label">${icon('bolt', 14)} 训练成果</span>
@@ -961,7 +975,7 @@
           <td><b class="num">${p.ovr}</b> <small class="muted">/ ${p.potential}</small></td>
           <td><span class="f-${fm.cls}">${fm.arrow} ${Math.round(p.form)}</span><div class="cell-sub">体能 ${Math.round(p.stamina)}</div></td>
           <td>${p.contractYears <= 1 ? `<span class="pill warn sm">合同年</span>` : `<span class="pill subtle sm">${p.contractYears} 年</span>`}</td>
-          <td class="num">${fmt(p.salary)} 万<small class="cell-sub">出售后省 ${fmt(Math.round(p.salary / D.WEEKLY_SALARY_DIVISOR))} 万/周</small></td>
+          <td class="num">${fmt(p.salary)} 万<small class="cell-sub">出售后省 ${fmt(Math.round(p.salary / seasonWeeks(S)))} 万/周</small></td>
           <td class="num">${fmt(p.value)} 万</td>
           <td class="num"><b class="pos">${fmt(offer)} 万</b><small class="cell-sub">预估报价</small></td>
           <td><button class="btn sm ghost" data-action="sellPlayer" data-pid="${p.id}" ${disabled ? 'disabled' : ''}>${icon('transfer', 14)} 挂牌出售</button></td>
@@ -980,7 +994,7 @@
 
     return `<div class="view transfer-view">
       <div class="page-head">
-        <div><span class="kicker">TRANSFER MARKET</span><h2>转会市场</h2><p>补强短板、清理冗余合同。${esc(D.TRANSFER_WINDOWS.map((w) => `${w.name}第 ${w.from}-${w.to} 周`).join('、'))}开放。</p></div>
+        <div><span class="kicker">TRANSFER MARKET</span><h2>转会市场</h2><p>补强短板、清理冗余合同。${esc((E.getTransferWindows ? E.getTransferWindows(S) : D.TRANSFER_WINDOWS).map((w) => `${w.name}第 ${w.from}-${w.to} 周`).join('、'))}开放。</p></div>
       </div>
       <div class="window-banner ${win.open ? 'open' : 'closed'}">
         <span class="wb-icon">${icon(win.open ? 'transfer' : 'lock', 22)}</span>
@@ -1171,8 +1185,9 @@
       if (m) myMatches.push(m);
     });
 
+    const weeks = seasonWeeks(S);
     const tabs = `<div class="seg-tabs">
-      <button class="seg-tab ${tab === 'mine' ? 'active' : ''}" data-action="setScheduleTab" data-tab="mine">${icon('calendar', 15)} 我的赛程 · 22 轮</button>
+      <button class="seg-tab ${tab === 'mine' ? 'active' : ''}" data-action="setScheduleTab" data-tab="mine">${icon('calendar', 15)} 我的赛程 · ${myMatches.length} 场</button>
       <button class="seg-tab ${tab === 'league' ? 'active' : ''}" data-action="setScheduleTab" data-tab="league">${icon('standings', 15)} 联赛赛程</button>
     </div>`;
 
@@ -1206,9 +1221,9 @@
       }).join('');
       body = `<div class="my-schedule">${cards}</div>`;
     } else {
-      const round = U.clamp(ui.scheduleRound || (S.phase === 'regular' ? S.week : D.SEASON_WEEKS), 1, D.SEASON_WEEKS);
-      const wk = S.schedule[round - 1];
-      const chips = Array.from({ length: D.SEASON_WEEKS }, (_, i) => i + 1).map((n) => `<button class="round-chip ${n === round ? 'active' : ''} ${S.phase === 'regular' && n === S.week ? 'current' : ''}" data-action="setScheduleRound" data-round="${n}">${n}<small>周</small></button>`).join('');
+      const round = U.clamp(ui.scheduleRound || (S.phase === 'regular' ? S.week : weeks), 1, weeks);
+      const wk = S.schedule[round - 1] || { matches: [] };
+      const chips = Array.from({ length: weeks }, (_, i) => i + 1).map((n) => `<button class="round-chip ${n === round ? 'active' : ''} ${S.phase === 'regular' && n === S.week ? 'current' : ''}" data-action="setScheduleRound" data-round="${n}">${n}<small>周</small></button>`).join('');
       const rows = wk.matches.map((m) => {
         const h = U.TEAM_INDEX[m.homeId], a = U.TEAM_INDEX[m.awayId];
         const userIn = m.homeId === S.clubId || m.awayId === S.clubId;
@@ -1230,12 +1245,12 @@
       const round = S.playoffs.rounds[S.playoffs.round];
       playoffBanner = `<div class="window-banner open playoff-banner"><span class="wb-icon">${icon('standings', 22)}</span><div class="wb-text"><strong>季后赛进行中 · ${esc(round ? round.name : '')}</strong><span>常规赛赛果已全部归档；季后赛对阵与战报请在积分榜页面查看。</span></div><button class="btn ghost sm" data-action="nav" data-view="standings" data-tab="bracket">查看对阵图</button></div>`;
     } else if (S.phase === 'offseason') {
-      playoffBanner = `<div class="window-banner closed"><span class="wb-icon">${icon('medal', 22)}</span><div class="wb-text"><strong>第 ${S.season} 赛季已结束</strong><span>开启新赛季后会生成全新的 22 轮双循环赛程。</span></div><button class="btn ghost sm" data-action="showSeasonSummary">查看赛季总结</button></div>`;
+      playoffBanner = `<div class="window-banner closed"><span class="wb-icon">${icon('medal', 22)}</span><div class="wb-text"><strong>第 ${S.season} 赛季已结束</strong><span>开启新赛季后会按当年联赛规模生成全新的双循环赛程。</span></div><button class="btn ghost sm" data-action="showSeasonSummary">查看赛季总结</button></div>`;
     }
 
     return `<div class="view schedule-view">
       <div class="page-head">
-        <div><span class="kicker">SCHEDULE & RESULTS</span><h2>赛程与比赛</h2><p>12 支战队进行 22 轮双循环常规赛，前 6 名晋级季后赛。点击已结束的比赛查看完整战报。</p></div>
+        <div><span class="kicker">SCHEDULE & RESULTS</span><h2>赛程与比赛</h2><p>${S.teams.length} 支战队进行 ${weeks} 轮双循环常规赛${S.teams.length % 2 ? '（奇数队数时每周 1 队轮空）' : ''}，前 6 名晋级季后赛。点击已结束的比赛查看完整战报。</p></div>
         <div class="head-actions">${S.phase === 'regular' ? `<button class="btn primary sm" data-action="advance" ${ui.busy ? 'disabled' : ''}>${icon('play', 15)} ${esc(ctaInfo(S, ui.busy).label)}</button>` : ''}</div>
       </div>
       ${playoffBanner}
@@ -1278,7 +1293,7 @@
 
   function bracketView(S) {
     if (!S.playoffs) {
-      return `<section class="panel">${emptyState('standings', '季后赛对阵尚未产生', '常规赛 22 轮结束后，积分榜前 6 名将晋级季后赛：1/4 决赛（3vs6、4vs5）→ 半决赛（1、2 名对阵首轮胜者）→ 总决赛 BO5。')}</section>`;
+      return `<section class="panel">${emptyState('standings', '季后赛对阵尚未产生', `常规赛 ${seasonWeeks(S)} 轮结束后，积分榜前 6 名将晋级季后赛：1/4 决赛（3vs6、4vs5）→ 半决赛（1、2 名对阵首轮胜者）→ 总决赛 BO5。`)}</section>`;
     }
     const po = S.playoffs;
     const champion = S.phase === 'offseason' ? (S.seasonSummary ? S.seasonSummary.championId : po.rounds[2].series[0].winnerId) : null;
@@ -1339,7 +1354,7 @@
           <td>${formDots(s.recent.join(''), 5)}</td>
           <td><span class="status-pill st-${status[0]}">${status[1]}</span></td>
           <td>${icon('chevronRight', 15, 'row-arrow')}</td>
-        </tr>${s.rank === 6 ? `<tr class="cut-row"><td colspan="9"><span>季后赛晋级线 · 前 6 名晋级</span></td></tr>` : ''}`;
+        </tr>${s.rank === Math.min(6, standings.length - 1) && standings.length > 6 ? `<tr class="cut-row"><td colspan="9"><span>季后赛晋级线 · 前 6 名晋级</span></td></tr>` : ''}`;
       }).join('');
       body = `<section class="panel standings-panel">
         <div class="standings-meta"><span>${icon('info', 14)} 排名规则：胜场数 &gt; 小分差 &gt; 相互战绩 &gt; 击杀差</span><span>点击任意战队查看阵容与战术</span></div>
@@ -1408,7 +1423,7 @@
       <div class="fin-stats">
         <div class="fin-tile"><span class="st-ico">${icon('wallet', 17)}</span><span class="st-label">可用资金</span><b class="st-val ${S.cash < 0 ? 'neg' : ''}">${fmt(S.cash)} <small>万</small></b><span class="st-sub">财务目标：赛季末 ≥ ${fmt(S.objectives.financeTarget)} 万</span></div>
         <div class="fin-tile"><span class="st-ico">${icon('trend', 17)}</span><span class="st-label">本周预计净现金流</span><b class="st-val ${fin.net >= 0 ? 'pos' : 'neg'}">${signed(fin.net, ' 万')}</b><span class="st-sub">${fin.net >= 0 ? '经营健康，现金流为正' : '每周亏损，注意控制薪资与开支'}</span></div>
-        <div class="fin-tile"><span class="st-ico">${icon('roster', 17)}</span><span class="st-label">年度薪资总额</span><b class="st-val">${fmt(fin.totalSalary)} <small>万</small></b><span class="st-sub">按 ${D.SEASON_WEEKS} 周均摊 · 每周 ${fmt(fin.payroll)} 万</span></div>
+        <div class="fin-tile"><span class="st-ico">${icon('roster', 17)}</span><span class="st-label">年度薪资总额</span><b class="st-val">${fmt(fin.totalSalary)} <small>万</small></b><span class="st-sub">按 ${seasonWeeks(S)} 周均摊 · 每周 ${fmt(fin.payroll)} 万</span></div>
         <div class="fin-tile"><span class="st-ico">${icon('settings', 17)}</span><span class="st-label">设施总等级</span><b class="st-val">${levels} <small>/ 25</small></b><span class="st-sub">每周维护费 ${fmt(fin.upkeep)} 万</span></div>
       </div>
 
@@ -1422,7 +1437,7 @@
           <div class="flow-list">
             ${flowRow('赞助收入', fin.sponsor, 'in', `声望 ${U.TEAM_INDEX[S.clubId].rep} · 商务加成 +${Math.round(bonuses.businessIncome * 100)}%`)}
             ${flowRow('周边收入', fin.merch, 'in', `粉丝热度 ${Math.round(S.fanbase)} · 商务加成 +${Math.round(bonuses.businessIncome * 100)}%`)}
-            ${flowRow('选手薪资', -fin.payroll, 'out', `${E.getUserRoster(S).length} 名选手 · 年薪 / 22`)}
+            ${flowRow('选手薪资', -fin.payroll, 'out', `${E.getUserRoster(S).length} 名选手 · 年薪 / ${seasonWeeks(S)}`)}
             ${flowRow('设施与青训', -fin.upkeep, 'out', `设施 ${levels} × 3 万${fin.academyCost ? ` + 青训 ${fmt(fin.academyCost)} 万` : ''}`)}
           </div>
           <div class="flow-total"><span>预计净现金流</span><b class="${fin.net >= 0 ? 'pos' : 'neg'}">${signed(fin.net, ' 万')}</b></div>

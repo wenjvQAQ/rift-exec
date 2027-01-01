@@ -109,18 +109,27 @@ v1.2 在完全保留 1.1.x 存档（`rift_exec_saves_v1`）与已验证平衡的
 - **实时战术地图 v2**：以 Data Dragon `map11` 官方底图（外缘透明化、2× 锐化）为基底，叠加高 DPI 防御塔、大龙/小龙、英雄头像单位、事件涟漪、指挥标记与可点击时间轴；保留 `RiftMap.mount / seek / auto / pulse / setCommand / destroy` 全部 API。
 - **离线资源管线（Python）**：`tools/build_champion_assets.py` 使用 Python 3 + Pillow 从官方 CDN 拉取并生成 `assets/champions/*.webp`、`assets/map/map11-clean.png` 与 `champion-assets.js`；仅开发期使用，游戏运行本身零构建、零外部依赖。
 
+## 开局界面：LPL 真实照片史诗群像
+
+- **真实照片拼贴**：`assets/start/lpl-epic-select.webp`（接手 LPL 俱乐部）与 `assets/start/lpl-epic-create.webp`（自建俱乐部）由 **225 张 LPL 官网公开选手定妆照**（覆盖 2015–2026 各赛季）离线合成：多层错位蒙太奇、蓝金电影调色、金色细框、斜向光束、暗角与金尘，2048×1152，合计约 313 KB。
+- **深色指挥台视觉**：开局选择、年份轨道、双模式卡、俱乐部名录、详情弹窗与自建表单统一改为深色磨砂玻璃 + 金色描边 + 队色辉光，保留全部原有交互、快捷入口与键盘无障碍支持；慢速 Ken Burns 漂移与 `prefers-reduced-motion` 兼容。
+- **离线照片管线（Python）**：`tools/build_start_collage.py` 从 LPL 官方赛事站公开数据 `LOL_MATCH2_TEAM_MEMBER_PHOTO_LIST.js` 抓取照片，做感知哈希去重、肤色比例过滤与离线合成；仅开发期运行，游戏本体零外部图片请求。
+- **照片来源与署名**：腾讯英雄联盟职业联赛官网 `lpl.qq.com` 公开选手定妆照（选手及其所属俱乐部保留原始署名）；本项目为非官方球迷向模拟作品，与 Riot Games / 腾讯无隶属关系。
+
 ## 目录结构
 
 - `index.html`：入口页面（按顺序加载 `data.js` → `rosters.js` → `intl-logos.js` → `intl-rosters.js` → `player-lore.js` → `champion-assets.js` → `sim-wasm.js` → `engine.js` → 界面脚本）
 - `sim-wasm.js`：**自动生成**的 Rust WASM 内联包与加载器（暴露全局 `RiftSimNative`）
 - `native/sim_core.rs`：Rust 原生模拟内核源码（单场 `simulate_game` 与批量系列赛 `simulate_batch`）
 - `native/build-wasm.mjs`：Rust → WASM 编译与 base64 内联打包脚本
-- `css/01-base.css` … `css/09-v12.css` / `css/10-live-refactor.css`：模块化样式
+- `css/01-base.css` … `css/09-v12.css` / `css/10-live-refactor.css` / `css/11-start-epic.css`：模块化样式
 - `data.js` / `rosters.js` / `intl-rosters.js` / `player-lore.js` / `logos.js` / `intl-logos.js`：静态数据、生涯荣誉档案库与队标索引
 - `engine.js`：生涯、经济、转会、退役、原生桥接（含 JS 回退）、涌现式团战与临场指挥引擎
 - `audio.js`：WebAudio 音效、TTS 语音与 IndexedDB 自定义语音包
 - `ui.js` / `views.js` / `modals.js` / `app.js` / `map.js`：界面渲染、交互控制与官方底图战术地图（v2）
 - `champion-assets.js`、`assets/champions/*.webp`、`assets/map/map11-clean.png`：Riot Data Dragon 官方本地图标与地图资源
-- `tools/build_champion_assets.py`：Python 离线资源抓取与映射生成脚本
+- `tools/build_champion_assets.py`：Python 离线英雄图标抓取与映射生成脚本
+- `tools/build_start_collage.py`：Python 离线 LPL 真实照片群像拼贴生成脚本
+- `assets/start/lpl-epic-select.webp`、`assets/start/lpl-epic-create.webp`：LPL 官方选手定妆照拼贴开局背景
 
 > 非官方粉丝向模拟作品，与 Riot Games 无隶属关系。游戏内所有音效/语音合成都由本地浏览器实时生成。

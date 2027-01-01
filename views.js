@@ -208,15 +208,21 @@
 
     const lplPicker = `<div class="club-picker">
       <div class="picker-head">
-        <div><span class="kicker">CHOOSE YOUR CLUB</span><h2>选择接手的 LPL 俱乐部</h2></div>
+        <div><span class="kicker">CHOOSE YOUR CLUB · EPIC ROSTER</span><h2>选择接手的 LPL 俱乐部</h2></div>
         <span class="picker-hint">${startYear} 赛季名录 · ${clubs.length} 支俱乐部</span>
       </div>
       <div class="club-grid">${cards}</div>
     </div>`;
 
-    return `<div class="start-screen">
+    const collage = isCustom ? 'assets/start/lpl-epic-create.webp' : 'assets/start/lpl-epic-select.webp';
+    return `<div class="start-screen ${isCustom ? 'epic-create' : 'epic-select'}">
       <div class="start-bg" aria-hidden="true">
-        <span class="orb o1"></span><span class="orb o2"></span><span class="start-grid"></span>
+        <div class="sb-photo" style="background-image:url('${collage}')"></div>
+        <div class="sb-veil"></div>
+        <div class="sb-glow"></div>
+        <div class="sb-grid"></div>
+        <div class="sb-frame"><i></i><i></i><i></i><i></i></div>
+        <div class="sb-ticker"><span>LPL 2013 — 2026</span><i></i><span>REAL LEGENDS · 225 OFFICIAL PORTRAITS</span><i></i><span>RIFT EXEC</span></div>
       </div>
       <header class="start-top">
         <div class="brand">
@@ -313,7 +319,7 @@
       </main>
       <footer class="start-foot">
         <span>RIFT EXEC · 非官方球迷向模拟游戏</span>
-        <span>俱乐部与选手名称保留原始名称 · 名录为示意数据</span>
+        <span class="start-credit">背景群像由 LPL 官网公开选手定妆照离线拼贴合成 · 俱乐部与选手名称保留原始名称</span>
       </footer>
     </div>`;
   }

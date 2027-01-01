@@ -335,6 +335,10 @@
   let liveShellHtml = '';
   function openModal(innerHtml, opts) {
     opts = opts || {};
+    if (!innerHtml || !String(innerHtml).trim()) {
+      toast('暂无可显示的详情内容', 'warn');
+      return;
+    }
     const liveForSubModal = opts.liveKeep ? ui.liveData : null;
     if (opts.liveKeep) liveShellHtml = modalRoot.innerHTML;
     closeModal(true);

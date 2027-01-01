@@ -799,7 +799,7 @@
         financeTarget: Math.round((900 + rep * 400) / 100) * 100,
         arena: `${a.city} · ${a.code} Arena`, motto: tpl.motto || '只为胜利',
         desc: tpl.desc || `${a.name} 是 ${year} 赛季 LPL 的参赛俱乐部，阵容与经营状态会随赛季推进变化。`,
-        tactics: { style: a.style || e.style, tempo: a.tempo || e.tempo, focus: a.focus || e.focus },
+        tactics: { style: a.style || e.style || 'balanced', tempo: a.tempo || e.tempo || 'standard', focus: a.focus || e.focus || 'balanced' },
         subRoles: tpl.subRoles || ['JGL', 'MID', 'SUP'],
         foundedYear: e.from, lineage: true, seasonPowerRanked: true
       });

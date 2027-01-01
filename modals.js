@@ -1049,8 +1049,13 @@
   /* ------------------------------ 开局俱乐部详情 ------------------------------ */
   function clubDetailModal(teamId, year) {
     registerTeamsWithIntl(null, D.TEAMS || []);
-    const t = U.TEAM_INDEX[teamId] || (D.TEAMS || []).find((x) => x.id === teamId);
+    const yearNum = Number(year) || D.DEFAULT_START_YEAR;
+    const yearPool = D.leaguePoolForYear ? D.leaguePoolForYear(yearNum) : [];
+    const t = yearPool.find((x) => x.id === teamId) || U.TEAM_INDEX[teamId] ||
+      (D.TEAMS || []).find((x) => x.id === teamId) ||
+      (D.SECONDARY_TEAMS || []).find((x) => x.id === teamId);
     if (!t) return '';
+    if (!U.TEAM_INDEX[teamId]) U.registerTeams(yearPool.concat(D.TEAMS || []));
     const league = D.leagueForYear('lpl', year);
     const hist = global.RiftRosters && global.RiftRosters.get ? global.RiftRosters.get(teamId, year) : null;
     const rosterRows = D.ROLES.map((r) => {
@@ -1083,9 +1088,9 @@
           ${fact('联盟简称', esc(t.code || t.id))}
           ${fact('所在城市', esc(t.city || '—'))}
           ${fact('粉丝热度', `<span class="num">${Math.round(t.fanbase || 50)}</span>`)}
-          ${fact('战术体系', `${D.STYLES[t.tactics.style].glyph} ${esc(D.STYLES[t.tactics.style].name)}`)}
-          ${fact('比赛节奏', `${D.TEMPOS[t.tactics.tempo].glyph} ${esc(D.TEMPOS[t.tactics.tempo].name)}`)}
-          ${fact('资源重心', `${D.FOCUSES[t.tactics.focus].glyph} ${esc(D.FOCUSES[t.tactics.focus].name)}`)}
+          ${fact('战术体系', `${(D.STYLES[t.tactics.style] || D.STYLES.balanced).glyph} ${esc((D.STYLES[t.tactics.style] || D.STYLES.balanced).name)}`)}
+          ${fact('比赛节奏', `${(D.TEMPOS[t.tactics.tempo] || D.TEMPOS.standard).glyph} ${esc((D.TEMPOS[t.tactics.tempo] || D.TEMPOS.standard).name)}`)}
+          ${fact('资源重心', `${(D.FOCUSES[t.tactics.focus] || D.FOCUSES.balanced).glyph} ${esc((D.FOCUSES[t.tactics.focus] || D.FOCUSES.balanced).name)}`)}
           ${fact('赛季目标', esc(D.TARGET_FINISH_LABELS[t.targetFinish] || '—'))}
         </div>
         ${titleHtml}${clubLoreHtml}

@@ -101,16 +101,26 @@ v1.2 在完全保留 1.1.x 存档（`rift_exec_saves_v1`）与已验证平衡的
      - Linux/macOS：`WASM_STD_LIB=/path/to/lib node native/build-wasm.mjs`
   4. 重新生成后直接提交更新后的 `sim-wasm.js` 即可；`native/sim_core.wasm` 只是中间编译产物。
 
+## 直播页 v2：交互式 BP 与官方峡谷地图
+
+- **逐手 Ban / Pick**：玩家参与的对局会在开赛前进入 BP 阶段（6 手禁用 + 10 手按蓝红方蛇形选角），AI 依据选手招牌英雄池、战术风格与版本削弱自动应对；可随时「推荐选角」或「跳过 BP」。
+- **BP 真正影响赛果**：`engine.js commitDraft` 用玩家锁定的 10 个英雄重算本局模拟并同步续算后续局，选角与 `players[].champ`、赛后数据、地图英雄头像完全同源；被拳头蓝贴削弱的英雄会标红「削」并按削弱系数降低阵容收益。
+- **Riot 官方图标本地化**：全部 95 个游戏内中文英雄名（LPL 常用俗称）通过 `champion-assets.js` 映射到 Data Dragon 英文 ID，图标与召唤师峡谷底图已下载到 `assets/`，运行期零 CDN 请求、`file://` 与 GitHub Pages 均可直接使用。
+- **实时战术地图 v2**：以 Data Dragon `map11` 官方底图（外缘透明化、2× 锐化）为基底，叠加高 DPI 防御塔、大龙/小龙、英雄头像单位、事件涟漪、指挥标记与可点击时间轴；保留 `RiftMap.mount / seek / auto / pulse / setCommand / destroy` 全部 API。
+- **离线资源管线（Python）**：`tools/build_champion_assets.py` 使用 Python 3 + Pillow 从官方 CDN 拉取并生成 `assets/champions/*.webp`、`assets/map/map11-clean.png` 与 `champion-assets.js`；仅开发期使用，游戏运行本身零构建、零外部依赖。
+
 ## 目录结构
 
-- `index.html`：入口页面（按顺序加载 `data.js` → `rosters.js` → `intl-logos.js` → `intl-rosters.js` → `player-lore.js` → `sim-wasm.js` → `engine.js` → 界面脚本）
+- `index.html`：入口页面（按顺序加载 `data.js` → `rosters.js` → `intl-logos.js` → `intl-rosters.js` → `player-lore.js` → `champion-assets.js` → `sim-wasm.js` → `engine.js` → 界面脚本）
 - `sim-wasm.js`：**自动生成**的 Rust WASM 内联包与加载器（暴露全局 `RiftSimNative`）
 - `native/sim_core.rs`：Rust 原生模拟内核源码（单场 `simulate_game` 与批量系列赛 `simulate_batch`）
 - `native/build-wasm.mjs`：Rust → WASM 编译与 base64 内联打包脚本
-- `css/01-base.css` … `css/08-late-patches.css`：模块化样式
+- `css/01-base.css` … `css/09-v12.css` / `css/10-live-refactor.css`：模块化样式
 - `data.js` / `rosters.js` / `intl-rosters.js` / `player-lore.js` / `logos.js` / `intl-logos.js`：静态数据、生涯荣誉档案库与队标索引
 - `engine.js`：生涯、经济、转会、退役、原生桥接（含 JS 回退）、涌现式团战与临场指挥引擎
 - `audio.js`：WebAudio 音效、TTS 语音与 IndexedDB 自定义语音包
-- `ui.js` / `views.js` / `modals.js` / `app.js` / `map.js`：界面渲染与交互控制
+- `ui.js` / `views.js` / `modals.js` / `app.js` / `map.js`：界面渲染、交互控制与官方底图战术地图（v2）
+- `champion-assets.js`、`assets/champions/*.webp`、`assets/map/map11-clean.png`：Riot Data Dragon 官方本地图标与地图资源
+- `tools/build_champion_assets.py`：Python 离线资源抓取与映射生成脚本
 
 > 非官方粉丝向模拟作品，与 Riot Games 无隶属关系。游戏内所有音效/语音合成都由本地浏览器实时生成。

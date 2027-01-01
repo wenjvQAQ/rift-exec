@@ -836,6 +836,8 @@
     if (AU) { AU.stopAll(); if (!opts.replay) AU.unlock(); }
     if (opts.replay) {
       showLiveResult();
+    } else if (shouldRunDraft(ui.liveData)) {
+      startLiveDraft(0);
     } else {
       playLiveGame(0);
     }
@@ -876,6 +878,11 @@
     if (!S || !d || d.opts.replay || !liveUserSide(d) || U.clamp(Number(series.bestOf) || 3, 1, 5) < 5 || series.pauseUsed) return '';
     return `<button class="btn sm ghost v12-live-pause-btn" data-action="livePause">${U.icon('bolt', 13)} 战术暂停 1/1</button>`;
   }
+  function champIconHtml(name, cls) {
+    const src = (window.RiftChampions && window.RiftChampions.icon) ? window.RiftChampions.icon(name) : '';
+    if (!src) return `<span class="lv2-champ-empty">${U.esc(name || '—')}</span>`;
+    return `<img class="${cls || 'lv2-champ-icon'}" src="${U.esc(src)}" alt="${U.esc(name || '')}" loading="lazy" />`;
+  }
   function liveBpHtml(series, gi) {
     const g = series.games && series.games[gi];
     if (!g || !g.picks || !series._ctx) return '';
@@ -888,17 +895,222 @@
     const rows = D.ROLES.map((r) => {
       const pa = g.picks.A[r] || '—', pb = g.picks.B[r] || '—';
       const na = hasNerf(nerfA, pa), nb = hasNerf(nerfB, pb);
-      return `<div class="v12-bp-row"><span class="v12-bp-role">${D.ROLE_META[r].name}</span>
-        <span class="v12-bp-pick ${na ? 'nerfed' : ''}">${U.esc(pa)}${na ? ' · 削' : ''}</span>
-        <span class="v12-bp-edge ${edge >= 0 ? 'good' : 'bad'}">${edge >= 0 ? '蓝方 +' : '红方 +'}${Math.abs(edge).toFixed(2)}</span>
-        <span class="v12-bp-pick ${nb ? 'nerfed' : ''}">${U.esc(pb)}${nb ? ' · 削' : ''}</span></div>`;
+      return `<div class="v12-bp-row lv2-bp-row"><span class="v12-bp-role">${D.ROLE_META[r].name}</span>
+        <span class="v12-bp-pick lv2-bp-pick ${na ? 'nerfed' : ''}">${champIconHtml(pa)}<b>${U.esc(pa)}</b>${na ? '<i class="lv2-nerf">削</i>' : ''}</span>
+        <span class="v12-bp-edge ${edge >= 0 ? 'good' : 'bad'}">${edge >= 0 ? '蓝 +' : '红 +'}${Math.abs(edge).toFixed(2)}</span>
+        <span class="v12-bp-pick lv2-bp-pick ${nb ? 'nerfed' : ''}">${champIconHtml(pb)}<b>${U.esc(pb)}</b>${nb ? '<i class="lv2-nerf">削</i>' : ''}</span></div>`;
     }).join('');
-    return `<div class="v12-bp-panel" id="liveBpPanel">
-      <div class="v12-bp-head" data-action="toggleBpPanel"><span>${U.icon('shield', 13)} BP 对位面板 · 第 ${gi + 1} 局</span>
-        <small>蓝阵容 ${Number(compA.fight || 0).toFixed(2)} / 红阵容 ${Number(compB.fight || 0).toFixed(2)} · 点击折叠</small></div>
-      <div class="v12-bp-body"><div class="v12-bp-row" style="font-size:11px;color:var(--muted);border-bottom:1px solid var(--line)"><span>位置</span><span>蓝色方</span><span>对位研判</span><span>红色方</span></div>${rows}</div>
+    const bans = g.draftBans || {};
+    const banRow = (side) => ((bans[side] || []).length ? (bans[side] || []).map((c) =>
+      `<span class="lv2-ban-chip" title="${U.esc(c)}">${champIconHtml(c, 'lv2-champ-icon sm')}</span>`).join('') : '<span class="lv2-ban-none">无禁用</span>');
+    return `<div class="v12-bp-panel lv2-bp-panel" id="liveBpPanel">
+      <div class="v12-bp-head lv2-bp-head" data-action="toggleBpPanel"><span>${U.icon('shield', 13)} BP 对位 · 第 ${gi + 1} 局${g.draftSource === 'interactive' ? ' · 玩家主导' : ''}</span>
+        <small>蓝 ${Number(compA.fight || 0).toFixed(2)} / 红 ${Number(compB.fight || 0).toFixed(2)} · 点击折叠</small></div>
+      <div class="v12-bp-body lv2-bp-body">
+        <div class="lv2-ban-line"><span>蓝色方禁用</span>${banRow('A')}<span class="lv2-ban-sep">|</span><span>红色方禁用</span>${banRow('B')}</div>
+        <div class="v12-bp-row lv2-bp-headrow" style="font-size:11px;color:var(--muted);border-bottom:1px solid var(--line)"><span>位置</span><span>蓝色方</span><span>对位研判</span><span>红色方</span></div>${rows}
+      </div>
     </div>`;
   }
+
+  /* ======================================================================
+     交互式 BP 选角阶段（官方图标 · 逐手 Ban / Pick · 写回对局模拟）
+     ====================================================================== */
+  function shouldRunDraft(d) {
+    return !!(d && !d.opts.replay && S && d.series && d.series._ctx && liveUserSide(d));
+  }
+  function buildDraftScript(userSide) {
+    const script = [];
+    ['A', 'B', 'A', 'B', 'A', 'B'].forEach((side) => script.push({ phase: 'ban', side }));
+    const pickOrder = [
+      ['B', 'TOP'], ['A', 'TOP'], ['A', 'JGL'], ['B', 'JGL'], ['B', 'MID'],
+      ['A', 'MID'], ['A', 'ADC'], ['B', 'ADC'], ['B', 'SUP'], ['A', 'SUP']
+    ];
+    pickOrder.forEach(([side, role]) => script.push({ phase: 'pick', side, role }));
+    script.userSide = userSide;
+    return script;
+  }
+  function draftCandidateScore(series, side, cand, ctx, stepRole) {
+    const t = cand.tag || {};
+    const style = (ctx && ctx.style && ctx.style.id) || 'balanced';
+    let s = 1 + (cand.signature ? 1.4 : 0) + (cand.sigRank === 0 ? 0.7 : cand.sigRank === 1 ? 0.35 : 0);
+    if (style === 'early') s += (t.early || 1.2) * 0.42;
+    else if (style === 'scaling') s += (t.scale || 1.2) * 0.42;
+    else if (style === 'teamfight') s += (t.tf || 1.2) * 0.42;
+    else s += ((t.tf || 1.2) + (t.engage || 1.0)) * 0.22;
+    if (cand.nerfed) s *= 0.3;
+    void stepRole;
+    return s;
+  }
+  function startLiveDraft(gi) {
+    const d = ui.liveData; if (!d) return;
+    const userSide = liveUserSide(d);
+    const script = buildDraftScript(userSide);
+    d.draft = {
+      gi, userSide, script, step: 0,
+      bans: { A: [], B: [] }, picks: { A: {}, B: {} },
+      used: new Set(), banned: new Set(), tab: 'ALL', timer: 0
+    };
+    renderDraftStage();
+    scheduleDraftStep();
+  }
+  function clearDraftTimer() {
+    const d = ui.liveData;
+    if (d && d.draft && d.draft.timer) { clearTimeout(d.draft.timer); d.draft.timer = 0; }
+  }
+  function scheduleDraftStep() {
+    const d = ui.liveData; if (!d || !d.draft || d.draft.finished) return;
+    const dr = d.draft;
+    const step = dr.script[dr.step];
+    if (!step) { finishDraft(); return; }
+    if (step.side !== dr.userSide) {
+      dr.timer = setTimeout(() => {
+        dr.timer = 0;
+        if (!ui.liveData || ui.liveData.draft !== dr || dr.finished) return;
+        draftAutoStep();
+      }, 340);
+    }
+  }
+  function draftAutoStep() {
+    const d = ui.liveData; if (!d || !d.draft) return;
+    const dr = d.draft, step = dr.script[dr.step];
+    if (!step) { finishDraft(); return; }
+    const teamId = step.side === 'A' ? d.series.homeId : d.series.awayId;
+    if (step.phase === 'ban') {
+      const c = E.aiDraftBan(d.series, step.side, dr.banned, Math.random);
+      if (c) applyDraftBan(c);
+    } else {
+      const c = E.aiDraftPick(d.series, step.side, step.role, dr.used, Math.random, dr.banned);
+      if (c) applyDraftPick(c);
+    }
+    void teamId;
+  }
+  function applyDraftBan(champ) {
+    const d = ui.liveData; if (!d || !d.draft || !champ) return;
+    const dr = d.draft, step = dr.script[dr.step];
+    if (!step || step.phase !== 'ban') return;
+    if (dr.banned.has(champ)) return;
+    dr.banned.add(champ); dr.bans[step.side].push(champ);
+    dr.step++;
+    renderDraftStage();
+    if (AU) AU.playSfx('bp');
+    scheduleDraftStep();
+  }
+  function applyDraftPick(champ) {
+    const d = ui.liveData; if (!d || !d.draft || !champ) return;
+    const dr = d.draft, step = dr.script[dr.step];
+    if (!step || step.phase !== 'pick') return;
+    if (dr.used.has(champ) || dr.banned.has(champ)) return;
+    dr.used.add(champ); dr.picks[step.side][step.role] = champ;
+    dr.step++;
+    renderDraftStage();
+    if (AU) AU.playSfx('bp');
+    scheduleDraftStep();
+  }
+  function draftSkipAll() {
+    const d = ui.liveData; if (!d || !d.draft) return;
+    clearDraftTimer();
+    const dr = d.draft;
+    while (dr.step < dr.script.length) draftAutoStep();
+  }
+  function finishDraft() {
+    const d = ui.liveData; if (!d || !d.draft || d.finished) return;
+    const dr = d.draft; clearDraftTimer();
+    const res = E.commitDraft(d.series, dr.gi, { A: dr.picks.A, B: dr.picks.B, bans: dr.bans }, S, Math.random);
+    dr.finished = true;
+    if (res.ok) {
+      const g = res.game;
+      toast(`第 ${dr.gi + 1} 局 BP 已锁定，双方进入召唤师峡谷`, 'info', 2200);
+      playLiveGame(dr.gi);
+      void g;
+    } else {
+      toast(res.message || 'BP 锁角失败，已沿用默认选角', 'warn');
+      playLiveGame(dr.gi);
+    }
+  }
+  function draftTeamColumn(dr, side, team, ctx) {
+    const isUser = side === dr.userSide;
+    const picks = dr.picks[side], bans = dr.bans[side];
+    const rows = D.ROLES.map((r) => {
+      const c = picks[r];
+      const na = !!(c && ctx.nerfedChampSet && ctx.nerfedChampSet[c]);
+      const active = dr.script[dr.step] && dr.script[dr.step].phase === 'pick'
+        && dr.script[dr.step].side === side && dr.script[dr.step].role === r;
+      return `<div class="lv2-draft-slot ${c ? 'locked' : ''} ${active ? 'active' : ''}">
+        <span class="lv2-slot-role">${D.ROLE_META[r].name}</span>
+        ${c ? `${champIconHtml(c)}<span class="lv2-slot-name">${U.esc(c)}</span>${na ? '<i class="lv2-nerf">削</i>' : ''}` : '<span class="lv2-slot-empty">等待选角</span>'}
+      </div>`;
+    }).join('');
+    return `<div class="lv2-draft-team ${side === 'A' ? 'blue' : 'red'} ${isUser ? 'mine' : ''}">
+      <div class="lv2-draft-team-head">${U.crest(team.id, 32)}<div><strong>${U.esc(team.name)}</strong><small>${side === 'A' ? '蓝色方' : '红色方'}${isUser ? ' · 你的队伍' : ' · AI'}</small></div></div>
+      <div class="lv2-draft-bans"><span>禁用</span>${bans.length ? bans.map((c) => `<span class="lv2-ban-chip" title="${U.esc(c)}">${champIconHtml(c, 'lv2-champ-icon sm')}</span>`).join('') : '<i>—</i>'}</div>
+      <div class="lv2-draft-slots">${rows}</div>
+    </div>`;
+  }
+  function renderDraftStage() {
+    const d = ui.liveData; if (!d || !d.draft) return;
+    const dr = d.draft, { series } = d;
+    const stage = document.getElementById('liveStage'); if (!stage) return;
+    const step = dr.script[dr.step];
+    const home = U.TEAM_INDEX[series.homeId], away = U.TEAM_INDEX[series.awayId];
+    const ctxA = series._ctx.home, ctxB = series._ctx.away;
+    const compA = E.compPhaseDelta(ctxA, dr.picks.A);
+    const compB = E.compPhaseDelta(ctxB, dr.picks.B);
+    let poolHtml = '';
+    if (step) {
+      const side = step.side, isUser = side === dr.userSide;
+      const poolByRole = E.draftCandidates(series, side, S);
+      const cands = step.phase === 'pick'
+        ? (poolByRole[step.role] || []).map((c) => Object.assign({ role: step.role }, c))
+        : D.ROLES.flatMap((r) => (poolByRole[r] || []).map((c) => Object.assign({ role: r }, c)));
+      const byName = {};
+      cands.forEach((c) => { if (!byName[c.name]) byName[c.name] = c; else byName[c.name].signature = byName[c.name].signature || c.signature; });
+      const unique = Object.values(byName)
+        .filter((c) => !dr.used.has(c.name) && !dr.banned.has(c.name))
+        .sort((a, b) => (b.signature - a.signature) || (a.sigRank - b.sigRank) || a.name.localeCompare(b.name, 'zh-CN'));
+      const role = step.phase === 'pick' ? step.role : dr.tab;
+      const shown = unique.filter((c) => role === 'ALL' || c.role === role);
+      const list = step.phase === 'pick' ? unique : shown;
+      const ctx = side === 'A' ? ctxA : ctxB;
+      const tabs = step.phase === 'ban'
+        ? `<div class="lv2-draft-tabs"><button class="lv2-tab ${dr.tab === 'ALL' ? 'active' : ''}" data-action="draftTab" data-tab="ALL">全部</button>${D.ROLES.map((r) => `<button class="lv2-tab ${dr.tab === r ? 'active' : ''}" data-action="draftTab" data-tab="${r}">${D.ROLE_META[r].name}</button>`).join('')}</div>`
+        : '';
+      poolHtml = `<div class="lv2-draft-pool">
+        <div class="lv2-draft-pool-head">
+          <div><strong>${isUser ? '轮到你' : '对手正在'} ${step.phase === 'ban' ? '禁用英雄' : '选择 ' + D.ROLE_META[step.role].name + ' 英雄'}</strong>
+          <small>${isUser ? '点击官方头像锁角 · 带★为选手招牌英雄 · 红「削」为版本削弱' : 'AI 教练组正在评估阵容…'}</small></div>
+          ${isUser ? `<div class="lv2-draft-quick"><button class="btn sm ghost" data-action="draftSuggest">推荐选角</button><button class="btn sm ghost" data-action="draftSkip">跳过 BP</button></div>` : ''}
+        </div>
+        ${tabs}
+        <div class="lv2-champ-grid ${isUser ? '' : 'locked'}">${list.map((c) => {
+          const score = draftCandidateScore(series, side, c, ctx, step.role);
+          return `<button class="lv2-champ-tile ${c.signature ? 'signature' : ''} ${c.nerfed ? 'nerfed' : ''}" ${isUser ? `data-action="draftChoose" data-champ="${U.esc(c.name)}"` : 'disabled'} title="${U.esc((window.RiftChampions && window.RiftChampions.info(c.name) || {}).name || c.name)} · 适配 ${score.toFixed(2)}">
+            ${champIconHtml(c.name)}
+            <span class="lv2-tile-name">${U.esc(c.name)}</span>
+            ${c.signature ? '<i class="lv2-star">★</i>' : ''}${c.nerfed ? '<i class="lv2-nerf">削</i>' : ''}
+          </button>`;
+        }).join('')}</div>
+      </div>`;
+    }
+    stage.innerHTML = `<div class="lv2-draft-stage">
+      <div class="lv2-draft-top">
+        <span class="pill gold">BP 选角 · 第 ${dr.gi + 1} 局 / BO${series.bestOf}</span>
+        <span class="lv2-draft-progress">阶段 ${Math.min(dr.step + 1, dr.script.length)} / ${dr.script.length} · ${step ? (step.phase === 'ban' ? '禁用阶段' : '选角阶段') : '锁定阵容'}</span>
+        <button class="btn sm ghost" data-action="draftSkip">${U.icon('chevronRight', 13)} 跳过 BP</button>
+      </div>
+      <div class="lv2-draft-cols">
+        ${draftTeamColumn(dr, 'A', home, ctxA)}
+        <div class="lv2-draft-center">
+          <div class="lv2-draft-vs">VS</div>
+          <div class="lv2-draft-comp"><span>蓝方阵容战力</span><b>${Number(compA.fight || 0).toFixed(2)}</b><i>前期 ${Number(compA.early || 0).toFixed(1)} · 后期 ${Number(compA.late || 0).toFixed(1)}</i></div>
+          <div class="lv2-draft-comp red"><span>红方阵容战力</span><b>${Number(compB.fight || 0).toFixed(2)}</b><i>前期 ${Number(compB.early || 0).toFixed(1)} · 后期 ${Number(compB.late || 0).toFixed(1)}</i></div>
+        </div>
+        ${draftTeamColumn(dr, 'B', away, ctxB)}
+      </div>
+      ${poolHtml}
+    </div>`;
+  }
+
   function liveIntervalHtml(series, d, gi) {
     if (!series || !d || d.opts.replay || Number(series.bestOf) < 5) return '';
     const side = liveUserSide(d);
@@ -944,9 +1156,9 @@
       </div>
       <div class="ls-objs" id="lsObjs"><span>小龙 <b id="lsDr">0 : 0</b></span><span>大龙 <b id="lsBar">0 : 0</b></span><span>推塔 <b id="lsTw">0 : 0</b></span></div>
       ${liveBpHtml(series, gi)}${liveIntervalHtml(series, d, gi)}
-      <div class="ls-live-grid">
+      <div class="ls-live-grid lv2-ls-map">
         <div class="lm-panel">
-          <div class="lm-head"><span class="kicker">LIVE TACTICAL MAP</span><strong>召唤师峡谷 · 实时动态</strong></div>
+          <div class="lm-head"><span class="kicker">LIVE TACTICAL MAP v2</span><strong>召唤师峡谷 · 实时动态</strong><span class="lv2-map-hint">点击地图/时间轴回看</span></div>
           <canvas id="liveMapCanvas" class="lm-canvas" aria-label="实时战术地图"></canvas>
           <div class="lm-legend">
             <span><i class="lm-dot" style="background:${home.colors.primary}"></i>${U.esc(home.id)} 蓝色方</span>
@@ -979,7 +1191,7 @@
     if (feed) feed.innerHTML = `<li class="live-intro"><span class="li-dot"></span><p>第 ${gi + 1} 局开始，${U.esc(home.name)} 对阵 ${U.esc(away.name)}，双方进入召唤师峡谷。</p></li>`;
     if (window.RiftMap) {
       const cv = document.getElementById('liveMapCanvas');
-      window.RiftMap.mount(cv, g, { colors: { A: home.colors.primary, B: away.colors.primary } });
+      window.RiftMap.mount(cv, g, { colors: { A: home.colors.primary, B: away.colors.primary }, picks: g.picks });
     }
     idleCommandPanel(g);
     if (AU) {
@@ -1021,6 +1233,7 @@
       return;
     }
     const ev = d.queue[d.ei];
+    if (!ev) { d.ei = d.queue.length; liveTimer = setTimeout(liveStep, liveDelay(120)); return; }
     if (shouldOfferCommand(d, g, ev)) { showCommandPanel(g, ev); return; }
     d.ei++;
     appendLiveEvent(ev, g, gi, home, away);
@@ -1028,7 +1241,7 @@
   }
 
   function shouldOfferCommand(d, g, ev) {
-    if (!S || d.opts.replay) return false;
+    if (!ev || !S || d.opts.replay) return false;
     const userIn = d.series.homeId === S.clubId || d.series.awayId === S.clubId;
     if (!userIn) return false;
     if ((d.cmdOffered || 0) >= D.LIVE_COMMAND_LIMIT) return false;
@@ -1902,6 +2115,37 @@
     registryTeam(el) { ui.registryTeam = el.dataset.team; render(); },
     registryHistory(el) { ui.registryYear = Number(el.dataset.year); render(); },
 
+    // 直播 · 交互式 BP
+    draftChoose(el) {
+      const d = ui.liveData; if (!d || !d.draft) return;
+      const dr = d.draft, step = dr.script[dr.step];
+      if (!step || step.side !== dr.userSide) return;
+      const champ = el.dataset.champ;
+      if (step.phase === 'ban') applyDraftBan(champ);
+      else applyDraftPick(champ);
+    },
+    draftSuggest() {
+      const d = ui.liveData; if (!d || !d.draft) return;
+      const dr = d.draft, step = dr.script[dr.step];
+      if (!step || step.side !== dr.userSide) return;
+      const side = step.side;
+      if (step.phase === 'ban') {
+        const c = E.aiDraftBan(d.series, side, dr.banned, Math.random);
+        if (c) applyDraftBan(c);
+      } else {
+        const ctx = side === 'A' ? d.series._ctx.home : d.series._ctx.away;
+        const cands = (E.draftCandidates(d.series, side, S)[step.role] || [])
+          .filter((c) => !dr.used.has(c.name) && !dr.banned.has(c.name))
+          .sort((a, b) => draftCandidateScore(d.series, side, b, ctx, step.role) - draftCandidateScore(d.series, side, a, ctx, step.role));
+        if (cands.length) applyDraftPick(cands[0].name);
+      }
+    },
+    draftTab(el) {
+      const d = ui.liveData; if (!d || !d.draft) return;
+      d.draft.tab = el.dataset.tab || 'ALL';
+      renderDraftStage();
+    },
+    draftSkip() { draftSkipAll(); },
     // 直播
     liveSkip() { liveSkipHandler(); },
     liveContinue() { liveContinueHandler(); },
@@ -1926,7 +2170,7 @@
       d.ei = idx >= 0 ? idx + 1 : d.queue.length;
       d.pendingEv = null;
       renderLiveStage(d.gameIdx);
-      if (window.RiftMap) window.RiftMap.mount(document.getElementById('liveMapCanvas'), g, { colors: { A: U.TEAM_INDEX[d.series.homeId].colors.primary, B: U.TEAM_INDEX[d.series.awayId].colors.primary } });
+      if (window.RiftMap) window.RiftMap.mount(document.getElementById('liveMapCanvas'), g, { colors: { A: U.TEAM_INDEX[d.series.homeId].colors.primary, B: U.TEAM_INDEX[d.series.awayId].colors.primary }, picks: g.picks });
       clearLiveTimer();
       liveTimer = setTimeout(liveStep, liveDelay(420));
     },
@@ -1943,7 +2187,7 @@
       renderLiveStage(d.gameIdx);
       const g = d.series.games[d.gameIdx];
       if (g) { d.queue = g.timeline.slice(); d.ei = Math.min(d.ei, d.queue.length); }
-      if (g && window.RiftMap) window.RiftMap.mount(document.getElementById('liveMapCanvas'), g, { colors: { A: U.TEAM_INDEX[d.series.homeId].colors.primary, B: U.TEAM_INDEX[d.series.awayId].colors.primary } });
+      if (g && window.RiftMap) window.RiftMap.mount(document.getElementById('liveMapCanvas'), g, { colors: { A: U.TEAM_INDEX[d.series.homeId].colors.primary, B: U.TEAM_INDEX[d.series.awayId].colors.primary }, picks: g.picks });
     },
     toggleBpPanel() {
       const el = document.getElementById('liveBpPanel');

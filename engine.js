@@ -4411,7 +4411,7 @@
     rng = rng || Math.random;
     const varF = clamp((A.varianceFactor + B.varianceFactor) / 2, 0.72, 1.4);
     const tempoKills = (A.tempo.kills + B.tempo.kills) / 2;
-    const picks = pickChampPair(A, B, rng);
+    const picks = opts.picks || pickChampPair(A, B, rng);
     const gfA = gauss(rng) * 3.0, gfB = gauss(rng) * 3.0;
     const formAdj = { A: {}, B: {} };
     ROLES.forEach((r) => {
@@ -5007,7 +5007,7 @@
       if (!ctxB.players[r]) ctxB.players[r] = makeStandIn(r);
     });
     rng = rng || Math.random;
-    const picks = pickChampPair(ctxA, ctxB, rng);
+    const picks = opts.picks || pickChampPair(ctxA, ctxB, rng);
     const compA = opts.expectedComp ? expectedCompPhaseDelta(ctxA) : compPhaseDelta(ctxA, picks.A);
     const compB = opts.expectedComp ? expectedCompPhaseDelta(ctxB) : compPhaseDelta(ctxB, picks.B);
     const phaseA = { early: ctxA.phases.early + compA.early, mid: ctxA.phases.mid + compA.mid, late: ctxA.phases.late + compA.late };
@@ -5615,6 +5615,134 @@
     resumeSeries(series, Math.max(0, (series.games ? series.games.length : 1) - 1), rng, state);
     addNews(state, 'club', `【局间换人】${getTeam(state.clubId).name} 用 ${p.name} 换下 ${oldP ? oldP.name : lineup[role]}（${ROLE_META[role].name}），调整阵容再战。`);
     return { ok: true, series, from: oldP ? oldP.name : lineup[role], to: p.name, message: `已换上 ${p.name}（${ROLE_META[role].name}）` };
+  }
+
+  /* ======================================================================
+     交互式 BP 选角：候选池、AI 自动选角、将玩家 BP 写回真实对局模拟
+     ====================================================================== */
+  const ALL_CHAMPS = (function () {
+    const set = new Set();
+    ROLES.forEach((r) => (CHAMPIONS[r] || []).forEach((c) => set.add(c)));
+    Object.keys(CHAMP_ARCHETYPE || {}).forEach((c) => set.add(c));
+    const RC = global.RiftChampions;
+    if (RC && typeof RC.names === 'function') RC.names().forEach((c) => set.add(c));
+    return Array.from(set);
+  })();
+
+  function draftCandidates(series, side, state) {
+    const ctx = series && series._ctx && (side === 'A' ? series._ctx.home : series._ctx.away);
+    const ns = (ctx && ctx.nerfedChampSet) || null;
+    const out = {};
+    ROLES.forEach((r) => {
+      const p = ctx && ctx.players && ctx.players[r];
+      const pool = (p && Array.isArray(p.champs) && p.champs.length) ? p.champs : (CHAMPIONS[r] || []);
+      const list = Array.from(new Set(pool.concat(CHAMPIONS[r] || [])));
+      out[r] = list.map((c, idx) => {
+        const sigIdx = pool.indexOf(c);
+        return {
+          name: c,
+          signature: sigIdx >= 0,
+          sigRank: sigIdx,
+          nerfed: !!(ns && ns[c]),
+          tag: champTag(c)
+        };
+      });
+    });
+    return out;
+  }
+
+  function aiDraftPick(series, side, role, used, rng, banned) {
+    rng = rng || Math.random;
+    const cands = draftCandidates(series, side, null)[role] || [];
+    const ctx = series && series._ctx && (side === 'A' ? series._ctx.home : series._ctx.away);
+    const ns = (ctx && ctx.nerfedChampSet) || null;
+    const nr = (ctx && ctx.nerfedChampRatio) || 0;
+    const avail = cands.filter((x) => !used.has(x.name) && !(banned && banned.has(x.name)));
+    const pool = avail.length ? avail : cands.filter((x) => !used.has(x.name));
+    if (!pool.length) return (CHAMPIONS[role] || ALL_CHAMPS)[0];
+    const style = (ctx && ctx.style && ctx.style.id) || 'balanced';
+    const score = (x) => {
+      let s = 1.0 + (x.signature ? 1.35 : 0) + (x.sigRank === 0 ? 0.7 : x.sigRank === 1 ? 0.35 : 0);
+      const t = x.tag || {};
+      if (style === 'early') s += (t.early || 1.2) * 0.45;
+      else if (style === 'scaling') s += (t.scale || 1.2) * 0.45;
+      else if (style === 'teamfight') s += (t.tf || 1.2) * 0.45;
+      else s += ((t.tf || 1.2) + (t.engage || 1.0)) * 0.25;
+      if (ns && ns[x.name]) s *= Math.max(0.12, 1 - 2.2 * nr);
+      return Math.max(0.05, s);
+    };
+    return weightedPick(pool, score, rng).name;
+  }
+
+  function aiDraftBan(series, side, used, rng) {
+    rng = rng || Math.random;
+    const foe = side === 'A' ? 'B' : 'A';
+    const pool = ALL_CHAMPS.filter((c) => !used.has(c));
+    if (!pool.length) return null;
+    const foeCands = [];
+    ROLES.forEach((r) => {
+      const arr = draftCandidates(series, foe, null)[r] || [];
+      arr.forEach((x) => { if (!used.has(x.name)) foeCands.push(x.name); });
+    });
+    const weighted = foeCands.length ? foeCands : pool;
+    return weightedPick(weighted, (c) => {
+      const t = champTag(c);
+      return 1 + (t.tf || 1.2) * 0.3 + (t.engage || 1.0) * 0.2 + rng() * 0.6;
+    }, rng);
+  }
+
+  function commitDraft(series, gameIdx, draft, state, rng) {
+    rng = rng || Math.random;
+    const g = series && series.games && series.games[gameIdx];
+    if (!g || !series._ctx || !draft || !draft.A || !draft.B) return { ok: false, message: '当前对局不支持 BP 锁角' };
+    const picks = { A: {}, B: {} };
+    const usedA = new Set(), usedB = new Set();
+    for (const side of ['A', 'B']) {
+      const target = side === 'A' ? usedA : usedB;
+      for (const r of ROLES) {
+        const c = draft[side][r];
+        if (typeof c !== 'string' || ALL_CHAMPS.indexOf(c) < 0) return { ok: false, message: '选角无效：' + r };
+        if (target.has(c)) return { ok: false, message: '同队不能重复选择同一英雄：' + c };
+        target.add(c); picks[side][r] = c;
+      }
+    }
+    const built = buildSeriesGameContexts(series, state);
+    if (!built.ctxA || !built.ctxB) return { ok: false, message: '缺少对局上下文' };
+    const formAdj = { A: {}, B: {} };
+    ROLES.forEach((r) => {
+      formAdj.A[r] = clamp(built.formAdjDelta.A, -1.4, 1.4);
+      formAdj.B[r] = clamp(built.formAdjDelta.B, -1.4, 1.4);
+    });
+    if (gameIdx > 0) {
+      const prev = series.games[gameIdx - 1];
+      if (prev && prev.players) {
+        ROLES.forEach((r) => {
+          const rowA = prev.players.A.find((x) => x.role === r), rowB = prev.players.B.find((x) => x.role === r);
+          formAdj.A[r] = clamp(formAdj.A[r] + ((rowA ? rowA.rating : 6.6) - 6.6) * 0.42, -1.4, 1.4);
+          formAdj.B[r] = clamp(formAdj.B[r] + ((rowB ? rowB.rating : 6.6) - 6.6) * 0.42, -1.4, 1.4);
+        });
+      }
+    }
+    const fresh = simulateGameJS(built.ctxA, built.ctxB, rng, {
+      isPlayoff: !!series.isPlayoff, formAdj, picks
+    });
+    Object.assign(g, fresh);
+    Object.defineProperty(g, 'mapFrames', { value: buildMapFrames(g), enumerable: false, writable: true, configurable: true });
+    g.index = gameIdx + 1;
+    g.homeId = series.homeId; g.awayId = series.awayId;
+    g.homeWinsBefore = (series.homeWinsBefore || 0);
+    g.awayWinsBefore = (series.awayWinsBefore || 0);
+    g.draftBans = { A: (draft.bans && draft.bans.A || []).slice(), B: (draft.bans && draft.bans.B || []).slice() };
+    g.draftSource = 'interactive';
+    computeSeriesMomentum(g, series, state);
+    resumeSeries(series, gameIdx, rng, state);
+    series.homeWinsBefore = g.homeWinsBefore;
+    series.awayWinsBefore = g.awayWinsBefore;
+    return {
+      ok: true, game: g, picks,
+      compA: compPhaseDelta(built.ctxA, picks.A),
+      compB: compPhaseDelta(built.ctxB, picks.B)
+    };
   }
 
   const CMD_BY_ID = {};
@@ -8922,7 +9050,7 @@
     setNativeEnabled, nativeEngineInfo, simulateBatchMonteCarlo, simulateTacticalLab,
     buildMapFrames, pathPoint, zonePos, getLiveCommandChoices, applyLiveCommand, resumeSeries,
     computeSeriesMomentum, computeMomentumInjection, buildSeriesGameContexts, applyInterview, substitutePlayer,
-    compPhaseDelta, pickChampPair,
+    compPhaseDelta, pickChampPair, draftCandidates, aiDraftPick, aiDraftBan, commitDraft,
     // 财务/训练
     getWeeklyFinance, applyWeeklyFinances, applyWeeklyTraining,
     // 事件

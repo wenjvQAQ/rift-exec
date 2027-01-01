@@ -619,12 +619,28 @@
       return `<li class="news-item type-${n.type}"><span class="ni-ico">${icon(map[n.type] || 'info', 14)}</span><div><p>${esc(n.text)}</p><small>S${n.season} · 第 ${n.week} 周</small></div></li>`;
     }).join('') || '<li class="news-empty">暂无新闻动态</li>';
 
+    let userNerfHtml = '';
+    if (S.balancePatch && E.isBalancePatchActive(S, S.balancePatch) && E.getPatchImpactForTeam) {
+      const imp = E.getPatchImpactForTeam(S, S.clubId);
+      if (imp && imp.isTarget) {
+        const bp = S.balancePatch;
+        userNerfHtml = `<section class="panel rp-dash-alert">
+          <div class="rp-da-ico">${icon('flame', 22)}</div>
+          <div class="rp-da-body"><strong>拳头 v${esc(bp.patchNo)} 削弱补丁正在生效：我方平均三阶段实战分 −${imp.avgDrop.toFixed(2)}</strong>
+          <span>点名 ${bp.nerfedChamps.map((n) => esc(n.name)).join('、')} · ${imp.styleDrop > 0 ? `当前「${esc(bp.styleLabel)}」体系仍吃 −${imp.styleDrop.toFixed(2)} 针对惩罚，换战术可免` : '已切换非被针对战术，规避了体系针对惩罚'} · 剩余 ${bp.weeksLeft} 周</span></div>
+          <div class="rp-da-btns"><button class="btn sm ghost" data-action="openRiotPatch" data-id="${esc(bp.id)}">查看蓝贴</button>
+          ${bp.bootcampUsed ? '' : `<button class="btn sm primary" data-action="patchBootcamp" data-id="${esc(bp.id)}">${icon('bolt', 13)} 版本特训</button>`}</div>
+        </section>`;
+      }
+    }
+
     return `<div class="view dashboard">
       <div class="dash-greeting">
         <div><span class="kicker">GOOD LUCK, COACH</span><h2>${esc(S.managerName === '新任经理' ? '教练' : S.managerName + ' 教练')}，${S.phase === 'offseason' ? '赛季结束了' : '欢迎回到指挥中心'}</h2><p>${esc(team.name)} · ${esc(team.motto)}</p></div>
         <div class="greet-tags"><span class="pill ${st.rank <= (S.objectives.targetRank || 6) ? 'win' : 'subtle'}">${icon('target', 13)} 联赛第 ${st.rank} 名</span><span class="pill subtle">${icon('shield', 13)} 董事会：${mood.label}</span></div>
       </div>
 
+      ${userNerfHtml}
       <div class="dash-top">
         ${nextEventCard(S, ui)}
         <div class="stat-grid">
@@ -1868,6 +1884,27 @@
       </section>
 
       <section class="panel">
+        <div class="panel-head"><div><span class="kicker">RIOT NERF BLUE POSTS</span><h3>历届拳头冠军削弱蓝贴</h3></div><span class="panel-note">谁夺冠削谁 · 蓝贴含英雄明细与体系针对说明</span></div>
+        ${(() => {
+          const pl = E.getBalancePatchList ? E.getBalancePatchList(S) : [];
+          if (!pl.length) return `<div class="empty-inline">${icon('flame', 16)} 首届国际大赛落幕后，拳头的冠军定制削弱蓝贴将在此归档，随时可查。</div>`;
+          const rows = pl.map((p) => {
+            const active = E.isBalancePatchActive(S, p);
+            const isCur = S.balancePatch && S.balancePatch.id === p.id;
+            return `<tr class="${p.champId === S.clubId ? 'po-row' : ''}">
+              <td class="num"><b>v${esc(p.patchNo)}</b></td>
+              <td>${esc(p.eventName && String(p.eventName).indexOf(String(p.year)) === 0 ? p.eventName : p.year + ' ' + p.eventName)}</td>
+              <td><b>${esc(p.champName)}</b>${p.champId === S.clubId ? ' <span class="pill gold sm">我方</span>' : ''}<small class="cell-sub">${esc(p.styleLabel)}</small></td>
+              <td class="rp-hc-cell">${(p.nerfedChamps || []).slice(0, 5).map((n) => `<span class="rp-mini-chip">${esc(n.name)}</span>`).join('')}</td>
+              <td>${isCur ? (active ? `<span class="pill loss sm">生效中 · 剩 ${p.weeksLeft} 周</span>` : `<span class="pill gold sm">${p.weeksLeft > 0 ? p.effectiveYear + ' 赛季生效' : '已消退'}</span>`) : '<span class="pill subtle sm">历史归档</span>'}</td>
+              <td><button class="btn sm ghost" data-action="openRiotPatch" data-id="${esc(p.id)}">查看蓝贴</button></td>
+            </tr>`;
+          }).join('');
+          return `<div class="table-wrap"><table class="data-table compact"><thead><tr><th>版本</th><th>赛事</th><th>被削冠军</th><th>招牌英雄点名</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+        })()}
+      </section>
+
+      <section class="panel">
         <div class="panel-head"><div><span class="kicker">SILVER DRAGON CUP</span><h3>LPL 历届联赛冠军墙（真实史实）</h3></div><span class="panel-note">含 2013 首届 OMG / PE 与 2025 赛段制冠军</span></div>
         ${realLplHtml}
       </section>
@@ -2294,6 +2331,59 @@
     return `<div class="intl-archive-grid ${compact ? 'sm' : ''}">${cards.join('')}</div>`;
   }
 
+  function ensurePatchCrestView(S, p) {
+    if (!p || U.TEAM_INDEX[p.champId]) return;
+    let meta = null;
+    (S.intlArchive || []).forEach((ev) => (ev.teams || []).forEach((t) => { if (t.id === p.champId) meta = t; }));
+    U.TEAM_INDEX[p.champId] = Object.assign({
+      id: p.champId, code: p.champCode, name: p.champName, en: p.champName, year: p.year,
+      glyph: String(p.champCode || '?').charAt(0),
+      colors: { primary: '#b8892e', secondary: '#1f2a44' }
+    }, meta || {}, { year: (meta && meta.year) || p.year });
+  }
+
+  function balancePatchLobbyCard(S) {
+    const patch = S.balancePatch;
+    const all = E.getBalancePatchList ? E.getBalancePatchList(S) : (patch ? [patch] : []);
+    if (!patch) {
+      return `<section class="panel rp-lobby-panel">
+        <div class="panel-head"><div><span class="kicker">RIOT BALANCE PATCH</span><h3>拳头平衡补丁 · 谁夺冠就削谁</h3></div><span class="panel-note">特色规则</span></div>
+        <div class="rp-lobby-empty">${icon('flame', 22)}<div><strong>冠军定制削弱机制已就绪</strong><p>自首届国际大赛起，每次 MSI / 季中杯 / S 赛落幕，拳头都会针对冠军招牌英雄与夺冠体系发布平衡蓝贴，真实影响后续比赛的队伍强度。</p></div></div>
+      </section>`;
+    }
+    ensurePatchCrestView(S, patch);
+    const active = E.isBalancePatchActive(S, patch);
+    const ratio = active ? Math.round((patch.weeksLeft / patch.weeksTotal) * 100) : 0;
+    const isMine = patch.champId === S.clubId || !!(E.getPatchImpactForTeam && E.getPatchImpactForTeam(S, S.clubId) && E.getPatchImpactForTeam(S, S.clubId).isTarget);
+    const myImp = E.getPatchImpactForTeam ? E.getPatchImpactForTeam(S, S.clubId) : null;
+    const status = active
+      ? `<span class="pill loss">生效中 · 剩余 ${patch.weeksLeft}/${patch.weeksTotal} 周（${ratio}% 强度）</span>`
+      : (patch.weeksLeft > 0 && (S.year || 0) < (patch.effectiveYear || patch.year)
+        ? `<span class="pill gold">蓄力中 · ${patch.effectiveYear} 赛季第 1 周生效（共 ${patch.weeksTotal} 周）</span>`
+        : `<span class="pill subtle">影响已完全消退</span>`);
+    const chips = (patch.nerfedChamps || []).map((n) => `<span class="rp-lobby-chip" title="冠军使用者：${esc(n.playerName)}"><i>${esc((D.ROLE_META[n.role] || {}).short || n.role)}</i>${esc(n.name)}</span>`).join('');
+    const foot = (isMine && myImp && myImp.isTarget)
+      ? `<div class="rp-lobby-self warn">${icon('alert', 16)}<div><b>我方正处于版本削弱中心！</b>当前战术下平均三阶段实战分 −${myImp.avgDrop.toFixed(2)}。${myImp.styleDrop > 0 ? `换用非「${esc(patch.styleLabel)}」战术可再免 −${myImp.styleDrop.toFixed(2)} 体系惩罚。` : '切换战术风格可规避体系针对惩罚。'}</div>
+          ${active || patch.weeksLeft > 0 ? (patch.bootcampUsed ? '<button class="btn sm ghost" disabled>版本特训已完成</button>' : `<button class="btn sm primary" data-action="patchBootcamp" data-id="${esc(patch.id)}">${icon('bolt', 13)} 版本特训（${E.PATCH_BOOTCAMP_COST || 250} 万）</button>`) : ''}
+        </div>`
+      : `<div class="rp-lobby-self ok">${icon('shield', 16)}<div><b>我方未受本次冠军削弱影响。</b> ${active ? `被削冠军对手当前平均实战分下降，正是联赛抢分或国际赛复仇的好机会。` : '冠军削弱仅针对夺冠队伍，其余俱乐部不受影响。'}</div></div>`;
+
+    return `<section class="panel rp-lobby-panel ${isMine ? 'is-mine' : ''}">
+      <div class="panel-head"><div><span class="kicker">RIOT BALANCE PATCH · v${esc(patch.patchNo)}</span><h3>当前版本环境 · 拳头对冠军的定制削弱</h3></div>
+        <div class="head-actions">${all.length > 1 ? `<span class="panel-note">历史蓝贴 ${all.length} 份</span>` : ''}<button class="btn primary sm" data-action="openRiotPatch" data-id="${esc(patch.id)}">${icon('book', 14)} 查看蓝贴</button></div>
+      </div>
+      <div class="rp-lobby-body">
+        <div class="rp-lobby-top">
+          ${crest(patch.champId, 46)}
+          <div class="rp-lobby-title"><strong>${esc(patch.champName)}</strong><span>${esc(patch.eventName && String(patch.eventName).indexOf(String(patch.year)) === 0 ? patch.eventName : patch.year + ' ' + patch.eventName)} 冠军 · 被削核心体系：${esc(patch.styleLabel)}</span></div>
+          <div class="rp-lobby-pills">${status}${isMine ? '<span class="pill gold">我方冠军</span>' : ''}</div>
+        </div>
+        <div class="rp-lobby-chips"><small>遭削招牌英雄：</small>${chips}</div>
+        ${foot}
+      </div>
+    </section>`;
+  }
+
   function intlLobbyView(S, ui) {
     const year = S.year || 2024;
     const isLpl = (S.leagueTier || 'lpl') === 'lpl';
@@ -2334,6 +2424,8 @@
           </div>
         </section>
       </div>
+
+      ${balancePatchLobbyCard(S)}
 
       ${S.lastIntlEvent ? `<section class="panel last-intl-panel">
         <div class="panel-head"><div><span class="kicker">LATEST RESULT</span><h3>最近一届国际赛战报</h3></div><button class="btn primary sm" data-action="openIntlReport">查看完整战报</button></div>

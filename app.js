@@ -319,12 +319,29 @@
   }
   function closeModal(force) {
     if (!force && ui.modalOpts && ui.modalOpts.locked) return;
+    const closingCls = ui.modalOpts && ui.modalOpts.cls;
     clearLiveTimer();
     if (window.RiftMap) window.RiftMap.destroy();
     modalRoot.innerHTML = '';
     document.body.classList.remove('modal-open');
     ui.modalOpts = null;
     ui.liveData = null;
+    // 玩家主动关闭国际赛战报 / 赛季总结后，自动弹出一次该届拳头冠军削弱蓝贴（不抢占新弹窗、不递归）
+    if (!force && S && S.balancePatch && (closingCls === 'intl-report-modal' || closingCls === 'summary-modal')) {
+      const pid = S.balancePatch.id;
+      ui.patchAutoShown = ui.patchAutoShown || {};
+      if (!ui.patchAutoShown[pid]) {
+        setTimeout(() => {
+          if (!S || !S.balancePatch || S.balancePatch.id !== pid || ui.patchAutoShown[pid]) return;
+          if (modalRoot.querySelector('.modal-overlay')) return;
+          if (!M || typeof M.riotPatchModal !== 'function') return;
+          const html = M.riotPatchModal(S, pid);
+          if (!html) return;
+          ui.patchAutoShown[pid] = true;
+          openModal(html, { size: 'lg', cls: 'riot-patch-dialog' });
+        }, 140);
+      }
+    }
   }
   /* ======================================================================
      实战推演实验室（Rust WASM 蒙特卡洛）
@@ -1277,6 +1294,27 @@
     },
     openSaves() { openSavesModal(); },
     closeModal() { closeModal(); },
+    openRiotPatch(el) {
+      if (!S || !E.getBalancePatchList || !E.getBalancePatchList(S).length) { toast('目前还没有发布过冠军削弱蓝贴。', 'info'); return; }
+      const pid = el.dataset.id || (S.balancePatch && S.balancePatch.id);
+      const p = E.getBalancePatchById(S, pid);
+      if (!p) { toast('未找到该份蓝贴。', 'error'); return; }
+      ui.patchAutoShown = ui.patchAutoShown || {};
+      ui.patchAutoShown[p.id] = true;
+      openModal(M.riotPatchModal(S, p.id), { size: 'lg', cls: 'riot-patch-dialog' });
+    },
+    patchBootcamp(el) {
+      if (!S) return;
+      const res = E.applyPatchBootcamp(S, el.dataset.id);
+      if (!res || res.error) { toast((res && res.error) || '版本特训不可用。', 'error', 3600); return; }
+      ui.patchAutoShown = ui.patchAutoShown || {};
+      if (S.balancePatch) ui.patchAutoShown[S.balancePatch.id] = true;
+      autosave(); render();
+      toast(res.message || '版本适应特训完成！', 'success', 4000);
+      if (modalRoot.querySelector('.riot-patch-dialog')) {
+        openModal(M.riotPatchModal(S, S.balancePatch && S.balancePatch.id), { size: 'lg', cls: 'riot-patch-dialog' });
+      }
+    },
     toggleSidebar() { ui.navOpen = !ui.navOpen; document.querySelector('.game-shell')?.classList.toggle('nav-open', ui.navOpen); },
     nav(el) {
       const view = el.dataset.view;

@@ -1981,6 +1981,344 @@
     };
   }
 
+  /* ======================================================================
+     冠军版本削弱（Riot 特色平衡蓝贴 · 游戏内趣味模拟机制）
+     ====================================================================== */
+  const PATCH_BOOTCAMP_COST = 250;
+
+  function isBalancePatchActive(state, patch) {
+    if (!state || !patch) return false;
+    return (patch.weeksLeft || 0) > 0 && (state.year || 0) >= (patch.effectiveYear || patch.year || 0);
+  }
+
+  function getBalancePatchList(state) {
+    if (!state) return [];
+    const out = [];
+    const seen = {};
+    if (state.balancePatch && state.balancePatch.id) { out.push(state.balancePatch); seen[state.balancePatch.id] = true; }
+    (state.balancePatchHistory || []).forEach((p) => {
+      if (p && p.id && !seen[p.id]) { out.push(p); seen[p.id] = true; }
+    });
+    return out;
+  }
+
+  function getBalancePatchById(state, id) {
+    const list = getBalancePatchList(state);
+    if (!list.length) return null;
+    if (id) {
+      const hit = list.find((p) => p.id === id);
+      if (hit) return hit;
+    }
+    return list[0];
+  }
+
+  function patchVersionNo(year, honorType, seedNum) {
+    const h = Math.abs(Math.round(seedNum || 0)) % 97;
+    if (honorType === 'worlds') {
+      if (year === 2013) return '3.14';
+      if (year === 2014) return '4.20';
+      const major = year <= 2024 ? year - 2010 : year - 2000;
+      return major + '.' + (18 + (h % 4));
+    }
+    const major = year <= 2024 ? year - 2010 : year - 2000;
+    return major + '.' + (7 + (h % 6));
+  }
+
+  const NERF_CHAMP_NOTES = [
+    '他在职业赛场的禁用率高达 92%，对手不得不在第一轮就交出 Ban 位。',
+    '与队内其他位置形成的联动收益超出了我们的预期边界。',
+    '在熟练玩家手中，该英雄在关键资源团前的压制力过强。',
+    '即使前期处于劣势，该英雄依然能稳定地提供超预期的功能性。',
+    '我们认为优秀的阵容应该存在短板，而不是五路都没有弱点。'
+  ];
+
+  function nerfLinesFor(champName, role, rng) {
+    const generic = [
+      '基础生命值：降低 24 点',
+      '基础护甲：降低 3 点',
+      '基础生命回复：每 5 秒降低 0.8',
+      '成长生命值：每级降低 12 点'
+    ];
+    const byRole = {
+      TOP: [
+        'Q 技能基础伤害：降低 15 / 20 / 25 / 30 / 35',
+        'W 技能护盾值：降低 20%',
+        'E 技能冷却时间：前期增加 2 秒',
+        'R 技能冷却时间：增加 15 秒（13 级前）',
+        '被动技能：对英雄额外伤害降低 25%'
+      ],
+      JGL: [
+        '对野怪造成的伤害：降低 15%',
+        'Q 技能对野怪的额外伤害加成移除',
+        'E 技能基础伤害：降低 20 点',
+        '惩戒对野怪的斩杀线协同判定下调',
+        'R 技能基础伤害：降低 10%'
+      ],
+      MID: [
+        'Q 技能基础伤害：降低 10 / 15 / 20 / 25 / 30',
+        'W 技能冷却时间：全等级增加 2 秒',
+        'E 技能法力消耗：增加 15 点',
+        'R 技能法术加成：降低 10%',
+        '被动技能：清线额外伤害降低 18%'
+      ],
+      ADC: [
+        '基础攻击力：降低 4 点',
+        '基础攻击速度成长：降低 2%',
+        'Q 技能基础伤害：降低 12 / 16 / 20 / 24 / 28',
+        'W 技能额外攻速持续时间：减少 1 秒',
+        'R 技能暴击伤害加成：降低 12%'
+      ],
+      SUP: [
+        '基础护甲：降低 4 点',
+        'Q 技能冷却时间：前期增加 2 秒',
+        'W 技能护盾 / 治疗效果：降低 25%',
+        'E 技能法力消耗：增加 10 点',
+        'R 技能控制持续时间：减少 0.25 秒'
+      ]
+    };
+    const pool = (byRole[role] || byRole.MID).slice();
+    const picked = [];
+    while (picked.length < 2 && pool.length) {
+      const i = Math.floor(rng() * pool.length);
+      picked.push(pool.splice(i, 1)[0]);
+    }
+    const gi = Math.floor(rng() * generic.length);
+    return [picked[0], generic[gi], picked[1]].filter(Boolean);
+  }
+
+  function createChampionNerfPatch(state, event, ev, rng) {
+    rng = rng || Math.random;
+    const hType = event.honorType || event.type || 'msi';
+    const champId = event.championId;
+    if (!champId) return null;
+
+    const champsMeta = (event.teams || []).find((t) => t.id === champId) || {};
+    const champsTeamObj = ((state.teams || []).find((t) => t.id === champId)) || champsMeta || {};
+    const champCode = champsMeta.code || champsTeamObj.code || String(champId).replace(/^I_/, '');
+
+    // 夺冠战术风格快照（AI 临时战术在清理前读取）
+    let teamStyle = 'balanced';
+    if (champId === state.clubId) teamStyle = (state.tactics && state.tactics.style) || 'balanced';
+    else if (state.aiTactics && state.aiTactics[champId]) teamStyle = state.aiTactics[champId].style || 'balanced';
+    if (!STYLES[teamStyle]) teamStyle = 'balanced';
+    const styleLabel = (STYLES[teamStyle] && STYLES[teamStyle].name) || '均衡体系';
+
+    // 冠军首发五人英雄池快照（海外阵容在国际赛关闭后释放，必须在此时冻结）
+    const lineupIds = getBestLineup(state, champId) || {};
+    let starters = getStarterPlayers(state, champId, lineupIds);
+    const roster = getRoster(state, champId) || [];
+    ROLES.forEach((r) => {
+      if (!starters[r]) {
+        const fallback = roster.filter((p) => p.role === r).sort((a, b) => (b.ovr || 0) - (a.ovr || 0))[0];
+        if (fallback) starters[r] = fallback;
+      }
+    });
+
+    const usedChamps = {};
+    const nerfedChamps = [];
+    ROLES.forEach((r) => {
+      const p = starters[r];
+      const pool = (p && Array.isArray(p.champs) && p.champs.length ? p.champs : (CHAMPIONS[r] || []));
+      let chosen = pool.find((c) => !usedChamps[c]);
+      if (!chosen) chosen = (CHAMPIONS[r] || ['Ahri']).find((c) => !usedChamps[c]) || (pool[0] || 'Ahri');
+      usedChamps[chosen] = true;
+      nerfedChamps.push({
+        name: chosen,
+        role: r,
+        playerName: p ? p.name : (event.fmvp && event.fmvp.role === r ? event.fmvp.name : '冠军成员'),
+        note: NERF_CHAMP_NOTES[Math.floor(rng() * NERF_CHAMP_NOTES.length)],
+        changes: nerfLinesFor(chosen, r, rng)
+      });
+    });
+
+    const year = event.year || state.year || 2024;
+    const isWorlds = hType === 'worlds';
+    const weeksTotal = isWorlds ? 26 : hType === 'msc' ? 16 : 22;
+    const seedNum = (year * 131) + String(champCode).split('').reduce((s, ch) => s + ch.charCodeAt(0), 0);
+    const patchNo = patchVersionNo(year, hType, seedNum);
+    const id = 'bp_' + year + '_' + hType + '_' + String(champId).replace(/[^a-zA-Z0-9_]/g, '') + '_' + Math.floor(rng() * 1e6).toString(36);
+    const fmvpName = event.fmvp && event.fmvp.name ? event.fmvp.name : '';
+    const targetIsUser = champId === state.clubId;
+
+    const analysis = [
+      '在刚刚落幕的' + event.name + '中，' + champNameOf(event, champCode) + ' 凭借「' + styleLabel + '」体系几乎统治了整个赛场。对手即便在前中期取得经济领先，也很难在中期团战中找到稳定的反制窗口。',
+      fmvpName ? '尤其是 ' + fmvpName + (event.fmvp.role ? '（' + (ROLE_META[event.fmvp.role] ? ROLE_META[event.fmvp.role].name : event.fmvp.role) + '）' : '') + ' 在决赛中打出的压制级表现，让我们意识到部分英雄的极限上限需要被重新审视。' : '决赛中几位核心选手的英雄池深度，让对手在 BP 阶段就陷入了被动。',
+      '本次更新，我们下调了这支冠军队伍五名代表选手最招牌英雄的基础数值，并对「' + styleLabel + '」的核心运转效率进行了针对。我们的目标不是让他们就此沉沦，而是让比赛重新变得有悬念。',
+      '请相信，我们并不是针对 ' + champNameOf(event, champCode) + '——毕竟，谁夺冠我们就削谁，这对所有队伍都是公平的。（拳头式平衡哲学）'
+    ];
+
+    return {
+      id,
+      patchNo,
+      year,
+      honorType: hType,
+      eventName: event.name,
+      eventLabel: event.name,
+      champId,
+      champCode,
+      champName: event.championName || champCode,
+      runnerUpName: event.runnerUpName || '',
+      finalsScore: event.finalsScore || '',
+      fmvp: fmvpName ? { name: fmvpName, role: event.fmvp.role || '' } : null,
+      targetIsUser,
+      issuedYear: year,
+      effectiveYear: isWorlds ? year + 1 : year,
+      weeksTotal,
+      weeksLeft: weeksTotal,
+      teamStyle,
+      styleLabel,
+      nerfedChamps,
+      analysis,
+      bootcampUsed: false,
+      disclaimer: '游戏内趣味平衡机制（非官方历史补丁数值）'
+    };
+  }
+
+  function champNameOf(event, code) {
+    return event.championName || code || '冠军队伍';
+  }
+
+  function tickBalancePatch(state) {
+    const patch = state && state.balancePatch;
+    if (!patch) return null;
+    if ((patch.weeksLeft || 0) <= 0) return patch;
+    if ((state.year || 0) < (patch.effectiveYear || patch.year || 0)) return patch;
+    patch.weeksLeft = Math.max(0, (patch.weeksLeft || 0) - 1);
+    if (patch.weeksLeft === 0) {
+      addNews(state, 'info', '【版本环境回暖】' + patch.patchNo + ' 对 ' + patch.champName + ' 的冠军削弱影响已基本消化完毕，冠军体系重回常规强度。');
+    }
+    return patch;
+  }
+
+  function computePatchPenalty(state, patch, info) {
+    info = info || {};
+    const teamId = info.teamId;
+    const teamObj = info.team || (state.teams || []).find((t) => t.id === teamId) || (((state.intlLive || {}).teams) || []).find((t) => t.id === teamId) || null;
+    const tCode = teamObj && teamObj.code;
+    const isTarget = !!(patch && (teamId === patch.champId || (patch.champCode && tCode && tCode === patch.champCode)));
+    const active = isBalancePatchActive(state, patch);
+    const ratio = active ? clamp((patch.weeksLeft || 0) / (patch.weeksTotal || 1), 0, 1) : 0;
+    const nerfedSet = {};
+    ((patch && patch.nerfedChamps) || []).forEach((n) => { nerfedSet[n.name] = true; });
+
+    const baseDrop = (patch && patch.honorType === 'worlds' ? 2.1 : patch && patch.honorType === 'msc' ? 1.8 : 2.0) * ratio;
+    const styleId = (info.tactics && info.tactics.style) || 'balanced';
+    const styleDrop = (isTarget && patch && patch.teamStyle && patch.teamStyle !== 'balanced' && styleId === patch.teamStyle) ? 1.0 * ratio : 0;
+
+    const roleDrops = {}, champDrops = {}, roleHits = {};
+    let sumDrop = 0, champHitCount = 0;
+    ROLES.forEach((r) => {
+      const p = info.players && info.players[r];
+      const pool = (p && Array.isArray(p.champs)) ? p.champs : [];
+      const hits = pool.slice(0, 3).filter((c) => nerfedSet[c]);
+      const cDrop = hits.length ? Math.min(1.2, 0.6 * hits.length) * ratio : 0;
+      champDrops[r] = cDrop;
+      roleHits[r] = hits;
+      champHitCount += hits.length;
+      const d = isTarget ? (baseDrop + cDrop + styleDrop) : 0;
+      roleDrops[r] = d;
+      sumDrop += d;
+    });
+
+    return {
+      active: active && isTarget,
+      isTarget,
+      patchApplies: isTarget,
+      ratio,
+      weeksLeft: (patch && patch.weeksLeft) || 0,
+      weeksTotal: (patch && patch.weeksTotal) || 0,
+      baseDrop: isTarget ? baseDrop : 0,
+      styleDrop: isTarget ? styleDrop : 0,
+      champDrops,
+      roleDrops,
+      roleHits,
+      avgDrop: sumDrop / ROLES.length,
+      champHitCount
+    };
+  }
+
+  function applyBalancePatchToContext(state, teamId, ctx) {
+    const patch = state && state.balancePatch;
+    if (!patch || !ctx || !ctx.phaseRole || !ctx.phases) return ctx;
+    const pen = computePatchPenalty(state, patch, {
+      teamId,
+      team: ctx.team,
+      players: ctx.players,
+      tactics: ctx.tactics
+    });
+    if (!pen.isTarget || pen.avgDrop <= 0) {
+      ctx.patchEffect = { active: false, isTarget: pen.isTarget, ratio: pen.ratio, totalDrop: 0, weeksLeft: pen.weeksLeft, weeksTotal: pen.weeksTotal };
+      return ctx;
+    }
+    ROLES.forEach((r) => {
+      const d = pen.roleDrops[r] || 0;
+      ['early', 'mid', 'late'].forEach((ph) => {
+        if (ctx.phaseRole[ph] && ctx.phaseRole[ph][r] != null) ctx.phaseRole[ph][r] -= d;
+      });
+      if (ctx.eff && ctx.eff[r] != null) ctx.eff[r] -= d * 0.4;
+    });
+    // 依据 phaseRole 的扣减量同步修正团队三阶段分（线性加权，保留原有团队加成），保证预览 / WASM / JS 模拟一致
+    ['early', 'mid', 'late'].forEach((ph) => {
+      let dSum = 0;
+      ROLES.forEach((r) => { dSum += (pen.roleDrops[r] || 0) * PHASE_WEIGHTS[ph][r]; });
+      ctx.phases[ph] -= dSum;
+    });
+    ctx.patchEffect = {
+      active: true,
+      isTarget: true,
+      patchNo: patch.patchNo,
+      patchId: patch.id,
+      ratio: pen.ratio,
+      totalDrop: pen.avgDrop,
+      baseDrop: pen.baseDrop,
+      styleDrop: pen.styleDrop,
+      styleAvoided: !!(patch.teamStyle && patch.teamStyle !== 'balanced' && ctx.tactics && ctx.tactics.style !== patch.teamStyle),
+      champDrops: pen.champDrops,
+      roleDrops: pen.roleDrops,
+      roleHits: pen.roleHits,
+      weeksLeft: pen.weeksLeft,
+      weeksTotal: pen.weeksTotal
+    };
+    return ctx;
+  }
+
+  function getPatchImpactForTeam(state, teamId) {
+    const patch = state && state.balancePatch;
+    if (!patch) return null;
+    const ids = teamId === state.clubId ? null : getBestLineup(state, teamId);
+    const players = getStarterPlayers(state, teamId, ids || undefined);
+    const tactics = teamId === state.clubId ? state.tactics : (state.aiTactics && state.aiTactics[teamId]) || { style: 'balanced' };
+    return computePatchPenalty(state, patch, { teamId, players, tactics });
+  }
+
+  function getActiveBalancePatchInfo(state) {
+    const patch = state && state.balancePatch;
+    if (!patch) return null;
+    return {
+      patch,
+      active: isBalancePatchActive(state, patch),
+      isTarget: !!(patch.champId === state.clubId || patch.targetIsUser),
+      ratio: isBalancePatchActive(state, patch) ? clamp(patch.weeksLeft / patch.weeksTotal, 0, 1) : 0
+    };
+  }
+
+  function applyPatchBootcamp(state, patchId) {
+    if (!state) return { error: '当前没有进行中的游戏。' };
+    const patch = getBalancePatchById(state, patchId || (state.balancePatch && state.balancePatch.id));
+    if (!patch || patch !== state.balancePatch) return { error: '只能针对当前生效的最新冠军补丁进行特训。' };
+    if (patch.champId !== state.clubId && !patch.targetIsUser) return { error: '我方并非本届被削弱的冠军队伍，无需进行冠军适应特训。' };
+    if (patch.bootcampUsed) return { error: '本届版本适应特训已经完成过了，安心迎接比赛吧。' };
+    if ((patch.weeksLeft || 0) <= 0) return { error: '版本影响已经自然消退，无需再进行特训。' };
+    if ((state.cash || 0) < PATCH_BOOTCAMP_COST) return { error: '资金不足：版本适应特训需要 ' + PATCH_BOOTCAMP_COST + ' 万。' };
+    state.cash = Math.round(state.cash - PATCH_BOOTCAMP_COST);
+    const before = patch.weeksLeft;
+    patch.weeksLeft = Math.max(0, Math.round(before * 0.45));
+    patch.bootcampUsed = true;
+    getUserRoster(state).forEach((p) => { p.morale = clamp((p.morale || 60) + 3, 0, 100); });
+    addNews(state, 'club', '【版本适应特训】俱乐部投入 ' + PATCH_BOOTCAMP_COST + ' 万组织封闭训练，提前拆解 ' + patch.patchNo + ' 版本削弱套路，冠军削弱影响周期由剩余 ' + before + ' 周压缩至 ' + patch.weeksLeft + ' 周，全队士气 +3。');
+    return { ok: true, message: '特训完成！削弱剩余影响周期已缩短至 ' + patch.weeksLeft + ' 周，全队士气 +3。', weeksLeft: patch.weeksLeft };
+  }
+
   function finalizeIntlTournament(state, rng, opts) {
     opts = opts || {};
     rng = rng || Math.random;
@@ -2098,6 +2436,21 @@
       });
     }
 
+    // 拳头特色：每次国际大赛落幕即发布针对冠军的定制削弱蓝贴（同一时间仅最新一份主补丁生效）
+    const patch = createChampionNerfPatch(state, event, ev, rng);
+    if (patch) {
+      if (state.balancePatch) {
+        state.balancePatchHistory = state.balancePatchHistory || [];
+        if (!state.balancePatchHistory.some((x) => x.id === state.balancePatch.id)) {
+          state.balancePatchHistory.unshift(state.balancePatch);
+        }
+        if (state.balancePatchHistory.length > 30) state.balancePatchHistory = state.balancePatchHistory.slice(0, 30);
+      }
+      state.balancePatch = patch;
+      event.patchId = patch.id;
+      event.patchNo = patch.patchNo;
+    }
+
     state.lastIntlEvent = event;
     state.intlHistory = state.intlHistory || [];
     state.intlHistory.push({ year: ev.year, type: hType, label: ev.label, championId: event.championId, championName: event.championName, runnerUpName: event.runnerUpName, fmvp: ev.fmvp ? ev.fmvp.name : null, userStage, userStageLabel: userFinishText });
@@ -2117,14 +2470,18 @@
     activateLeague(state);
 
     addNews(state, 'intl', `【${ev.label}落幕】${event.championName} 击败 ${event.runnerUpName}（${event.finalsScore || '—'}）夺冠${ev.fmvp ? `，FMVP 由 ${ev.fmvp.name} 获得` : ''}。${ev.userParticipated ? `${teamName(u)} 最终成绩：${userFinishText}，赛事奖金 ${event.prize} 万。` : ''}`);
+    if (patch) {
+      addNews(state, 'info', `【拳头平衡蓝贴 ${patch.patchNo}】设计师发布《谁夺冠就削谁》版本公告：${patch.champName} 的 ${patch.nerfedChamps.length} 名招牌英雄与「${patch.styleLabel}」体系遭到针对${patch.effectiveYear > patch.issuedYear ? `（将于 ${patch.effectiveYear} 赛季正式生效）` : ''}。`);
+    }
     checkAchievements(state);
 
     // 全球总决赛结束后正式进入赛季结算（offseason）
     let summary = null;
     if (ev.type === 'worlds' && state.phase === 'playoffs') {
       summary = endSeason(state, rng);
+      if (summary && patch) { summary.patchId = patch.id; summary.patchNo = patch.patchNo; }
     }
-    return { event, seasonSummary: summary, prize: event.prize || 0 };
+    return { event, seasonSummary: summary, prize: event.prize || 0, patch: patch || null };
   }
 
   function finishSeasonQuickly(state, rng) {
@@ -3174,14 +3531,17 @@
       phases.early += 0.5; phases.mid += 0.5; phases.late += 0.5;
     }
 
+
     const avgCons = mean(starters.map((p) => p.attrs.consistency + (p.trait === 'steady' ? 8 : 0) + (p.trait === 'bigheart' ? 4 : 0)));
     const varianceFactor = clamp((1 - (avgCons - 68) * 0.006) * style.variance * tempo.variance, 0.72, 1.38);
+    const ctxTmp = { phaseRole, phases, eff, style, tempo, tactics, players, team };
+    applyBalancePatchToContext(state, teamId, ctxTmp);
 
     return {
       teamId, team,
       players,
       tactics, style, tempo, focus, fit, synergy,
-      rawRoleEff, eff, phases, phaseRole,
+      rawRoleEff, eff, phases, phaseRole, patchEffect: ctxTmp.patchEffect || null,
       avgOvr: mean(starters.map((p) => p.ovr)),
       avgEff: mean(starters.map((p) => baseEffAtRole(p, p.role))),
       overallPower: 0.30 * phases.early + 0.35 * phases.mid + 0.35 * phases.late,
@@ -6127,6 +6487,7 @@
     recoverAITeams(state, 1);
     addNews(state, 'match', `【第${weekPlayed}周】轮空休整 · 全队恢复体能，本周其他场次赛果已结算`);
     state.week = weekPlayed + 1;
+    tickBalancePatch(state);
     const cal = settleRegularSeasonBoundary(state, rng);
     const weeklyReport = {
       season: state.season, week: weekPlayed,
@@ -6222,6 +6583,7 @@
     addNews(state, 'match', `【第${weekPlayed}周】${won ? '胜' : '负'} ${teamName(oppId)}（${scoreText}）${series.mvp ? ' · 系列赛最佳：' + series.mvp.name : ''}`);
 
     state.week = weekPlayed + 1;
+    tickBalancePatch(state);
     const cal = settleRegularSeasonBoundary(state, rng);
 
     const weeklyReport = {
@@ -7143,6 +7505,10 @@
 
     addNews(state, 'league', `第 ${state.season} 赛季正式开幕！${team.name} 的赛季目标：常规赛前 ${state.objectives.targetRank} 名、${TARGET_FINISH_LABELS[state.objectives.targetFinish]}。`);
     addNews(state, 'club', `休赛期结束，训练营重新集结。本赛季转会窗将在第 1-4 周开放。`);
+    if (state.balancePatch && state.balancePatch.effectiveYear === state.year && state.balancePatch.weeksLeft > 0) {
+      const bp = state.balancePatch;
+      addNews(state, 'info', `【版本蓝贴 ${bp.patchNo} 生效】${bp.champName} 冠军削弱补丁已随新赛季正式服更新生效，影响持续 ${bp.weeksLeft} 周${bp.targetIsUser || bp.champId === user ? '，我方正处于削弱中心！' : '。'}`);
+    }
 
     return {
       season: state.season, year: state.year, leagueEvolution, departures, youths, youthGraduates, leaguePromotion,
@@ -7609,6 +7975,7 @@
     startIntlTournament, createIntlTournament, getActiveIntlStage, getNextIntlUserMatch, getNextUserMatchAnywhere, prepareIntlUserMatch,
     recordIntlUserSeries, quickSimIntlMatch, advanceIntlAI, simIntlStage, simRestOfIntl, finalizeIntlTournament,
     finishSeasonQuickly, intlUserEliminated,
+    getBalancePatchList, getBalancePatchById, isBalancePatchActive, getPatchImpactForTeam, getActiveBalancePatchInfo, applyPatchBootcamp, PATCH_BOOTCAMP_COST,
     applyOrigin, applyOriginsToAll, ensureKoreanFreeAgents, krImportTargetForYear,
     // 俱乐部辅助
     getBoardMood, getRosterSummary, getSquadRadar, getSquadDiagnosis, computeFinancesProjection,

@@ -931,8 +931,9 @@
           <p>${esc(sum.boardMessage)}</p>
           <div class="sum-tags"><span class="pill ${sum.objectivesMetCount >= 2 ? 'win' : 'loss'}">目标达成 ${sum.objectivesMetCount}/3</span><span class="pill subtle">常规赛第 ${sum.userRegRank} 名</span><span class="pill subtle">奖金 +${fmt(sum.prize)} 万</span><span class="pill ${sum.boardDelta >= 0 ? 'win' : 'loss'}">董事会 ${sum.boardDelta >= 0 ? '+' : ''}${sum.boardDelta}</span></div>
         </div>
-        <div class="sum-champ">${crest(sum.championId, 58)}<div><small>总冠军</small><strong>${esc(champ.name)}</strong><span>总决赛 ${esc(sum.finalsScore)} · vs ${esc(U.TEAM_INDEX[sum.runnerUpId].name)}</span></div></div>
+        <div class="sum-champ">${crest(sum.championId, 58)}<div><small>总冠军</small><strong>${esc(champ ? champ.name : '—')}</strong><span>总决赛 ${esc(sum.finalsScore)} · vs ${esc((U.TEAM_INDEX[sum.runnerUpId] || {}).name || '—')}</span></div></div>
       </div>
+      ${S.balancePatch && (sum.patchId === S.balancePatch.id || (!sum.patchId && S.balancePatch.honorType === 'worlds' && S.balancePatch.year === (S.year || 0))) ? riotPatchBannerHtml(S, S.balancePatch) : ''}
       ${sum.intl ? `<div class="promo-banner" style="background:var(--gold-soft);border:1px solid var(--gold-line);margin-bottom:12px">${icon('shield', 20)}<div><strong>国际赛成绩 · ${esc(sum.intl.userFinishText || '')}</strong><span>${esc(sum.intl.name || '')}${sum.intl.fmvp ? ' · FMVP ' + esc(sum.intl.fmvp.name || sum.intl.fmvp) : ''}</span></div></div>` : ''}
       ${sum.promotionEligible ? `<div class="promo-banner gold">${icon('arrowUp', 20)}<div><strong>升级资格已达成！</strong><span>常规赛第 ${sum.userRegRank} 名，${esc(team.name)} 将在开启新赛季后升入 ${D.LEAGUES.lpl.fullName}，获得 900 万升级奖金、粉丝热度 +18 与董事会信心 +12。</span></div></div>` : ''}
       <div class="sum-grid">
@@ -1201,14 +1202,19 @@
       <div id="intlDetail" style="margin-top:10px">${gameDetailHTML(detailSeries, gi, { tabAction: 'intlGameTab' })}</div>
     </div>` : `<div class="empty-inline">${icon('info', 15)} ${ev.userParticipated ? '本届我方场次的逐局战报已不在缓存中（存档瘦身），各场比分详见上方赛果。' : '本届赛事我方未获得参赛资格。'}</div>`;
 
+    const patchList = E.getBalancePatchList ? E.getBalancePatchList(S) : (S.balancePatch ? [S.balancePatch] : []);
+    const evPatch = (ev.patchId && patchList.find((x) => x.id === ev.patchId))
+      || patchList.find((x) => x.year === ev.year && (x.honorType || x.type) === (ev.honorType || ev.type))
+      || (!isArchive && S.balancePatch) || null;
     const footBtns = `<span class="foot-hint">${icon('shield', 14)} 点击上方比赛卡片「逐局回放」可重新观看比赛直播</span>
+      ${evPatch ? `<button class="btn ghost" data-action="openRiotPatch" data-id="${esc(evPatch.id)}">${icon('flame', 14)} 拳头削弱蓝贴 v${esc(evPatch.patchNo)}</button>` : ''}
       ${S.phase === 'offseason' && S.seasonSummary ? `<button class="btn ghost" data-action="showSeasonSummary">查看赛季总结</button>` : ''}
       ${!isArchive ? `<button class="btn ghost" data-action="nav" data-view="intl" data-close="1">前往国际赛中心</button>` : ''}
       <button class="btn primary" data-action="closeModal">${icon('check', 15)} 关闭战报</button>`;
 
     return shell({
       kicker: isArchive ? `ARCHIVE · ${ev.year}` : 'INTERNATIONAL EVENT', title: `${ev.name || ((ev.year || '') + ' ' + (ev.label || '')).trim()} · 完整战报`,
-      body: hero + bracket + userBlock, bodyCls: 'intl-body rp-body', foot: footBtns
+      body: hero + riotPatchBannerHtml(S, evPatch) + bracket + userBlock, bodyCls: 'intl-body rp-body', foot: footBtns
     });
   }
 
@@ -1359,6 +1365,147 @@
     return shell({ kicker: 'PREFERENCES', title: '游戏设置', body, bodyCls: 'settings-modal-body audio-settings-modal', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 完成</button>` });
   }
 
+  /* ------------------------------ 拳头平衡蓝贴（冠军削弱） ------------------------------ */
+  function ensurePatchCrestMeta(S, p) {
+    if (!p) return;
+    if (!U.TEAM_INDEX[p.champId]) {
+      let meta = null;
+      (S.intlArchive || []).forEach((ev) => {
+        (ev.teams || []).forEach((t) => { if (t.id === p.champId) meta = t; });
+      });
+      if (!meta && S.intlLive && S.intlLive.teams) meta = S.intlLive.teams.find((t) => t.id === p.champId) || null;
+      U.TEAM_INDEX[p.champId] = Object.assign({
+        id: p.champId, code: p.champCode, name: p.champName, en: p.champName, year: p.year,
+        glyph: String(p.champCode || '?').charAt(0),
+        colors: { primary: '#b8892e', secondary: '#1f2a44' }
+      }, meta || {}, { year: (meta && meta.year) || p.year });
+    }
+  }
+
+  function riotPatchBannerHtml(S, patch) {
+    if (!patch) return '';
+    const isMine = patch.champId === S.clubId || patch.targetIsUser;
+    return `<div class="rp-patch-banner" data-action="openRiotPatch" data-id="${esc(patch.id)}" role="button" tabindex="0" title="点击查看拳头 ${esc(patch.patchNo)} 平衡蓝贴全文">
+      <span class="rp-pb-ico">${icon('flame', 21)}</span>
+      <div class="rp-pb-body">
+        <strong>拳头平衡蓝贴 v${esc(patch.patchNo)} 已发布：${esc(patch.champName)} 喜提冠军定制削弱</strong>
+        <span>${patch.nerfedChamps.length} 名招牌英雄 +「${esc(patch.styleLabel)}」体系被点名 · ${patch.effectiveYear > patch.issuedYear ? `${patch.effectiveYear} 赛季正式生效` : `持续 ${patch.weeksTotal} 周线性消退`}${isMine ? ' · <b class="neg">我方正是被削目标！</b>' : ''} · 点击查看蓝贴全文</span>
+      </div>
+      <span class="btn sm ghost">${icon('book', 14)} 蓝贴详情</span>
+    </div>`;
+  }
+
+  function riotPatchModal(S, patchId) {
+    const list = E.getBalancePatchList ? E.getBalancePatchList(S) : [];
+    if (!list.length) return '';
+    const p = E.getBalancePatchById(S, patchId);
+    if (!p) return '';
+    registerTeamsWithIntl(S, null);
+    ensurePatchCrestMeta(S, p);
+
+    const isCurrent = !!(S.balancePatch && S.balancePatch.id === p.id);
+    const active = E.isBalancePatchActive(S, p);
+    const ratio = active ? Math.max(0, Math.min(1, p.weeksLeft / p.weeksTotal)) : 0;
+    const isMine = p.champId === S.clubId || (!!(S.balancePatch && S.balancePatch.id === p.id) && isMineTarget(p, S));
+
+    function isMineTarget(patchObj, st) {
+      return patchObj.champId === st.clubId || (E.getPatchImpactForTeam && E.getPatchImpactForTeam(st, st.clubId) && E.getPatchImpactForTeam(st, st.clubId).isTarget);
+    }
+
+    const fullBase = p.honorType === 'worlds' ? 2.1 : p.honorType === 'msc' ? 1.8 : 2.0;
+    const curBase = fullBase * ratio;
+    const curStyle = p.teamStyle !== 'balanced' ? 1.0 * ratio : 0;
+
+    // 若看的是当前补丁，同时给出我方当前阵容/战术下的精确受影响数值
+    let myImp = null;
+    if (isCurrent && E.getPatchImpactForTeam) myImp = E.getPatchImpactForTeam(S, S.clubId);
+
+    const statusPill = active
+      ? `<span class="pill loss">${icon('flame', 12)} 正式服生效中 · 剩余 ${p.weeksLeft}/${p.weeksTotal} 周（当前强度 ${Math.round(ratio * 100)}%）</span>`
+      : (p.weeksLeft > 0 && (S.year || 0) < (p.effectiveYear || p.year)
+        ? `<span class="pill gold">${icon('clock', 12)} 休赛期蓄力中 · ${p.effectiveYear} 赛季第 1 周满威力生效（持续 ${p.weeksTotal} 周）</span>`
+        : `<span class="pill subtle">${icon('check', 12)} 历史蓝贴 · 版本影响已消化完毕</span>`);
+
+    const histBtns = list.map((it) => `<button class="rp-h-chip ${it.id === p.id ? 'active' : ''}" data-action="openRiotPatch" data-id="${esc(it.id)}" title="${esc(it.year + ' ' + it.eventName)} 冠军：${esc(it.champName)}">
+      <b>v${esc(it.patchNo)}</b><span>${esc(it.champName)}</span>${it.weeksLeft > 0 && S.balancePatch && it.id === S.balancePatch.id ? '<i class="rp-live-dot"></i>' : ''}
+    </button>`).join('');
+
+    const champsHtml = (p.nerfedChamps || []).map((n) => `<div class="rp-champ-card">
+      <div class="rp-cc-head">
+        ${roleBadge(n.role, { short: true })}
+        <strong class="rp-cc-name">${esc(n.name)}</strong>
+        <span class="rp-cc-nerf">NERF</span>
+      </div>
+      <div class="rp-cc-owner">冠军使用者：<b>${esc(n.playerName || '冠军成员')}</b> · ${esc((D.ROLE_META[n.role] || {}).name || n.role)}位</div>
+      <ul class="rp-cc-changes">${(n.changes || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+      <p class="rp-cc-note">“${esc(n.note || '职业赛场表现过于强势。')}”</p>
+    </div>`).join('');
+
+    const impactHtml = isCurrent ? (active ? `
+      <div class="rp-num-grid">
+        <div class="rp-ng-item"><small>团队版本惩罚（每位置）</small><b>−${curBase.toFixed(2)}</b><span>三阶段实战分同步下调</span></div>
+        <div class="rp-ng-item"><small>体系针对惩罚（沿用夺冠风格）</small><b>−${curStyle.toFixed(2)}</b><span>${p.teamStyle !== 'balanced' ? `切换其它战术风格可免疫` : '均衡体系无额外针对'}</span></div>
+        <div class="rp-ng-item"><small>招牌英雄池命中惩罚</small><b>−0.6 ~ −1.2</b><span>按当前英雄池前 3 英雄命中数计算</span></div>
+      </div>
+      ${myImp && myImp.isTarget ? `<div class="rp-self-alert">${icon('alert', 16)}<div><b>我方实战校验：</b>当前战术下我方平均三阶段实战分 <b>−${myImp.avgDrop.toFixed(2)}</b>${curStyle > 0 ? `（换用非「${esc(p.styleLabel)}」风格可降至 −${(myImp.avgDrop - myImp.styleDrop).toFixed(2)}）` : ''}，赛前预测与实际比赛模拟均已同步兑现。</div></div>`
+        : `<div class="rp-self-ok">${icon('shield', 16)}<div><b>我方安全：</b>该补丁只针对 ${esc(p.champName)}${myImp && myImp.isTarget ? '' : '，不会削弱我方俱乐部'}。${active ? '若联赛遭遇正处于版本阵痛期的对手，正是抢分良机！' : ''}</div></div>`}
+      ` : `<div class="rp-self-ok">${icon('info', 15)}<div>补丁已发布但尚未进入生效窗口：休赛期不消耗影响周期，进入 <b>${p.effectiveYear} 赛季</b>后自动以满威力生效并按周消退。</div></div>`)
+      : `<div class="rp-self-ok">${icon('book', 15)}<div>本蓝贴已归档（满威力参考：基础团队 −${fullBase.toFixed(1)} + 招牌英雄 −0.6~1.2${p.teamStyle !== 'balanced' ? ' + 体系针对 −1.0' : ''} 实战分/位置，随联赛周数线性消退）。最新生效补丁请查看列表中带圆点标记的蓝贴。</div></div>`;
+
+    const bootcampBtn = (isCurrent && isMine && p.weeksLeft > 0)
+      ? (p.bootcampUsed
+        ? `<button class="btn ghost" disabled>${icon('check', 15)} 版本特训已完成</button>`
+        : `<button class="btn riot-bootcamp" data-action="patchBootcamp" data-id="${esc(p.id)}" title="花费 ${E.PATCH_BOOTCAMP_COST || 250} 万资金：剩余影响周期立即缩短至当前的 45%，全队士气 +3（每份蓝贴限用一次）">${icon('bolt', 15)} 版本适应特训（${E.PATCH_BOOTCAMP_COST || 250} 万）</button>`)
+      : '';
+
+    const body = `<div class="rp-doc">
+      <div class="rp-doc-topbar">
+        <span class="rp-brand">${icon('shield', 15)} 拳头游戏 · 召唤师峡谷平衡团队</span>
+        <span class="rp-ver-tag">版本 ${esc(p.patchNo)}</span>
+      </div>
+      <div class="rp-hist-bar"><span class="rp-hist-label">蓝贴档案：</span><div class="rp-hist-list">${histBtns}</div></div>
+      <div class="rp-doc-hero">
+        <div class="rp-dh-main">
+          ${crest(p.champId, 60)}
+          <div>
+            <span class="kicker">${esc(p.eventName && String(p.eventName).indexOf(String(p.year)) === 0 ? p.eventName : p.year + ' ' + p.eventName)} 冠军定制平衡公告 · v${esc(p.patchNo)}</span>
+            <h3>《谁夺冠就削谁：${esc(p.champName)}》</h3>
+            <p>发布年份：${p.issuedYear} 年 · 决赛 ${esc(p.finalsScore || '—')} 胜 ${esc(p.runnerUpName || '—')}${p.fmvp ? ' · FMVP ' + esc(p.fmvp.name) : ''}</p>
+          </div>
+        </div>
+        <div class="rp-dh-pills">
+          ${statusPill}
+          <span class="pill ${isMine ? 'gold' : 'subtle'}">${isMine ? '我方俱乐部 · 被削主角' : (isCurrent ? '对手 / 友军情报' : '历史档案')}</span>
+        </div>
+      </div>
+
+      <div class="rp-box rp-notes-box">
+        <div class="pd-box-head"><span>设计师致召唤师的一封信</span><small>${esc(p.disclaimer || '游戏内趣味平衡机制（非官方历史补丁数值）')}</small></div>
+        <div class="rp-analysis">${(p.analysis || []).map((t) => `<p>${esc(t)}</p>`).join('')}</div>
+      </div>
+
+      <div class="pd-box-head" style="margin:14px 0 8px"><span>冠军招牌英雄削弱明细（共 ${p.nerfedChamps.length} 名英雄）</span><small>以下数值将转化为实战削弱效果</small></div>
+      <div class="rp-champ-grid">${champsHtml}</div>
+
+      <div class="rp-box" style="margin-top:14px">
+        <div class="pd-box-head"><span>战术体系调整与当前实战影响</span><small>被针对风格：${esc(p.styleLabel)}（夺冠时主战术）</small></div>
+        <p class="rp-style-desc">${icon('info', 14)}<span>若夺冠队伍继续使用「<b>${esc(p.styleLabel)}</b>」体系，将承受额外体系针对惩罚；我方若不幸中招，<b>前往「训练与战术」切换其它战术风格</b>即可立即规避这部分体系针对惩罚。所有削弱均直接作用于比赛三阶段实战评分，赛前胜率预览、WASM 实战模拟与模拟实验室完全同步。</span></p>
+        ${impactHtml}
+      </div>
+    </div>`;
+
+    return shell({
+      headCls: 'riot-patch-head',
+      kicker: 'RIOT GAMES · BALANCE HOTFIX',
+      title: `拳头平衡蓝贴 · v${p.patchNo}`,
+      body,
+      bodyCls: 'riot-patch-body',
+      foot: `<span class="foot-hint">${icon('info', 14)} 共收录 ${list.length} 份冠军蓝贴 · ${esc(p.disclaimer || '趣味模拟机制')}</span>
+        ${bootcampBtn}
+        <button class="btn primary" data-action="closeModal">${icon('check', 15)} ${isMine ? '了解，开始适应版本' : '收到，感谢设计师'}</button>`
+    });
+  }
+
   function helpModal() {
     const body = `<div class="help-grid">
       <section><h4><span>01</span> 两种开局，一套体系</h4><p>「自建战队」由你命名、选色、定预算，从次级联赛（2014-2017 赛季为 LSPL，2018 赛季起为 LDL）起步，常规赛前 2 名可升级 LPL；「接手 LPL 俱乐部」则替换原经理，继承当年真实 LPL 参赛俱乐部（如 2024 赛季完整 17 队）之一的阵容与目标。LPL 参赛规模随年份还原历史：2013-2014 为 8 队、2018 为 14 队、2019 为 16 队、2020-2024 为 17 队、2025 为 16 队、2026 为 14 队；常规赛采用双循环赛制，奇数队数时每周 1 队轮空。两种模式的菜单、流程、数据展示与青训体系完全一致。董事会每赛季给出三项硬指标：常规赛排名、季后赛成绩、赛季末资金。开局可选难度：休闲 / 标准 / 硬核（影响每周收入与董事会耐心）。2015 赛季起在常规赛第 12 周（按赛季周数比例缩放）前后按真实名额规则决出季中冠军赛席位（2015-2022 为春季/常规赛积分头名 1 席，2023 起前 2 席且 1 号种子直通正赛；2020 年特别还原为季中杯 MSC 中韩对抗赛），季后赛结束后进入全球总决赛（2013 年 2 席、2014-2019 年 3 席、2020 年起 4 席）。国际赛完整还原入围赛、小组循环、对抗赛、瑞士轮（2023 起 S 赛，3 胜晋级 / 3 负淘汰，赛点局 BO3）、无重置双败（2023 起 MSI）与 BO5 淘汰阶段，比赛挂起联赛进行，可逐场直播、快模拟单场、推进至下一战、模拟本阶段或整届模拟，并支持历届史册回看。外援生态贴近真实 LPL：2013 年无韩援，2014 年韩援初现，2015-2016 为韩援潮（自由市场韩援候选较多），此后联赛以本土选手为绝对主体、适量引进韩援；越南外援历史上仅有 SofM 等极个别案例，欧美外援基本为零。LPL 规则首发最多同时上场 2 名外援（占外援名额者包括韩援、越援及 LMS 赛区注册选手，超过 2 人时默契受罚且换人/最优阵容会自动合规）；历史上仅 Doinb（2019 年底生效）、Scout（2021）、SofM（2021 年底）、Rookie（2021 年底）4 人获批 LPL 本土选手身份，获批后不再占用外援名额。未签约的外部 LCK 韩援候选会在跨赛季时返回原赛区。</p></section>
@@ -1375,6 +1522,7 @@
       <section><h4><span>12</span> 退役与生涯规划</h4><p>退役完全由选手个人因素模拟：年龄曲线、相对生涯巅峰的下滑幅度、个人特质（劳模/训练狂延长生涯，玻璃人更易受困伤病）、累计伤停、士气与出场时间、合同年续约前景、征战年限与冠军荣誉。你可以在选手详情中查看「退役倾向」与具体原因，也可主动「商议提前退役」（放弃剩余薪资、免买断费，生涯档案收入「荣誉室 · 退役名人堂」）。生涯末期的老将也可能在赛季中主动表达退役想法，由你决定尊重退役、真诚挽留还是按合同留人。退役后选手按特质与领导力转型教练、解说、主播或青训导师。</p></section>
       <section><h4><span>13</span> 音效、语音解说与自定义语音包</h4><p>右上角「设置」可开启三类声音：① <strong>WebAudio 合成音效</strong>（纯代码生成，无需下载音频文件，GitHub Pages 与本地 file:// 均可用）；② <strong>TTS 语音解说</strong>（调用浏览器本地 speechSynthesis，支持切换普通话、粤语、英语等系统声音，可调语速/音调/音量；解说自动跳过低优先级节点避免落后于直播）；③ <strong>自定义语音包</strong>（为「一血、团战、大龙、龙魂远古龙、五杀、临场指挥、胜利、落败」8 个场景上传你自己的解说录音，优先于 TTS 播放）。录音只保存在你浏览器的 IndexedDB 本地库中，不上传任何服务器；你也可以直接把喜欢的英文/粤语/日语解说片段导入对应槽位。比赛直播顶栏有「音效」「解说」快捷开关，关闭比赛弹窗、跳过动画或进入结算页会自动停止所有声音。</p></section>
       <section><h4><span>14</span> Rust WASM 原生引擎与实战推演实验室</h4><p>正式比赛默认由使用 <strong>Rust 编写并编译为 WebAssembly（WASM）</strong>的原生模拟内核驱动：逐分钟对线经济、双向减员团战解算、小龙/龙魂/远古龙、虚空巢虫与先锋、大龙逼团与高地决胜团都在原生内核中以纯数值方式高速推进，再由界面层组装中文战报、BP 英雄与战术地图帧。WASM 二进制已内联在页面脚本中，因此双击本地文件（file://）或部署到 GitHub Pages 都能直接运行；若浏览器不支持 WebAssembly 或运行异常，会自动无缝回退到内置 JavaScript 引擎。战术页右上角或「赛前情报」弹窗中的<strong>「实战推演实验室」</strong>可利用原生批量蒙特卡洛能力，在几百毫秒内对比 5 套战术风格针对指定对手的数千个系列赛胜率、大比分与时长分布，并支持一键采用推荐战术。</p></section>
+      <section><h4><span>15</span> 国际赛与拳头「冠军削弱」蓝贴</h4><p>从首届 MSI 起的每届季中冠军赛、季中杯（MSC）与全球总决赛落幕时，拳头平衡团队都会发布一份定制削弱蓝贴：点名冠军 5 名选手的招牌英雄与夺冠战术风格（如 18 年 IG 夺冠后削剑魔/卡莎、特定版本风格）。同一时间只生效最新一份主补丁。削弱会真实扣减被削队伍的比赛三阶段实战评分（赛前胜率预测、WASM 模拟与实战推演同步下降），随联赛周数线性消退；S 赛蓝贴在发布后的休赛期蓄力，于新赛季第 1 周满威力生效。若我方夺冠被削：① 前往「训练与战术」切换非被针对的战术风格，可立即免疫体系针对惩罚；② 在蓝贴或大厅点击「版本适应特训」（250 万资金，每份蓝贴限一次）可将剩余影响周期压缩至 45% 并提升全队士气。国际赛大厅与「荣誉室」可随时回看历届蓝贴。</p></section>
     </div>`;
     return shell({ kicker: 'HOW TO PLAY', title: '玩法说明', body, bodyCls: 'help-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 明白了</button>` });
   }
@@ -1476,6 +1624,6 @@
   global.RiftModals = {
     shell, onboardingModal, youthDetailModal, eventModal, eventOutcomeModal, lineupPickerModal, playerDetailModal, offerModal,
     confirmModal, scoutModal, simLabModal, teamInfoModal, regularEndModal, roundReadyModal, seasonSummaryModal,
-    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, intlReportModal, INTL_STAGE
+    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, intlReportModal, riotPatchModal, INTL_STAGE
   };
 })(typeof window !== 'undefined' ? window : globalThis);

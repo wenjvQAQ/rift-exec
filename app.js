@@ -1,0 +1,1708 @@
+/* ==========================================================================
+   RIFT EXEC · 峡谷操盘手 — 应用控制器（状态、交互、直播模拟、存读档）
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  const D = window.RD;
+  const E = window.RiftEngine;
+  const U = window.UI;
+  const V = window.RiftViews;
+  const M = window.RiftModals;
+  const AU = window.RiftAudio;
+
+  const STORE_KEY = 'rift_exec_saves_v1';
+  const SETTINGS_KEY = 'rift_exec_settings_v1';
+  const app = document.getElementById('app');
+  const modalRoot = document.getElementById('modal-root');
+  const toastRoot = document.getElementById('toast-root');
+
+  let S = null;
+  let store = { slots: {} };
+  let settings = { reduceMotion: false, autoSave: true, fastLive: false };
+  let liveTimer = null;
+  let cmdTimer = null;
+  const CMD_WAIT = 3200;
+  const ui = {
+    view: 'dashboard',
+    busy: false,
+    navOpen: false,
+    startMode: 'lpl',
+    startClub: 'SHC',
+    startYear: D.DEFAULT_START_YEAR,
+    startDifficulty: 'normal',
+    managerName: '',
+    customTeam: {
+      name: 'Daybreak Vanguards', code: 'DBV', en: 'DAYBREAK VANGUARDS', city: 'Shanghai',
+      glyph: 'D', colorIndex: 1, budget: 'standard', starRole: 'MID', logo: null
+    },
+    marketTab: 'buy',
+    marketRole: 'ALL',
+    marketStatus: 'affordable',
+    marketSort: 'ovr',
+    marketSearch: '',
+    marketPage: 1,
+    scheduleTab: 'mine',
+    scheduleRound: 1,
+    standingsTab: null,
+    focusId: null,
+    modalOpts: null,
+    liveData: null,
+    pendingAdvance: null
+  };
+
+  /* ======================================================================
+     存储
+     ====================================================================== */
+  function loadStore() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      store = raw ? JSON.parse(raw) : { slots: {} };
+      if (!store || typeof store !== 'object') store = { slots: {} };
+      if (!store.slots || typeof store.slots !== 'object') store.slots = {};
+    } catch (e) { store = { slots: {} }; }
+  }
+  function persist() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); return true; }
+    catch (e) { toast('本地存储写入失败（可能空间不足），请导出存档备份。', 'error', 4200); return false; }
+  }
+  function defaultSettings() {
+    return Object.assign({ reduceMotion: false, autoSave: true, fastLive: false }, AU ? AU.DEFAULTS : {});
+  }
+  function loadSettings() {
+    const base = defaultSettings();
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      settings = Object.assign(base, raw ? JSON.parse(raw) : {});
+    } catch (e) { settings = base; }
+    applySettings();
+  }
+  function applySettings() {
+    document.body.classList.toggle('reduce-motion', !!settings.reduceMotion);
+    if (AU) AU.configure(settings);
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* noop */ }
+  }
+  function settingValueFromInput(t) {
+    if (t.type === 'checkbox') return !!t.checked;
+    if (t.type === 'range') return Number(t.value);
+    return t.value;
+  }
+  function formatSettingLabel(key, val) {
+    if (key === 'sfxVolume' || key === 'ttsVolume' || key === 'customVoiceVolume') return `${Math.round(Number(val) * 100)}%`;
+    if (key === 'ttsRate') return `${Number(val).toFixed(2)}x`;
+    if (key === 'ttsPitch') return Number(val).toFixed(2);
+    return String(val);
+  }
+  function refreshVoicePackSection() {
+    const box = document.getElementById('voicePackSection');
+    if (box) box.innerHTML = M.voicePackSectionHTML();
+  }
+  function refreshTtsVoiceSelect() {
+    const sel = document.getElementById('ttsVoiceSelect');
+    if (sel && M.ttsVoiceOptionsHTML) {
+      const cur = settings.ttsVoiceURI || 'auto';
+      sel.innerHTML = M.ttsVoiceOptionsHTML(cur);
+      sel.value = cur;
+    }
+  }
+  function handleVoiceFileUpload(slot, file) {
+    if (!AU || !file) return;
+    if ((file.size || 0) > 15 * 1024 * 1024) { toast('音频文件过大，请选择 15MB 以内的语音片段。', 'error'); return; }
+    AU.unlock();
+    AU.saveClip(slot, file).then((meta) => {
+      refreshVoicePackSection();
+      AU.playSlotPreview(slot);
+      toast(`已导入「${meta.name}」并自动试听。`, 'success', 2600);
+    }).catch((e) => { toast((e && e.message) || '音频导入失败', 'error'); });
+  }
+  function liveDelay(ms) { return settings.fastLive ? Math.max(120, Math.round(ms * 0.35)) : ms; }
+  function formatTime(ts) {
+    if (!ts) return '';
+    try {
+      return new Date(ts).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+    } catch (e) { return ''; }
+  }
+  function makeRecord() {
+    const team = U.TEAM_INDEX[S.clubId];
+    return {
+      meta: {
+        clubId: S.clubId, clubName: team ? team.name : S.clubId, managerName: S.managerName,
+        season: S.season, week: S.week, phase: S.phase, savedAt: Date.now(),
+        mode: S.mode || 'lpl', leagueTier: S.leagueTier || 'lpl', leagueName: (D.LEAGUES[S.leagueTier || 'lpl'] || {}).fullName || '',
+        year: S.year || D.DEFAULT_START_YEAR
+      },
+      state: JSON.parse(JSON.stringify(S))
+    };
+  }
+  function autosave() {
+    if (!S || ui.busy || !settings.autoSave) return;
+    const rec = makeRecord();
+    store.slots.auto = rec;
+    persist();
+  }
+  function validateState(st) {
+    if (!st || typeof st !== 'object') return false;
+    // 在读档校验前把联赛战队表注册进 UI / 引擎，保证自建队伍与升级后存档可读
+    if (st.teams && Array.isArray(st.teams) && st.teams.length) {
+      U.registerTeams(st.teams);
+      E.activateLeague(st);
+    }
+    if (!U.TEAM_INDEX[st.clubId]) return false;
+    if (!st.rosters || !Array.isArray(st.rosters[st.clubId]) || st.rosters[st.clubId].length < 5) return false;
+    if (!Array.isArray(st.schedule) || st.schedule.length < 1) return false;
+    if (!st.objectives || !st.tactics || !st.facilities || !st.lineup) return false;
+    return true;
+  }
+  function normalizeState(st) {
+    st.version = st.version || 2;
+    st.mode = st.mode || 'lpl';
+    st.leagueTier = st.leagueTier || 'lpl';
+    // 年份体系：旧存档按当前赛季回推年份，并补齐名录 / 转会日志
+    st.year = st.year || Math.min(D.YEAR_MAX, D.YEAR_MIN + (st.season || 1) - 1);
+    st.joined = st.joined !== false;
+    st.transferLog = st.transferLog || [];
+    st.leagueHistory = st.leagueHistory || [{ year: st.year, teams: (st.teams || []).map((t) => ({ id: t.id, code: t.code, name: t.name, city: t.city })) }];
+    st.teams = (st.teams && st.teams.length) ? st.teams : D.TEAMS.map((t) => Object.assign({}, t));
+    st.academy = Object.assign(E.makeAcademyState(), st.academy || {});
+    st.retirements = st.retirements || [];
+    E.ensureOperations(st);
+    st.youthSquad = st.youthSquad || [];
+    st.youthIntake = st.youthIntake || null;
+    st.promotionHistory = st.promotionHistory || [];
+    st.news = st.news || [];
+    st.freeAgents = st.freeAgents || [];
+    st.matchReports = st.matchReports || {};
+    st.seasonStats = st.seasonStats || {};
+    st.history = st.history || [];
+    st.eventHistory = st.eventHistory || [];
+    st.aiTactics = st.aiTactics || {};
+    st.aiChemistry = st.aiChemistry || {};
+    st.tacticMastery = st.tacticMastery || {};
+    st.financeHistory = st.financeHistory || [{ week: 0, season: st.season || 1, cash: st.cash || 0 }];
+    st.training = st.training || { plan: 'teamfight', intensity: 'standard' };
+    if (E.applyOriginsToAll) { E.applyOriginsToAll(st); E.ensureLineup(st); }
+    if (st.phase === 'offseason' && !st.seasonSummary) st.phase = 'regular';
+    return st;
+  }
+
+  /* ======================================================================
+     渲染与提示
+     ====================================================================== */
+  function render() {
+    U.setYear(S ? S.year : ui.startYear);
+    if (!S) {
+      const year = ui.startYear;
+      const clubs = E.getStartClubs(year);
+      const preview = E.makeCustomTeam(Object.assign({}, ui.customTeam, { managerName: ui.managerName, year }));
+      U.registerTeams(clubs.concat([preview]));
+      if (!clubs.some((t) => t.id === ui.startClub)) ui.startClub = clubs[0].id;
+      const sel = U.TEAM_INDEX[ui.startClub] || clubs[0];
+      app.innerHTML = V.startScreen({
+        mode: ui.startMode, selected: sel, managerName: ui.managerName,
+        custom: ui.customTeam, customPreview: preview,
+        year, yearList: D.YEAR_LIST, yearTeams: clubs, eraLabel: D.eraLabel(year),
+        difficulty: ui.startDifficulty,
+        saveInfo: store.slots.auto ? store.slots.auto.meta : null
+      });
+      document.body.className = 'mode-start';
+      return;
+    }
+    app.innerHTML = V.shell(S, ui, V.renderView(S, ui));
+    document.body.className = 'mode-game' + (ui.busy ? ' is-busy' : '');
+    if (ui.focusId) {
+      const el = document.getElementById(ui.focusId);
+      if (el) {
+        el.focus();
+        try { if (el.setSelectionRange && typeof el.value === 'string') el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* noop */ }
+      }
+      ui.focusId = null;
+    }
+  }
+
+  // 开始界面自建队伍表单：局部刷新预览，避免重建 DOM 打断输入与点击
+  function refreshStartPreview() {
+    if (S) return;
+    const p = E.makeCustomTeam(Object.assign({}, ui.customTeam, { managerName: ui.managerName, year: ui.startYear }));
+    U.registerTeams(E.getStartClubs(ui.startYear).concat([p]));
+    const power = Math.round(p.baseOvr + 1.2);
+    const box = document.querySelector('.create-preview');
+    if (box) {
+      box.style.setProperty('--tc', p.colors.primary);
+      const crestEl = box.querySelector('.cp-crest');
+      if (crestEl) crestEl.innerHTML = U.crest(p.id, 96);
+      const leCrest = document.querySelector('.le-crest');
+      if (leCrest) leCrest.innerHTML = U.crest(p.id, 60);
+      const nm = box.querySelector(':scope > strong'), en = box.querySelector(':scope > small');
+      if (nm) nm.textContent = p.name;
+      if (en) en.textContent = `${p.code} · ${p.en}`;
+      const facts = box.querySelectorAll('.cp-facts span b');
+      if (facts[0]) facts[0].textContent = `${U.fmt(p.cash)} 万`;
+      if (facts[1]) facts[1].textContent = String(power);
+    }
+    const hb = document.querySelector('.hero-board');
+    if (hb) {
+      hb.style.setProperty('--tc', p.colors.primary);
+      const hc = hb.querySelector('.hb-center');
+      if (hc) hc.innerHTML = U.crest(p.id, 88) + `<span class="hb-code">${U.esc(p.code)}</span>`;
+      const cap = hb.querySelector('.hb-caption span:last-child');
+      if (cap) cap.textContent = p.motto;
+    }
+    const ss = document.querySelector('.selected-summary');
+    if (ss) {
+      ss.style.setProperty('--tc', p.colors.primary);
+      const head = ss.querySelector('.ss-head');
+      if (head) head.innerHTML = `${U.crestBox(p.id, 46)}<div class="ss-title"><strong>${U.esc(p.name)}</strong><span>${U.esc(p.code)} · ${U.esc(p.city)}</span></div><div class="ss-power"><b>${power}</b><span>纸面战力</span></div>`;
+      const desc = ss.querySelector('.ss-desc');
+      if (desc) desc.textContent = p.desc;
+    }
+  }
+
+  function toast(msg, type, ms) {
+    const el = document.createElement('div');
+    el.className = `toast toast-${type || 'info'}`;
+    el.innerHTML = `${U.icon(type === 'success' ? 'check' : type === 'error' ? 'alert' : 'info', 16)}<span>${U.esc(msg)}</span>`;
+    toastRoot.appendChild(el);
+    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }, ms || 2800);
+  }
+
+  function openModal(innerHtml, opts) {
+    opts = opts || {};
+    closeModal(true);
+    ui.modalOpts = opts;
+    modalRoot.innerHTML = `<div class="modal-overlay"><div class="modal-dialog ${opts.size || 'md'} ${opts.cls || ''}" role="dialog" aria-modal="true">${innerHtml}</div></div>`;
+    modalRoot.querySelector('.modal-overlay').addEventListener('mousedown', (e) => {
+      if (e.target === e.currentTarget && !(ui.modalOpts && ui.modalOpts.locked)) closeModal();
+    });
+    document.body.classList.add('modal-open');
+    const dlg = modalRoot.querySelector('.modal-dialog');
+    if (dlg) dlg.scrollTop = 0;
+  }
+  function closeModal(force) {
+    if (!force && ui.modalOpts && ui.modalOpts.locked) return;
+    clearLiveTimer();
+    if (window.RiftMap) window.RiftMap.destroy();
+    modalRoot.innerHTML = '';
+    document.body.classList.remove('modal-open');
+    ui.modalOpts = null;
+    ui.liveData = null;
+  }
+  /* ======================================================================
+     实战推演实验室（Rust WASM 蒙特卡洛）
+     ====================================================================== */
+  function defaultSimLabOppId() {
+    try {
+      const m = E.getNextMatch(S);
+      if (m) {
+        const oid = E.getOpponentId(m, S.clubId);
+        if (oid && oid !== S.clubId) return oid;
+      }
+    } catch (e) { /* 非常规赛阶段忽略 */ }
+    const t = (S.teams || []).find((x) => x.id !== S.clubId);
+    return t ? t.id : '';
+  }
+  function renderSimLabModal(resetScroll) {
+    if (!ui.simLab) return;
+    const dlg = modalRoot.querySelector('.sim-lab-modal');
+    if (dlg) {
+      const bodyEl = dlg.querySelector('.modal-body');
+      const st = bodyEl ? bodyEl.scrollTop : 0;
+      dlg.innerHTML = M.simLabModal(S, ui.simLab);
+      const nb = modalRoot.querySelector('.sim-lab-modal .modal-body');
+      if (nb && !resetScroll) nb.scrollTop = st;
+    } else {
+      openModal(M.simLabModal(S, ui.simLab), { size: 'xl', cls: 'sim-lab-modal' });
+    }
+  }
+  function openSimLabModal(oppId) {
+    if (!ui.simLab || ui.simLab.clubId !== S.clubId) {
+      ui.simLab = { clubId: S.clubId, oppId: defaultSimLabOppId(), bestOf: 3, n: 2000, focusStyleId: null, result: null };
+    }
+    if (oppId) ui.simLab.oppId = oppId;
+    if (!ui.simLab.oppId) ui.simLab.oppId = defaultSimLabOppId();
+    runSimLabAsync();
+  }
+  function runSimLabAsync() {
+    if (!S || !ui.simLab) return;
+    const lab = ui.simLab;
+    const token = (lab._token || 0) + 1;
+    lab._token = token;
+    lab.running = true; lab.error = null;
+    renderSimLabModal(true);
+    setTimeout(() => {
+      if (!ui.simLab || ui.simLab !== lab || lab._token !== token) return;
+      try {
+        lab.result = E.simulateTacticalLab(S, lab.oppId, { bestOf: lab.bestOf, n: lab.n });
+        lab.focusStyleId = lab.focusStyleId && lab.result.styles.some((x) => x.styleId === lab.focusStyleId) ? lab.focusStyleId : lab.result.bestStyleId;
+        lab.running = false;
+        renderSimLabModal(true);
+      } catch (err) {
+        console.error(err);
+        lab.running = false; lab.error = (err && err.message) || String(err); lab.result = null;
+        renderSimLabModal(false);
+      }
+    }, 30);
+  }
+
+  function clearLiveTimer() {
+    if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
+    if (cmdTimer) { clearTimeout(cmdTimer); cmdTimer = null; }
+    if (ui.liveData) ui.liveData.cmdPending = false;
+    if (AU) AU.stopAll();
+  }
+  function scrollTop() { window.scrollTo(0, 0); }
+
+  /* ======================================================================
+     开始界面
+     ====================================================================== */
+  function startGame() {
+    const input = document.getElementById('managerName');
+    if (input) ui.managerName = input.value;
+    const name = (ui.managerName || '').trim();
+    if (name.length > 12) { toast('经理姓名最多 12 个字符', 'error'); return; }
+    try {
+      if (ui.startMode === 'custom') {
+        const c = ui.customTeam;
+        const cname = (c.name || '').trim();
+        if (!cname) { toast('请填写俱乐部名称', 'error'); return; }
+        if (cname.length > 24) { toast('俱乐部名称最多 24 个字符', 'error'); return; }
+        S = E.newGame({ mode: 'custom', year: ui.startYear, managerName: name || 'New Manager', difficulty: ui.startDifficulty, customTeam: Object.assign({}, c, { name: cname }) });
+      } else {
+        S = E.newGame({ mode: 'lpl', clubId: ui.startClub, year: ui.startYear, managerName: name || 'New Manager', difficulty: ui.startDifficulty });
+      }
+    } catch (err) {
+      console.error(err);
+      toast('创建存档失败：' + (err && err.message ? err.message : '未知错误'), 'error');
+      return;
+    }
+    U.registerTeams(S.teams);
+    E.activateLeague(S);
+    resetUiForNewGame();
+    window.scrollTo(0, 0);
+    autosave();
+    render();
+    openModal(M.onboardingModal(S), { size: 'lg' });
+  }
+  function resetUiForNewGame() {
+    ui.view = 'dashboard'; ui.busy = false; ui.navOpen = false; ui.marketTab = 'buy';
+    ui.marketRole = 'ALL'; ui.marketStatus = 'affordable'; ui.marketSort = 'ovr'; ui.marketSearch = '';
+    ui.marketPage = 1; ui.scheduleTab = 'mine'; ui.scheduleRound = 1; ui.standingsTab = null;
+    ui.pendingAdvance = null; ui.focusId = null;
+    ui.registryTeam = null; ui.registryYear = null;
+  }
+  function loadRecord(rec, silent) {
+    if (!rec || !validateState(rec.state)) { toast('存档数据无效或已损坏，无法读取。', 'error'); return false; }
+    S = normalizeState(JSON.parse(JSON.stringify(rec.state)));
+    U.registerTeams(S.teams);
+    E.activateLeague(S);
+    try { E.ensureLineup(S); } catch (e) { console.warn(e); }
+    resetUiForNewGame();
+    render();
+    window.scrollTo(0, 0);
+    // 读取后同步自动存档
+    store.slots.auto = makeRecord();
+    persist();
+    if (!silent) toast(`已读取存档：${U.TEAM_INDEX[S.clubId].name} · 第 ${S.season} 赛季${S.phase === 'offseason' ? ' 休赛期' : S.phase === 'playoffs' ? ' 季后赛' : ` 第 ${S.week} 周`}`, 'success');
+    return true;
+  }
+
+  /* ======================================================================
+     常规赛推进
+     ====================================================================== */
+  function onAdvance() {
+    if (ui.busy || !S) return;
+    if (S.phase === 'offseason') {
+      openModal(M.newSeasonConfirmModal(S), { size: 'lg' });
+      return;
+    }
+    if (S.phase === 'playoffs') { startPlayoffAdvance(); return; }
+    startRegularAdvance();
+  }
+
+  function startRegularAdvance() {
+    if (ui.busy) return;
+    ui.busy = true;
+    try {
+      const pre = E.beginRegularWeek(S, Math.random);
+      ui.pendingAdvance = {
+        trainingReport: pre.trainingReport, financeReport: pre.financeReport,
+        eventOutcome: null, pending: pre.pendingEvent || null,
+        pendingDemand: pre.pendingDemand || null
+      };
+      render();
+      showNextPending();
+    } catch (err) {
+      console.error(err);
+      ui.busy = false; ui.pendingAdvance = null; render();
+      toast('推进本周时出现问题，已恢复操作，请重试。', 'error');
+    }
+  }
+
+  function showNextPending() {
+    if (!ui.pendingAdvance) { runRegularMatch(); return; }
+    if (ui.pendingAdvance.pending) {
+      openModal(M.eventModal(ui.pendingAdvance.pending, S), { size: 'md', locked: true });
+      return;
+    }
+    if (ui.pendingAdvance.pendingDemand && S.operations && S.operations.demand) {
+      openModal(M.demandModal(S.operations.demand, S), { size: 'md', locked: true });
+      return;
+    }
+    runRegularMatch();
+  }
+
+  function chooseEventHandler(index) {
+    if (!ui.pendingAdvance || !ui.pendingAdvance.pending) return;
+    const pending = ui.pendingAdvance.pending;
+    const out = E.resolveEvent(S, pending, index, Math.random);
+    if (!out || !out.ok) { toast((out && out.message) || '选择无效', 'error'); return; }
+    ui.pendingAdvance.eventOutcome = out.outcome;
+    ui.pendingAdvance.pending = null;
+    render();
+    openModal(M.eventOutcomeModal(out.outcome), { size: 'md', locked: true });
+  }
+
+  function eventContinueHandler() {
+    if (!ui.pendingAdvance) { closeModal(true); return; }
+    closeModal(true);
+    showNextPending();
+  }
+
+  function resolveDemandHandler(choice) {
+    if (!ui.pendingAdvance) return;
+    const res = E.resolveDemand(S, choice, Math.random);
+    if (!res || !res.ok) { toast((res && res.message) || '无法处理该诉求', 'error'); return; }
+    ui.pendingAdvance.pendingDemand = null;
+    toast(res.message, 'success', 3400);
+    closeModal(true);
+    render();
+    showNextPending();
+  }
+
+  function runRegularMatch() {
+    if (!ui.pendingAdvance) return;
+    try {
+      const week = S.week;
+      const match = E.getUserMatch(S, week);
+      if (!match) { finishRegularWithoutMatch(); return; }
+      E.simulateOtherRegularMatches(S, week, match.id, Math.random);
+      const series = E.simulateSeries(S, match.homeId, match.awayId, 3, { isPlayoff: false, rng: Math.random });
+      const title = `第 ${week} 周 · 常规赛`;
+      openLiveMatch(series, {
+        title,
+        onFinish: () => {
+          try {
+            const ctx = ui.pendingAdvance || {};
+            const res = E.finishRegularWeek(S, match.id, series, {
+              trainingReport: ctx.trainingReport, financeReport: ctx.financeReport, eventOutcome: ctx.eventOutcome
+            }, Math.random);
+            ui.pendingAdvance = null; ui.busy = false;
+            closeModal(true);
+            ui.view = 'dashboard'; ui.standingsTab = null;
+            autosave(); render(); scrollTop();
+            if (res && res.regularEnded) {
+              openModal(M.regularEndModal(S, res), { size: 'lg', locked: !res.qualified });
+            } else if (res && res.intlEvent) {
+              ui.intlGameIdx = 0;
+              openModal(M.intlReportModal(S, 0), { size: 'xl' });
+            } else if (res && res.weeklyReport) {
+              const mt = res.weeklyReport.match;
+              toast(mt.win ? `第 ${week} 周：战胜 ${mt.opponentName}（${mt.score}）` : `第 ${week} 周：不敌 ${mt.opponentName}（${mt.score}）`, mt.win ? 'success' : 'info');
+            }
+            if (res && res.achievementsUnlocked && res.achievementsUnlocked.length) {
+              setTimeout(() => {
+                res.achievementsUnlocked.forEach((a, i) => {
+                  setTimeout(() => toast(`成就解锁：「${a.name}」`, 'success', 3600), i * 900);
+                });
+              }, 400);
+            }
+          } catch (err) {
+            console.error(err);
+            ui.busy = false; ui.pendingAdvance = null; closeModal(true); autosave(); render();
+            toast('周结算出现异常，已回退到自动存档。', 'error');
+          }
+        }
+      });
+    } catch (err) {
+      console.error(err);
+      ui.busy = false; ui.pendingAdvance = null; render();
+      toast('比赛模拟出现异常，请重试。', 'error');
+    }
+  }
+
+  function finishRegularWithoutMatch() {
+    // 极端兜底：若本周没有用户比赛（正常不会发生）
+    ui.busy = false; ui.pendingAdvance = null; S.week += 1; autosave(); render();
+  }
+
+  /* ======================================================================
+     季后赛推进
+     ====================================================================== */
+  function startPlayoffAdvance() {
+    if (ui.busy || !S.playoffs) return;
+    ui.busy = true;
+    try {
+      const ps = V.userNextPlayoffSeries(S);
+      if (ps && !ps.played) {
+        const round = S.playoffs.rounds[ps.round];
+        const bonus = (ps.homeSeed || 9) <= (ps.awaySeed || 9) ? ps.homeId : ps.awayId;
+        const series = E.simulateSeries(S, ps.homeId, ps.awayId, ps.bestOf, { isPlayoff: true, homeBonusTeam: bonus, rng: Math.random });
+        render();
+        openLiveMatch(series, {
+          title: `季后赛 · ${round.name}`,
+          onFinish: () => {
+            try {
+              E.recordPlayoffSeries(S, ps.id, series, Math.random);
+              const res = E.advancePlayoffsAI(S, Math.random);
+              ui.busy = false; ui.standingsTab = null;
+              closeModal(true);
+              ui.view = 'dashboard';
+              autosave(); render(); scrollTop();
+              if (res.seasonEnded) {
+                ui.standingsTab = 'bracket';
+                openModal(M.seasonSummaryModal(S), { size: 'xl', cls: 'summary-modal' });
+              } else if (res.waitingForUser) {
+                openModal(M.roundReadyModal(S, res), { size: 'md' });
+              }
+            } catch (err) {
+              console.error(err);
+              ui.busy = false; closeModal(true); autosave(); render();
+              toast('季后赛结算出现异常，已回退到自动存档。', 'error');
+            }
+          }
+        });
+      } else {
+        const res = E.advancePlayoffsAI(S, Math.random);
+        ui.busy = false;
+        if (res.seasonEnded) { ui.view = 'dashboard'; ui.standingsTab = 'bracket'; }
+        autosave(); render();
+        if (res.seasonEnded) {
+          openModal(M.seasonSummaryModal(S), { size: 'xl', cls: 'summary-modal' });
+        } else if (res.waitingForUser) {
+          openModal(M.roundReadyModal(S, res), { size: 'md' });
+        } else {
+          toast('季后赛已推进。', 'info');
+        }
+      }
+    } catch (err) {
+      console.error(err);
+      ui.busy = false; closeModal(true); render();
+      toast('季后赛推进出现异常，请重试。', 'error');
+    }
+  }
+
+  function simPlayoffsHandler() {
+    closeModal(true);
+    try {
+      const res = E.advancePlayoffsAI(S, Math.random);
+      ui.busy = false; ui.view = 'dashboard'; ui.standingsTab = 'bracket';
+      autosave(); render(); scrollTop();
+      if (res.seasonEnded) openModal(M.seasonSummaryModal(S), { size: 'xl', cls: 'summary-modal' });
+      else toast('季后赛已推进。', 'info');
+    } catch (err) {
+      console.error(err);
+      toast('模拟季后赛出现异常。', 'error');
+    }
+  }
+
+  /* ======================================================================
+     新赛季
+     ====================================================================== */
+  function doNewSeasonHandler() {
+    closeModal(true);
+    try {
+      const res = E.wrapStartNewSeason(S, Math.random);
+      // 升级 LPL 会更换联赛战队表，需同步刷新队徽 / 队名索引
+      U.registerTeams(S.teams);
+      E.activateLeague(S);
+      ui.busy = false; ui.view = 'dashboard'; ui.standingsTab = null; ui.marketTab = 'buy';
+      ui.marketPage = 1; ui.marketSearch = ''; ui.marketRole = 'ALL'; ui.marketStatus = 'affordable';
+      ui.scheduleTab = 'mine'; ui.scheduleRound = 1;
+      autosave(); render(); scrollTop();
+      openModal(M.newSeasonModal(S, res), { size: 'xl', cls: 'summary-modal' });
+    } catch (err) {
+      console.error(err);
+      toast('开启新赛季时出现异常，请重试。', 'error');
+    }
+  }
+
+  /* ======================================================================
+     直播式比赛弹窗
+     ====================================================================== */
+  function openLiveMatch(series, opts) {
+    opts = opts || {};
+    const home = U.TEAM_INDEX[series.homeId], away = U.TEAM_INDEX[series.awayId];
+    const html = `<div class="live-modal">
+      <div class="live-head">
+        <div class="lh-title"><span class="kicker">${U.esc(opts.title || 'MATCH DAY')}</span><h3>${U.esc(home.name)} <em>VS</em> ${U.esc(away.name)}</h3></div>
+        <div class="lh-actions">
+          <span class="live-series" id="liveSeries">BO${series.bestOf}</span>
+          <button class="btn ghost sm live-aud-btn" id="liveSfxBtn" data-action="toggleLiveSfx" title="切换比赛音效">${U.icon('volume', 13)} 音效：${settings.sfxEnabled ? '开' : '关'}</button>
+          <button class="btn ghost sm live-aud-btn" id="liveTtsBtn" data-action="toggleLiveTts" title="切换语音解说">${U.icon('mic', 13)} 解说：${settings.ttsEnabled ? '开' : '关'}</button>
+          <button class="btn ghost sm" id="liveSkipBtn" data-action="liveSkip">跳过动画 ${U.icon('chevronRight', 14)}</button>
+          <button class="icon-btn" id="liveCloseBtn" data-action="closeModal" aria-label="关闭" style="display:none">${U.icon('close', 18)}</button>
+        </div>
+      </div>
+      <div class="live-body">
+        <div id="liveStage" class="live-stage"></div>
+        <div id="liveResult" class="live-result" style="display:none"></div>
+      </div>
+      <div class="live-foot" id="liveFoot" style="display:none"></div>
+    </div>`;
+    openModal(html, { size: 'xl', cls: 'live-dialog', locked: !!opts.onFinish && !opts.replay });
+    ui.liveData = {
+      series, opts, running: !opts.replay, finished: !!opts.replay, gameIdx: 0, selectedGame: series.games.length - 1
+    };
+    if (AU) { AU.stopAll(); if (!opts.replay) AU.unlock(); }
+    if (opts.replay) {
+      showLiveResult();
+    } else {
+      playLiveGame(0);
+    }
+  }
+
+  function liveRefs() {
+    return {
+      stage: document.getElementById('liveStage'),
+      result: document.getElementById('liveResult'),
+      foot: document.getElementById('liveFoot'),
+      skip: document.getElementById('liveSkipBtn'),
+      close: document.getElementById('liveCloseBtn'),
+      series: document.getElementById('liveSeries')
+    };
+  }
+
+  function renderLiveStage(gi) {
+    const d = ui.liveData; if (!d) return;
+    const { series, opts } = d;
+    const g = series.games[gi];
+    const home = U.TEAM_INDEX[series.homeId], away = U.TEAM_INDEX[series.awayId];
+    const { stage } = liveRefs(); if (!stage) return;
+    const homeWinsBefore = g.homeWinsBefore, awayWinsBefore = g.awayWinsBefore;
+    const roundLabel = opts.title || '';
+    stage.innerHTML = `<div class="ls-wrap">
+      <div class="ls-topline">
+        <span class="pill gold">第 ${gi + 1} 局 / 共 ${series.games.length} 局 · BO${series.bestOf}</span>
+        <span class="ls-round">${U.esc(roundLabel)}</span>
+      </div>
+      <div class="ls-board">
+        <div class="ls-team home">${U.crest(series.homeId, 44)}<div><strong>${U.esc(home.name)}</strong><small>${U.esc(home.id)} · 蓝色方</small></div></div>
+        <div class="ls-center">
+          <div class="ls-kills"><b id="lsKA" class="home">0</b><span>:</span><b id="lsKB" class="away">0</b></div>
+          <div class="ls-clock" id="lsClock">比赛开始</div>
+          <div class="ls-series" id="lsSeriesScore">大比分 ${homeWinsBefore} - ${awayWinsBefore}</div>
+        </div>
+        <div class="ls-team away"><div><strong>${U.esc(away.name)}</strong><small>${U.esc(away.id)} · 红色方</small></div>${U.crest(series.awayId, 44)}</div>
+      </div>
+      <div class="ls-gold">
+        <span class="ls-gold-team home">${U.esc(home.id)}</span>
+        <div class="ls-bar-wrap"><div class="ls-bar"><i id="lsBarFill" style="width:50%;background:${home.colors.primary}"></i><em></em></div><span class="ls-gold-text" id="lsGoldText">经济持平</span></div>
+        <span class="ls-gold-team away">${U.esc(away.id)}</span>
+      </div>
+      <div class="ls-objs" id="lsObjs"><span>小龙 <b id="lsDr">0 : 0</b></span><span>大龙 <b id="lsBar">0 : 0</b></span><span>推塔 <b id="lsTw">0 : 0</b></span></div>
+      <div class="ls-live-grid">
+        <div class="lm-panel">
+          <div class="lm-head"><span class="kicker">LIVE TACTICAL MAP</span><strong>召唤师峡谷 · 实时动态</strong></div>
+          <canvas id="liveMapCanvas" class="lm-canvas" aria-label="实时战术地图"></canvas>
+          <div class="lm-legend">
+            <span><i class="lm-dot" style="background:${home.colors.primary}"></i>${U.esc(home.id)} 蓝色方</span>
+            <span><i class="lm-dot" style="background:${away.colors.primary}"></i>${U.esc(away.id)} 红色方</span>
+            <span class="lm-zone" id="lmZone">对线期</span>
+          </div>
+        </div>
+        <div class="lf-panel">
+          <div class="ls-feed-head"><span class="live-pulse"><i></i> LIVE</span><span>实时战报</span></div>
+          <ul class="live-feed" id="liveFeed"></ul>
+          <div id="liveCmd" class="live-cmd"></div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function playLiveGame(gi) {
+    if (!ui.liveData || ui.liveData.finished) return;
+    const d = ui.liveData; const { series } = d;
+    d.gameIdx = gi;
+    const g = series.games[gi];
+    const home = U.TEAM_INDEX[series.homeId], away = U.TEAM_INDEX[series.awayId];
+    renderLiveStage(gi);
+    d.queue = g.timeline.slice();
+    d.ei = 0;
+    d.cmdOffered = 0;
+    d.cmdPending = false;
+    d.pendingEv = null;
+    const feed = document.getElementById('liveFeed');
+    if (feed) feed.innerHTML = `<li class="live-intro"><span class="li-dot"></span><p>第 ${gi + 1} 局开始，${U.esc(home.name)} 对阵 ${U.esc(away.name)}，双方进入召唤师峡谷。</p></li>`;
+    if (window.RiftMap) {
+      const cv = document.getElementById('liveMapCanvas');
+      window.RiftMap.mount(cv, g, { colors: { A: home.colors.primary, B: away.colors.primary } });
+    }
+    idleCommandPanel(g);
+    if (AU) {
+      AU.stopAll();
+      AU.playSfx('start');
+      if (settings.ttsEnabled) AU.speak(`第 ${gi + 1} 局比赛开始，${home.name} 对阵 ${away.name}，双方进入召唤师峡谷。`, { important: true });
+    }
+    liveTimer = setTimeout(liveStep, liveDelay(800));
+  }
+
+  function liveStep() {
+    const d = ui.liveData;
+    if (!d || d.finished || d.cmdPending) return;
+    const { series } = d;
+    const gi = d.gameIdx, g = series.games[gi];
+    if (!g || !d.queue) return;
+    const home = U.TEAM_INDEX[series.homeId], away = U.TEAM_INDEX[series.awayId];
+    if (d.ei >= d.queue.length) {
+      const fl = document.getElementById('liveFeed');
+      if (fl) {
+        const winTeam = g.winnerSide === 'A' ? home : away;
+        const hwNow = (g.homeWinsBefore || 0) + (g.winnerSide === 'A' ? 1 : 0);
+        const awNow = (g.awayWinsBefore || 0) + (g.winnerSide === 'B' ? 1 : 0);
+        const li = document.createElement('li');
+        li.className = 'live-gameover';
+        li.innerHTML = `<span class="li-dot">${U.icon('check', 13)}</span><p>第 ${gi + 1} 局结束，<b style="color:${winTeam.colors.primary}">${U.esc(winTeam.name)}</b> 获胜！当前大比分 <b>${hwNow} : ${awNow}</b>（${home.id} 在前）</p>`;
+        fl.insertBefore(li, fl.firstChild);
+      }
+      const ss = document.getElementById('lsSeriesScore');
+      if (ss) ss.textContent = `大比分 ${(g.homeWinsBefore || 0) + (g.winnerSide === 'A' ? 1 : 0)} - ${(g.awayWinsBefore || 0) + (g.winnerSide === 'B' ? 1 : 0)}`;
+      liveTimer = setTimeout(() => {
+        if (!ui.liveData || ui.liveData.finished) return;
+        if (gi + 1 < series.games.length) playLiveGame(gi + 1);
+        else showLiveResult();
+      }, 1500);
+      return;
+    }
+    const ev = d.queue[d.ei];
+    if (shouldOfferCommand(d, g, ev)) { showCommandPanel(g, ev); return; }
+    d.ei++;
+    appendLiveEvent(ev, g, gi, home, away);
+    liveTimer = setTimeout(liveStep, liveDelay(ev.important ? (settings.ttsEnabled ? 1100 : 520) : (settings.ttsEnabled ? 760 : 310)));
+  }
+
+  function shouldOfferCommand(d, g, ev) {
+    if (!S || d.opts.replay) return false;
+    const userIn = d.series.homeId === S.clubId || d.series.awayId === S.clubId;
+    if (!userIn) return false;
+    if ((d.cmdOffered || 0) >= D.LIVE_COMMAND_LIMIT) return false;
+    if ((g.commands || []).length >= D.LIVE_COMMAND_LIMIT) return false;
+    if (ev.type === 'command' || ev.type === 'end') return false;
+    if (ev.min < 10 || ev.min > (g.duration || 36) - 4) return false;
+    return ['fight', 'baron', 'objective', 'tower'].indexOf(ev.type) >= 0;
+  }
+
+  function showCommandPanel(g, ev) {
+    const d = ui.liveData; if (!d) return;
+    const cmds = E.getLiveCommandChoices((g.commands || []).map((x) => x.id), Math.random);
+    if (!cmds.length) { d.ei++; liveTimer = setTimeout(liveStep, liveDelay(200)); return; }
+    d.cmdPending = true;
+    d.cmdOffered = (d.cmdOffered || 0) + 1;
+    d.pendingEv = ev;
+    const used = (g.commands || []).length;
+    const box = document.getElementById('liveCmd');
+    if (box) {
+      box.innerHTML = `<div class="lc-head">${U.icon('target', 14)} 临场指挥 · 第 ${ev.min} 分钟关键节点 <span>剩余 ${D.LIVE_COMMAND_LIMIT - used} 次</span></div>
+        <div class="lc-grid">${cmds.map((c) => `<button class="lc-card" data-action="liveCommand" data-cmd="${c.id}">
+          <span class="lc-glyph">${c.glyph}</span><strong>${U.esc(c.name)}</strong>
+          <small>${U.esc(D.MAP_ZONES[c.zone] ? D.MAP_ZONES[c.zone].name : '')} · 风险 ${Math.round(c.risk * 100)}%</small>
+          <p>${U.esc(c.desc)}</p></button>`).join('')}</div>
+        <div class="lc-tip">3 秒内未选择将自动跳过，比赛继续</div>`;
+    }
+    if (window.RiftMap) window.RiftMap.pulse(ev.zone, ev.side, true);
+    cmdTimer = setTimeout(() => {
+      hideCommandPanel();
+      liveTimer = setTimeout(liveStep, liveDelay(260));
+    }, CMD_WAIT);
+  }
+
+  function hideCommandPanel() {
+    if (cmdTimer) { clearTimeout(cmdTimer); cmdTimer = null; }
+    const d = ui.liveData; if (d) d.cmdPending = false;
+    const box = document.getElementById('liveCmd');
+    if (box) box.innerHTML = idleCommandHTML(d && d.series.games[d.gameIdx]);
+  }
+
+  function idleCommandHTML(g) {
+    const used = g ? (g.commands || []).length : 0;
+    const userIn = S && ui.liveData && (ui.liveData.series.homeId === S.clubId || ui.liveData.series.awayId === S.clubId);
+    if (!userIn) return `<div class="lc-idle">${U.icon('info', 13)} AI 对战 · 本场无法下达临场指令</div>`;
+    return `<div class="lc-idle">${U.icon('target', 13)} 临场指挥待命 · 关键节点可下达指令（本局剩余 ${D.LIVE_COMMAND_LIMIT - used} 次）</div>`;
+  }
+
+  function idleCommandPanel(g) {
+    const box = document.getElementById('liveCmd');
+    if (box) box.innerHTML = idleCommandHTML(g);
+  }
+
+  function liveCommandHandler(cmdId) {
+    const d = ui.liveData;
+    if (!d || !d.cmdPending || d.finished || !S) return;
+    const g = d.series.games[d.gameIdx];
+    const atMin = d.pendingEv ? d.pendingEv.min : 12;
+    const res = E.applyLiveCommand(d.series, d.gameIdx, cmdId, S.clubId, atMin, Math.random, d.pendingEv);
+    if (!res.ok) {
+      toast(res.message || '指令无效', 'error');
+      hideCommandPanel(); liveTimer = setTimeout(liveStep, liveDelay(240)); return;
+    }
+    const home = U.TEAM_INDEX[d.series.homeId], away = U.TEAM_INDEX[d.series.awayId];
+    hideCommandPanel();
+    appendLiveEvent(res.event, g, d.gameIdx, home, away);
+    if (window.RiftMap) { window.RiftMap.setCommand(res.cmd); window.RiftMap.seek(atMin); }
+    d.queue = g.timeline.slice();
+    const evIdx = d.queue.indexOf(res.event);
+    d.ei = evIdx >= 0 ? evIdx + 1 : d.queue.length;
+    const ss = document.getElementById('lsSeriesScore');
+    if (ss) ss.textContent = `大比分 ${g.homeWinsBefore || 0} - ${g.awayWinsBefore || 0}`;
+    toast(
+      res.flipped ? `【${res.cmd.name}】奏效！局势逆转，本局胜负改写`
+        : res.fail ? `【${res.cmd.name}】被对手识破，节奏受挫`
+          : `【${res.cmd.name}】奏效，经济摆动 ${res.goldShift > 0 ? '+' : ''}${res.goldShift}`,
+      res.fail ? 'error' : 'success', 3200);
+    liveTimer = setTimeout(liveStep, liveDelay(760));
+  }
+
+  function appendLiveEvent(ev, g, gi, home, away) {
+    const feed = document.getElementById('liveFeed');
+    if (!feed) return;
+    const team = ev.side === 'A' ? home : ev.side === 'B' ? away : null;
+    const color = team ? team.colors.primary : '#93a0b8';
+    const glyph = ev.type === 'command' ? '令' : ev.type === 'end' ? '终' : ev.type === 'penta' ? '五' : ev.type === 'fight' ? '团' : ev.type === 'baron' ? '龙' : ev.type === 'elder' ? '远' : ev.type === 'herald' ? '先' : ev.type === 'inhibitor' ? '水' : ev.type === 'objective' ? '资' : ev.type === 'tower' ? '塔' : ev.type === 'firstblood' ? '血' : '资';
+    if (typeof ev.dA === 'number') {
+      const dr = document.getElementById('lsDr'), br = document.getElementById('lsBar'), tw = document.getElementById('lsTw');
+      if (dr) dr.textContent = `${ev.dA} : ${ev.dB}`;
+      if (br) br.textContent = `${ev.bA} : ${ev.bB}`;
+      if (tw) tw.textContent = `${ev.tA} : ${ev.tB}`;
+    }
+    const li = document.createElement('li');
+    li.className = `live-ev ev-${ev.type} ${ev.important ? 'important' : ''}`;
+    li.style.setProperty('--tc', color);
+    const gd = ev.goldDiff;
+    li.innerHTML = `<span class="le-min">${ev.min}'</span><span class="le-dot">${glyph}</span><div class="le-text"><p>${U.esc(ev.text)}</p><small>${ev.kA} - ${ev.kB} · 经济差 ${gd > 0 ? '+' : ''}${U.fmt(gd)}</small></div>`;
+    feed.insertBefore(li, feed.firstChild);
+    while (feed.children.length > 9) feed.removeChild(feed.lastChild);
+    const ka = document.getElementById('lsKA'), kb = document.getElementById('lsKB'), clock = document.getElementById('lsClock');
+    if (ka) ka.textContent = ev.kA;
+    if (kb) kb.textContent = ev.kB;
+    if (clock) clock.textContent = `第 ${ev.min} 分钟${ev.type === 'end' ? ' · 比赛结束' : ''}`;
+    const goldText = document.getElementById('lsGoldText');
+    const fill = document.getElementById('lsBarFill');
+    if (goldText && fill) {
+      if (Math.abs(gd) < 80) {
+        goldText.textContent = '经济持平';
+        goldText.className = 'ls-gold-text';
+      } else {
+        const lead = gd > 0 ? home : away;
+        goldText.textContent = `${lead.id} 经济领先 +${U.fmt(Math.abs(gd))}`;
+        goldText.className = `ls-gold-text ${gd > 0 ? 'home' : 'away'}`;
+      }
+      const pct = 50 + 46 * Math.tanh(gd / 4200);
+      fill.style.width = `${pct.toFixed(1)}%`;
+      fill.style.background = gd >= 0 ? home.colors.primary : away.colors.primary;
+    }
+    if (window.RiftMap) {
+      window.RiftMap.seek(ev.min);
+      window.RiftMap.pulse(ev.zone || 'mid', ev.side, !!ev.important);
+    }
+    const lz = document.getElementById('lmZone');
+    if (lz && D.MAP_ZONES[ev.zone]) lz.textContent = D.MAP_ZONES[ev.zone].name;
+    if (AU && ui.liveData) {
+      const d = ui.liveData;
+      const userSide = S ? (d.series.homeId === S.clubId ? 'A' : d.series.awayId === S.clubId ? 'B' : null) : null;
+      AU.onMatchEvent(ev, { userSide, playing: !d.finished });
+    }
+  }
+
+  function renderLiveResultHTML() {
+    const d = ui.liveData; if (!d) return '';
+    const { series, opts, selectedGame } = d;
+    const home = U.TEAM_INDEX[series.homeId], away = U.TEAM_INDEX[series.awayId];
+    const winner = U.TEAM_INDEX[series.winnerId], loser = U.TEAM_INDEX[series.loserId];
+    const userIsHome = S ? series.homeId === S.clubId : null;
+    const userWon = S ? series.winnerId === S.clubId : null;
+    const userSideScore = userIsHome ? series.homeWins : series.awayWins;
+    const oppSideScore = userIsHome ? series.awayWins : series.homeWins;
+    return `<div class="lr-summary">
+        <div class="lr-winner">
+          ${U.crest(series.winnerId, 56)}
+          <div><span class="kicker">SERIES RESULT</span><h3 style="color:${winner.colors.primary}">${U.esc(winner.name)} 赢下系列赛</h3>
+          <p>大比分 <b>${series.homeWins} : ${series.awayWins}</b>（${U.esc(home.id)} 在前） · 系列赛最佳 <b>${U.esc(series.mvp ? series.mvp.name : '—')}</b>${series.mvp ? `（${D.ROLE_META[series.mvp.role].name} · 场均 ${series.mvp.avgRating}）` : ''}</p></div>
+        </div>
+        ${userIsHome !== null ? `<div class="lr-verdict ${userWon ? 'win' : 'loss'}"><b>${userWon ? '胜利' : '落败'}</b><span>${U.esc(U.TEAM_INDEX[S.clubId].name)} ${userSideScore} : ${oppSideScore}</span></div>` : `<div class="lr-verdict neutral"><b>${series.games.length} 局</b><span>BO${series.bestOf}</span></div>`}
+      </div>
+      <div id="liveDetail">${M.gameDetailHTML(series, selectedGame)}</div>`;
+  }
+
+  function showLiveResult() {
+    const d = ui.liveData; if (!d) return;
+    clearLiveTimer();
+    if (window.RiftMap) window.RiftMap.destroy();
+    d.finished = true; d.running = false;
+    d.selectedGame = U.clamp(d.selectedGame == null ? d.series.games.length - 1 : d.selectedGame, 0, d.series.games.length - 1);
+    const refs = liveRefs();
+    if (!refs.stage || !refs.result) return;
+    refs.stage.style.display = 'none';
+    refs.result.style.display = 'block';
+    refs.result.innerHTML = renderLiveResultHTML();
+    if (refs.skip) refs.skip.style.display = 'none';
+    const totalGames = d.series.games.length;
+    const winner = U.TEAM_INDEX[d.series.winnerId];
+    if (refs.series) refs.series.textContent = `大比分 ${d.series.homeWins} : ${d.series.awayWins}`;
+    if (refs.foot) {
+      refs.foot.style.display = 'flex';
+      if (d.opts.onFinish) {
+        refs.foot.innerHTML = `<span class="foot-hint">${U.icon('info', 14)} 系列赛结束 · ${totalGames} 局 · 胜者 ${U.esc(winner.name)}。点击继续结算本周并进入下一周。</span><button class="btn primary" data-action="liveContinue">继续 ${U.icon('chevronRight', 16)}</button>`;
+      } else {
+        if (refs.close) refs.close.style.display = 'grid';
+        refs.foot.innerHTML = `<span class="foot-hint">${U.icon('info', 14)} 历史比赛战报 · 点击上方局数切换查看每局数据</span><button class="btn primary" data-action="liveContinue">关闭</button>`;
+      }
+    }
+    const modalBody = modalRoot.querySelector('.live-body');
+    if (modalBody) modalBody.scrollTop = 0;
+    if (AU && !d.opts.replay) {
+      const userWon = S ? d.series.winnerId === S.clubId : true;
+      const slot = userWon ? 'victory' : 'defeat';
+      AU.playSfx(userWon ? 'victory' : 'defeat');
+      if (settings.customVoiceEnabled && AU.hasCustomClip(slot)) {
+        AU.playSlotClip(slot);
+      } else if (settings.ttsEnabled) {
+        const wName = winner ? winner.name : '';
+        AU.speak(`系列赛结束，${wName} 以 ${d.series.homeWins} 比 ${d.series.awayWins} 赢下本轮对决！`, { important: true });
+      }
+    }
+  }
+
+  function liveSkipHandler() {
+    const d = ui.liveData; if (!d || d.finished) return;
+    if (cmdTimer) { clearTimeout(cmdTimer); cmdTimer = null; }
+    d.cmdPending = false;
+    d.selectedGame = d.series.games.length - 1;
+    showLiveResult();
+  }
+
+  function liveContinueHandler() {
+    const d = ui.liveData;
+    if (!d) { closeModal(true); return; }
+    if (d.opts && typeof d.opts.onFinish === 'function') {
+      const fn = d.opts.onFinish;
+      fn();
+    } else {
+      closeModal(true);
+    }
+  }
+
+  function liveGameTabHandler(idx) {
+    const d = ui.liveData; if (!d || !d.finished) return;
+    const i = U.clamp(Number(idx) || 0, 0, d.series.games.length - 1);
+    d.selectedGame = i;
+    const detail = document.getElementById('liveDetail');
+    if (detail) detail.innerHTML = M.gameDetailHTML(d.series, i);
+    const lb = modalRoot.querySelector('.live-body');
+    if (lb) lb.scrollTop = 0;
+  }
+
+  /* ======================================================================
+     转会 / 合同 / 设施
+     ====================================================================== */
+  function findAnyPlayer(pid) {
+    let p = (S.freeAgents || []).find((x) => x.id === pid);
+    if (p) return p;
+    for (const tid of Object.keys(S.rosters)) {
+      const found = S.rosters[tid].find((x) => x.id === pid);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function openOfferModal(pid, vals, evalResult) {
+    openModal(M.offerModal(S, pid, vals, evalResult), { size: 'lg' });
+  }
+
+  function submitOfferHandler(pid) {
+    const feeEl = document.getElementById('offerFee'), salaryEl = document.getElementById('offerSalary'), yearsEl = document.getElementById('offerYears');
+    const vals = { fee: Number(feeEl ? feeEl.value : 0) || 0, salary: Number(salaryEl ? salaryEl.value : 0) || 0, years: Number(yearsEl ? yearsEl.value : 2) || 2 };
+    if (!isFinite(vals.fee) || vals.fee < 0 || vals.salary <= 0) { toast('请输入有效的报价数字。', 'error'); return; }
+    const ev = E.evaluateOffer(S, pid, vals);
+    if (ev.status === 'accept') {
+      const res = E.completeTransfer(S, pid, vals, Math.random);
+      if (res.ok) {
+        closeModal(true); autosave(); render();
+        toast(`${res.message} 转会费 ${res.fee} 万，年薪 ${res.salary} 万，合同 ${res.years} 年。`, 'success', 3600);
+      } else {
+        openOfferModal(pid, vals, { status: 'reject', message: res.message });
+      }
+    } else {
+      openOfferModal(pid, vals, ev);
+    }
+  }
+
+  function acceptCounterHandler(el) {
+    const pid = el.dataset.pid;
+    const terms = { fee: Number(el.dataset.fee) || 0, salary: Number(el.dataset.salary) || 0, years: Number(el.dataset.years) || 2 };
+    const res = E.completeTransfer(S, pid, terms, Math.random);
+    if (res.ok) {
+      closeModal(true); autosave(); render();
+      toast(`${res.message} 转会费 ${res.fee} 万，年薪 ${res.salary} 万，合同 ${res.years} 年。`, 'success', 3600);
+    } else {
+      openOfferModal(pid, terms, { status: 'reject', message: res.message });
+    }
+  }
+
+  /* ======================================================================
+     操作分发
+     ====================================================================== */
+  const actions = {
+    setStartMode(el) {
+      const m = el.dataset.mode === 'custom' ? 'custom' : 'lpl';
+      if (m === 'custom' && !D.customClubAllowed(ui.startYear)) {
+        toast(`自建俱乐部仅支持 LSPL 时代（2014-${D.LEAGUES.secondary.lsplUntil} 赛季）开局：LSPL 于 2014 年设立，${D.LEAGUES.secondary.lsplUntil + 1} 赛季起更名 LDL。`, 'error', 4200);
+        return;
+      }
+      ui.startMode = m;
+      window.scrollTo(0, 0);
+      render();
+    },
+    setCustomColor(el) { ui.customTeam.colorIndex = Number(el.dataset.index) || 0; render(); },
+    setCustomBudget(el) { ui.customTeam.budget = el.dataset.id; render(); },
+    setCustomLogo() {
+      const input = document.getElementById('logoFile');
+      if (input) { input.value = ''; input.click(); }
+    },
+    clearCustomLogo() {
+      ui.customTeam.logo = null;
+      render();
+      toast('已恢复默认字母盾徽', 'success');
+    },
+    clubDetail(el) {
+      const id = el.dataset.club;
+      if (id) ui.startClub = id;
+      openModal(M.clubDetailModal(id, ui.startYear), { size: 'lg' });
+    },
+    openRenameYouth(el) {
+      openModal(M.renameYouthModal(S, el.dataset.pid), { size: 'md' });
+    },
+    setStartDifficulty(el) {
+      ui.startDifficulty = ['easy', 'normal', 'hard'].includes(el.dataset.diff) ? el.dataset.diff : 'normal';
+      render();
+    },
+    openIntlReport() {
+      ui.intlGameIdx = 0;
+      openModal(M.intlReportModal(S, 0), { size: 'xl' });
+    },
+    intlGameTab(el) {
+      ui.intlGameIdx = Number(el.dataset.idx) || 0;
+      openModal(M.intlReportModal(S, ui.intlGameIdx), { size: 'xl' });
+    },
+    doRenameYouth(el) {
+      const input = document.getElementById('youthRenameInput');
+      const r = E.renameYouth(S, el.dataset.pid, input ? input.value : '');
+      if (!r.ok) { toast(r.message, 'error', 3600); return; }
+      closeModal(true);
+      render();
+      toast(r.message, 'success');
+    },
+    selectClub(el) {
+      ui.startClub = el.dataset.club;
+      render();
+    },
+    startGame() { startGame(); },
+    continueGame() {
+      const rec = store.slots.auto;
+      if (!rec) { toast('没有可继续的自动存档。', 'error'); return; }
+      loadRecord(rec);
+    },
+    openSaves() { openSavesModal(); },
+    closeModal() { closeModal(); },
+    toggleSidebar() { ui.navOpen = !ui.navOpen; document.querySelector('.game-shell')?.classList.toggle('nav-open', ui.navOpen); },
+    nav(el) {
+      const view = el.dataset.view;
+      if (!view) return;
+      if (el.dataset.close) closeModal(true);
+      if (view === 'standings') ui.standingsTab = el.dataset.tab || (S.phase === 'regular' ? 'table' : 'bracket');
+      ui.view = view;
+      ui.navOpen = false;
+      render(); scrollTop();
+    },
+    advance() { onAdvance(); },
+    openHelp() { openModal(M.helpModal(), { size: 'xl', cls: 'help-modal' }); },
+    openSettings() {
+      if (AU) { AU.refreshClips().then(() => refreshVoicePackSection()); AU.listVoices(); }
+      openModal(M.settingsModal(settings), { size: 'lg' });
+      refreshTtsVoiceSelect();
+    },
+    setSetting(el) {
+      const key = el.dataset.setting;
+      if (!key || !(key in settings)) return;
+      settings[key] = settingValueFromInput(el);
+      applySettings();
+      toast('设置已保存。', 'info', 1800);
+    },
+    testSfx() {
+      if (!AU) return;
+      AU.unlock();
+      AU.playSfx('penta', { force: true });
+    },
+    testTts() {
+      if (!AU) return;
+      AU.unlock();
+      // 同步当前弹窗中尚未失焦的语音控件值
+      modalRoot.querySelectorAll('[data-setting="ttsVoiceURI"], [data-setting="ttsRate"], [data-setting="ttsPitch"], [data-setting="ttsVolume"]').forEach((el) => {
+        settings[el.dataset.setting] = settingValueFromInput(el);
+      });
+      applySettings();
+      if (!AU.isSpeechSupported()) { toast('当前浏览器不支持 Web Speech 语音合成，建议使用最新版 Chrome / Edge。', 'error', 3600); return; }
+      const ok = AU.speak('欢迎来到峡谷操盘手！这波团战配合拉满，零换五完美团灭，纳什男爵一波带走！', { force: true, important: true });
+      if (!ok) toast('当前没有可用的语音合成声音，可尝试点击「刷新声音」或更换系统浏览器。', 'info', 3600);
+    },
+    refreshVoices() {
+      if (!AU) return;
+      const list = AU.listVoices();
+      refreshTtsVoiceSelect();
+      toast(`已刷新本机语音列表：共 ${list.length} 个可用声音（含中文 ${list.filter(v => /^zh/i.test(v.lang)).length} 个）`, 'info', 3000);
+    },
+    voicePreview(el) {
+      if (!AU) return;
+      AU.unlock();
+      AU.playSlotPreview(el.dataset.slot).then((ok) => {
+        if (!ok) toast('试听播放失败：请先上传音频文件，或检查浏览器语音支持。', 'info', 2800);
+      });
+    },
+    voiceDelete(el) {
+      if (!AU) return;
+      AU.deleteClip(el.dataset.slot).then(() => { refreshVoicePackSection(); toast('已删除该槽位的自定义语音。', 'info', 2000); });
+    },
+    toggleLiveSfx() {
+      if (!AU) return;
+      settings.sfxEnabled = !settings.sfxEnabled;
+      applySettings();
+      const b = document.getElementById('liveSfxBtn');
+      if (b) b.innerHTML = `${U.icon('volume', 13)} 音效：${settings.sfxEnabled ? '开' : '关'}`;
+      if (settings.sfxEnabled) { AU.unlock(); AU.playSfx('ui'); }
+    },
+    toggleLiveTts() {
+      if (!AU) return;
+      settings.ttsEnabled = !settings.ttsEnabled;
+      applySettings();
+      const b = document.getElementById('liveTtsBtn');
+      if (b) b.innerHTML = `${U.icon('mic', 13)} 解说：${settings.ttsEnabled ? '开' : '关'}`;
+      if (settings.ttsEnabled) { AU.unlock(); AU.speak('语音解说已开启。', { force: true, important: true }); }
+      else AU.stopAll();
+    },
+    clearSavesConfirm() {
+      openModal(M.confirmModal({
+        title: '清除所有本地存档？', tone: 'danger', iconName: 'trash', confirmLabel: '确认清除', action: 'doClearSaves',
+        body: '<p>将删除自动存档与全部手动槽位，此操作不可撤销。已导出的存档文件不受影响。</p>'
+      }), { size: 'md' });
+    },
+    doClearSaves() { store = { slots: {} }; persist(); toast('本地存档已清除。', 'info'); closeModal(true); if (!S) render(); },
+    setSponsor(el) {
+      const res = E.setSponsor(S, el.dataset.id);
+      toast(res.message, res.ok ? 'success' : 'error');
+      if (res.ok) { autosave(); render(); }
+    },
+    socialAction(el) {
+      const res = E.runSocialAction(S, el.dataset.id, Math.random);
+      toast(res.message, res.ok ? 'success' : 'error');
+      if (res.ok) { autosave(); render(); }
+    },
+    openDemandModal() {
+      if (!S.operations || !S.operations.demand) return;
+      openModal(M.demandModal(S.operations.demand, S), { size: 'md', locked: !!ui.pendingAdvance });
+    },
+    resolveDemand(el) {
+      const choice = el.dataset.choice;
+      if (ui.pendingAdvance && ui.pendingAdvance.pendingDemand) { resolveDemandHandler(choice); return; }
+      const res = E.resolveDemand(S, choice, Math.random);
+      toast(res.message, res.ok ? 'success' : 'error');
+      if (res.ok) { closeModal(true); autosave(); render(); }
+    },
+    setRegistryLogFilter(el) { ui.registryLogFilter = el.dataset.val; render(); },
+    newGameConfirm() {
+      openModal(M.confirmModal({
+        title: '重新开始游戏？', tone: 'danger', iconName: 'refresh', confirmLabel: '重新开始', action: 'doNewGame',
+        body: `<p>当前执教进度将被放弃并返回俱乐部选择界面。</p><p class="muted">自动存档不会立刻被清除，但新开一局后会覆盖它。如有需要，可先在「存档管理」中手动保存或导出。</p>`
+      }), { size: 'md' });
+    },
+    doNewGame() {
+      closeModal(true); S = null; resetUiForNewGame(); render(); window.scrollTo(0, 0);
+    },
+
+    pickForRole(el) {
+      const role = el.dataset.role;
+      openModal(M.lineupPickerModal(S, role), { size: 'lg' });
+    },
+    setLineupPlayer(el) {
+      const role = el.dataset.role, pid = el.dataset.pid;
+      const p = E.getUserRoster(S).find((x) => x.id === pid);
+      if (!p) return;
+      if (p.injuryWeeks > 0) { toast(`${p.name} 正在伤停，无法首发。`, 'error'); return; }
+      const mapL = {}; E.getUserRoster(S).forEach((x) => { mapL[x.id] = x; });
+      const otherForeign = Object.keys(S.lineup || {}).filter((r) => r !== role && mapL[S.lineup[r]] && mapL[S.lineup[r]].foreign).length;
+      S.lineup[role] = pid;
+      E.ensureLineup(S);
+      closeModal(true); autosave(); render();
+      if (p.foreign && otherForeign >= 2) toast('LPL 规则首发最多 2 名外援，已自动将超额外援位置换为本土选手。', 'info');
+      else toast(`首发已调整：${D.ROLE_META[role].name} · ${p.name}`, 'success');
+    },
+    startSub(el) {
+      const pid = el.dataset.pid;
+      const p = E.getUserRoster(S).find((x) => x.id === pid);
+      if (!p) return;
+      if (p.injuryWeeks > 0) { toast(`${p.name} 正在伤停，无法首发。`, 'error'); return; }
+      const already = Object.values(S.lineup || {}).includes(pid);
+      if (!already) {
+        const mapL = {}; E.getUserRoster(S).forEach((x) => { mapL[x.id] = x; });
+        const otherForeign = Object.keys(S.lineup || {}).filter((r) => r !== p.role && mapL[S.lineup[r]] && mapL[S.lineup[r]].foreign).length;
+        S.lineup[p.role] = pid;
+        E.ensureLineup(S);
+        autosave();
+        if (p.foreign && otherForeign >= 2) toast('LPL 规则首发最多 2 名外援，已自动调整其他外援位置为本土选手。', 'info');
+        else toast(`${p.name} 进入首发（${D.ROLE_META[p.role].name}）。`, 'success');
+      } else {
+        toast(`${p.name} 已在首发阵容中。`, 'info');
+      }
+      closeModal(true); render();
+    },
+    autoLineup() {
+      E.ensureLineup(S, true);
+      autosave(); render();
+      toast('已按当前能力、状态与体能排出最优首发。', 'success');
+    },
+    playerDetail(el) {
+      const pid = el.dataset.pid;
+      openModal(M.playerDetailModal(S, pid), { size: 'xl', cls: 'player-modal' });
+    },
+    renewPlayer(el) {
+      const pid = el.dataset.pid, years = Number(el.dataset.years) || 2;
+      const res = E.renewContract(S, pid, years);
+      if (res.ok) {
+        closeModal(true); autosave(); render();
+        toast(`续约成功：${res.message}`, 'success', 3200);
+      } else {
+        toast(res.message, 'error', 3400);
+      }
+    },
+    releasePlayer(el) {
+      const pid = el.dataset.pid;
+      const p = E.getUserRoster(S).find((x) => x.id === pid);
+      if (!p) return;
+      const buyout = Math.round(p.salary * p.contractYears * 0.35);
+      openModal(M.confirmModal({
+        title: `买断并解约 ${p.name}？`, tone: 'danger', iconName: 'trash', confirmLabel: `支付 ${U.fmt(buyout)} 万买断`, action: 'doRelease', data: { pid },
+        body: `<p>买断 ${U.esc(p.name)} 的合同需要一次性支付 <b>${U.fmt(buyout)} 万</b>（年薪 ${U.fmt(p.salary)} 万 × ${p.contractYears} 年 × 35%）。</p><p class="muted">球员将进入自由市场，团队默契 -3，大名单至少保留 ${D.MIN_ROSTER} 人。</p>`
+      }), { size: 'md' });
+    },
+    doRelease(el) {
+      const pid = el.dataset.pid;
+      const res = E.releasePlayer(S, pid);
+      if (res.ok) {
+        closeModal(true); autosave(); render();
+        toast(res.message, 'success', 3200);
+      } else { toast(res.message, 'error'); }
+    },
+    negotiateRetire(el) {
+      const pid = el.dataset.pid;
+      const p = E.getUserRoster(S).find((x) => x.id === pid);
+      if (!p) return;
+      const a = E.retirementAssessment(S, p);
+      openModal(M.confirmModal({
+        title: `与 ${U.esc(p.name)} 商议退役？`, tone: 'primary', iconName: 'shield', confirmLabel: '举办退役仪式并告别', action: 'doRetirePlayer', data: { pid },
+        body: `<p>${U.esc(p.name)} 今年 <b>${p.age} 岁</b>，当前能力 <b>${p.ovr}</b>（生涯巅峰 ${a.peakOvr}），已征战职业赛场约 <b>${a.proYears} 个赛季</b>。</p>
+          <p>当前生涯规划评估：<b>${U.esc(a.label)}</b>（退役倾向 ${Math.round(a.probability * 100)}%）。</p>
+          <p class="muted">选手退役后将放弃剩余合同薪资（无需支付买断金），不会流入自由市场；生涯档案将永久收入「荣誉室 · 退役名人堂」。大名单至少保留 ${D.MIN_ROSTER} 人。</p>`
+      }), { size: 'md' });
+    },
+    doRetirePlayer(el) {
+      const res = E.retirePlayer(S, el.dataset.pid, '与经理深入沟通职业规划后选择挂靴，俱乐部为其举办告别仪式', { userClub: true });
+      if (res.ok) {
+        closeModal(true); autosave(); render();
+        toast(`${res.record.name} 光荣退役（${res.record.age} 岁，生涯 ${res.record.debutYear}-${res.record.retireYear}），已收入退役名人堂。`, 'success', 4200);
+      } else { toast(res.message, 'error'); }
+    },
+    setRetireFilter(el) { ui.retireFilter = el.dataset.val || 'all'; render(); },
+
+    setMarketTab(el) { ui.marketTab = el.dataset.tab; ui.marketPage = 1; render(); },
+    setMarketFilter(el) {
+      const key = el.dataset.key, val = el.dataset.val;
+      if (key === 'marketRole' || key === 'marketStatus' || key === 'marketSort') { ui[key] = val; ui.marketPage = 1; render(); }
+    },
+    clearMarketSearch() { ui.marketSearch = ''; ui.marketPage = 1; ui.focusId = 'marketSearch'; render(); },
+    marketPage(el) { ui.marketPage = Math.max(1, Number(el.dataset.page) || 1); render(); },
+    openOffer(el) {
+      const pid = el.dataset.pid;
+      openOfferModal(pid);
+    },
+    submitOffer(el) { submitOfferHandler(el.dataset.pid); },
+    fillOffer(el) {
+      const pid = el.dataset.pid;
+      const vals = { fee: Number(el.dataset.fee) || 0, salary: Number(el.dataset.salary) || 0, years: Number(el.dataset.years) || 2 };
+      openOfferModal(pid, vals);
+    },
+    acceptCounter(el) { acceptCounterHandler(el); },
+    sellPlayer(el) {
+      const pid = el.dataset.pid;
+      const p = E.getUserRoster(S).find((x) => x.id === pid);
+      if (!p) return;
+      const offer = E.getSaleOffer(S, p);
+      openModal(M.confirmModal({
+        title: `挂牌出售 ${p.name}？`, tone: 'danger', iconName: 'transfer', confirmLabel: `确认出售 · 入账 ${U.fmt(offer)} 万`, action: 'doSell', data: { pid },
+        body: `<p>预计成交价 <b class="pos">${U.fmt(offer)} 万</b>。出售后 ${U.esc(p.name)} 将加盟其他俱乐部，年薪 ${U.fmt(p.salary)} 万从账面上移除。</p><p class="muted">团队默契 -4，大名单变为 ${E.getUserRoster(S).length - 1} 人。若该球员在首发中，系统会自动补位。</p>`
+      }), { size: 'md' });
+    },
+    doSell(el) {
+      const pid = el.dataset.pid;
+      const res = E.sellPlayer(S, pid, Math.random);
+      if (res.ok) {
+        closeModal(true); autosave(); render();
+        toast(res.message, 'success', 3200);
+      } else { toast(res.message, 'error'); }
+    },
+
+    setStyle(el) { S.tactics.style = el.dataset.id; autosave(); render(); },
+    setFocus(el) { S.tactics.focus = el.dataset.id; autosave(); render(); },
+    setTempo(el) { S.tactics.tempo = el.dataset.id; autosave(); render(); },
+    setTrainingPlan(el) { S.training.plan = el.dataset.id; autosave(); render(); },
+    setIntensity(el) { S.training.intensity = el.dataset.id; autosave(); render(); },
+
+    setScheduleTab(el) { ui.scheduleTab = el.dataset.tab; if (el.dataset.tab === 'league' && S.phase === 'regular') ui.scheduleRound = S.week; render(); },
+    setScheduleRound(el) { ui.scheduleRound = Number(el.dataset.round) || 1; render(); },
+    scoutOpponent(el) { openModal(M.scoutModal(S, el.dataset.team), { size: 'xl' }); },
+    openSimLab(el) {
+      if (!S) return;
+      openSimLabModal(el && el.dataset ? el.dataset.opp : null);
+    },
+    runSimLab() { runSimLabAsync(); },
+    simLabFocusStyle(el) {
+      if (!ui.simLab || ui.simLab.running) return;
+      ui.simLab.focusStyleId = el.dataset.id;
+      renderSimLabModal(false);
+    },
+    simLabAdoptStyle(el) {
+      if (!S || !el.dataset.id) return;
+      S.tactics.style = el.dataset.id;
+      ui.simLab.focusStyleId = el.dataset.id;
+      autosave(); render();
+      renderSimLabModal(false);
+      toast(`已采用「${D.STYLES[el.dataset.id].name}」作为当前战术体系。`, 'success');
+    },
+    openMatchReport(el) {
+      const rep = S.matchReports && S.matchReports[el.dataset.id];
+      if (!rep) { toast('该场比赛没有可用的详细战报。', 'error'); return; }
+      openLiveMatch(rep, { title: '比赛战报', replay: true });
+    },
+
+    setStandingsTab(el) { ui.standingsTab = el.dataset.tab; render(); },
+    openTeam(el) { openModal(M.teamInfoModal(S, el.dataset.team), { size: 'xl' }); },
+
+    upgradeFacility(el) {
+      const res = E.upgradeFacility(S, el.dataset.id);
+      if (res.ok) { autosave(); render(); toast(`${res.message} 花费 ${res.cost} 万。`, 'success'); }
+      else toast(res.message, 'error');
+    },
+
+    // 青训体系
+    upgradeAcademy() {
+      const res = E.upgradeAcademy(S);
+      if (res.ok) { autosave(); render(); toast(`${res.message} 花费 ${res.cost} 万。`, 'success'); }
+      else toast(res.message, 'error');
+    },
+    setAcademyOption(el) {
+      const res = E.setAcademyOption(S, el.dataset.key, el.dataset.val);
+      if (res.ok) { autosave(); render(); toast(res.message + (res.cost ? ` 花费 ${res.cost} 万。` : ''), 'success'); }
+      else toast(res.message, 'error');
+    },
+    scoutYouth() {
+      const res = E.scoutYouth(S, Math.random);
+      if (res.ok) { autosave(); render(); toast(res.message, 'success'); }
+      else toast(res.message, 'error');
+    },
+    signYouth(el) {
+      const res = E.signYouth(S, el.dataset.pid);
+      if (res.ok) { autosave(); render(); toast(res.message, 'success'); }
+      else toast(res.message, 'error');
+    },
+    youthDetail(el) {
+      openModal(M.youthDetailModal(S, el.dataset.pid), { size: 'lg', cls: 'player-modal' });
+    },
+    focusTrainYouth(el) {
+      const pid = el.dataset.pid;
+      const res = E.focusTrainYouth(S, pid, Math.random);
+      if (res.ok) {
+        autosave();
+        if (ui.modalOpts && ui.modalOpts.cls === 'player-modal') openModal(M.youthDetailModal(S, pid), { size: 'lg', cls: 'player-modal' });
+        else render();
+        toast(res.message, 'success');
+      } else toast(res.message, 'error');
+    },
+    promoteYouth(el) {
+      const pid = el.dataset.pid;
+      const p = (S.youthSquad || []).find((x) => x.id === pid);
+      if (!p) return;
+      openModal(M.confirmModal({
+        title: `晋升 ${p.name} 至一队？`, tone: 'gold', iconName: 'arrowUp', confirmLabel: '确认晋升', action: 'doPromoteYouth', data: { pid },
+        body: `<p>青训出身的 <b>${U.esc(p.name)}</b>（${D.ROLE_META[p.role].name}，${p.age} 岁，能力 ${p.ovr} / 潜力 ${p.potential}）将签下 3 年新秀合同，正式进入一队大名单。</p><p class="muted">转正签约费约 ${Math.max(15, Math.round(p.ovr * 1.4 / 5) * 5)} 万，年薪按市场价六折计算；团队默契 -1.5。晋升后可在「阵容管理」中安排首发。</p>`
+      }), { size: 'md' });
+    },
+    doPromoteYouth(el) {
+      const res = E.promoteYouth(S, el.dataset.pid);
+      if (res.ok) { closeModal(true); autosave(); render(); toast(res.message, 'success', 3600); }
+      else toast(res.message, 'error');
+    },
+    releaseYouth(el) {
+      const pid = el.dataset.pid;
+      const p = (S.youthSquad || []).find((x) => x.id === pid);
+      if (!p) return;
+      openModal(M.confirmModal({
+        title: `放弃 ${p.name}？`, tone: 'danger', iconName: 'trash', confirmLabel: '确认放弃', action: 'doReleaseYouth', data: { pid },
+        body: `<p>将释放梯队名额，${U.esc(p.name)} 会离开俱乐部进入自由市场。</p>`
+      }), { size: 'md' });
+    },
+    doReleaseYouth(el) {
+      const res = E.releaseYouth(S, el.dataset.pid);
+      if (res.ok) { closeModal(true); autosave(); render(); toast(res.message, 'info'); }
+      else toast(res.message, 'error');
+    },
+
+    showSeasonSummary() {
+      if (!S.seasonSummary) { toast('暂无赛季总结。', 'info'); return; }
+      openModal(M.seasonSummaryModal(S), { size: 'xl', cls: 'summary-modal' });
+    },
+    chooseEvent(el) { chooseEventHandler(Number(el.dataset.index)); },
+    eventContinue() { eventContinueHandler(); },
+    simPlayoffs() { simPlayoffsHandler(); },
+    doNewSeason() { doNewSeasonHandler(); },
+
+    // 开局年份
+    setStartYear(el) {
+      const y = Number(el.dataset.year);
+      if (!D.YEAR_LIST.includes(y) || y === ui.startYear) return;
+      ui.startYear = y;
+      ui.startClub = E.getStartClubs(y)[0].id;
+      if (ui.startMode === 'custom' && !D.customClubAllowed(y)) {
+        ui.startMode = 'lpl';
+        toast(`已切回「接手 LPL 俱乐部」：${y} 赛季次级联赛为 LDL，自建俱乐部仅支持 LSPL 时代（2014-${D.LEAGUES.secondary.lsplUntil}）。`, 'info', 4200);
+      }
+      render();
+    },
+    // 联赛名录
+    registryTeam(el) { ui.registryTeam = el.dataset.team; render(); },
+    registryHistory(el) { ui.registryYear = Number(el.dataset.year); render(); },
+
+    // 直播
+    liveSkip() { liveSkipHandler(); },
+    liveContinue() { liveContinueHandler(); },
+    liveGameTab(el) { liveGameTabHandler(el.dataset.idx); },
+    liveCommand(el) { liveCommandHandler(el.dataset.cmd); },
+
+    // 存档
+    saveSlot(el) { saveSlotHandler(el.dataset.slot); },
+    loadSlot(el) { loadSlotHandler(el.dataset.slot); },
+    deleteSlot(el) {
+      const slot = el.dataset.slot;
+      openModal(M.confirmModal({
+        title: '删除这个存档？', tone: 'danger', iconName: 'trash', confirmLabel: '删除存档', action: 'doDeleteSlot', data: { slot },
+        body: `<p>将永久删除 <b>${U.esc(slotLabel(slot))}</b> 的存档数据，无法恢复。</p>`
+      }), { size: 'md' });
+    },
+    doDeleteSlot(el) {
+      const slot = el.dataset.slot;
+      if (slot === 'auto') return;
+      delete store.slots[slot]; persist();
+      openSavesModal(); toast('存档已删除。', 'info');
+    },
+    exportSave() { exportSaveHandler(); },
+    importSave() {
+      const file = document.getElementById('importFile');
+      if (file) { file.value = ''; file.click(); }
+    }
+  };
+
+  /* ======================================================================
+     存档弹窗与导入导出
+     ====================================================================== */
+  function slotLabel(key) {
+    return key === 'auto' ? '自动存档' : `存档位 ${key.replace('slot', '')}`;
+  }
+  function openSavesModal() {
+    const keys = ['auto', 'slot1', 'slot2', 'slot3'];
+    const slots = keys.map((key) => {
+      const rec = store.slots[key] || null;
+      return {
+        key, label: slotLabel(key), desc: key === 'auto' ? '每周结束后自动更新' : '手动存档位', record: rec,
+        timeText: rec && rec.meta ? formatTime(rec.meta.savedAt) : ''
+      };
+    });
+    openModal(M.savesModal(slots, !!S), { size: 'lg' });
+  }
+  function saveSlotHandler(slot) {
+    if (!S) { toast('当前没有进行中的游戏。', 'error'); return; }
+    if (ui.busy) { toast('正在结算中，请稍候再保存。', 'info'); return; }
+    store.slots[slot] = makeRecord(); persist();
+    openSavesModal();
+    toast(`已保存到${slotLabel(slot)}。`, 'success');
+  }
+  function loadSlotHandler(slot) {
+    const rec = store.slots[slot];
+    if (!rec) { toast('该存档位为空。', 'error'); return; }
+    if (loadRecord(rec)) { closeModal(true); render(); scrollTop(); }
+  }
+  function exportSaveHandler() {
+    if (!S) { toast('当前没有可导出的进度。', 'error'); return; }
+    try {
+      const rec = makeRecord();
+      const blob = new Blob([JSON.stringify(rec)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `rift-exec-S${S.season}-W${S.week}-${S.clubId}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      toast('存档文件已导出。', 'success');
+    } catch (e) { toast('导出失败：' + e.message, 'error'); }
+  }
+  // 自建队队标上传：读取图片 → 256px 等比压缩 → dataURL 存入 ui.customTeam.logo
+  function handleLogoFile(file) {
+    if (!file) return;
+    if (!/^image\/(png|jpe?g|webp|svg\+xml)$/i.test(file.type)) { toast('仅支持 PNG / JPG / WebP / SVG 图片', 'error'); return; }
+    if (file.size > 6 * 1024 * 1024) { toast('图片过大（超过 6MB），请压缩后再上传', 'error'); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const SZ = 256;
+          const iw = img.naturalWidth || img.width || 0;
+          const ih = img.naturalHeight || img.height || 0;
+          if (!iw || !ih) { toast('图片解析失败（SVG 建议导出 PNG 后上传）', 'error'); return; }
+          const canvas = document.createElement('canvas');
+          canvas.width = SZ; canvas.height = SZ;
+          const ctx = canvas.getContext('2d');
+          const scale = Math.min(SZ / iw, SZ / ih);
+          const w = Math.max(1, Math.round(iw * scale));
+          const h = Math.max(1, Math.round(ih * scale));
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, Math.round((SZ - w) / 2), Math.round((SZ - h) / 2), w, h);
+          const url = canvas.toDataURL('image/png');
+          if (!url || url.length > 400000) { toast('图片压缩后仍过大，请换一张更简洁的图', 'error'); return; }
+          ui.customTeam.logo = url;
+          render();
+          toast('队标已上传，将随存档一起保存', 'success');
+        } catch (err) {
+          console.error(err);
+          toast('队标处理失败：' + (err && err.message ? err.message : '未知错误'), 'error');
+        }
+      };
+      img.onerror = () => toast('图片解析失败，请换一张图', 'error');
+      img.src = reader.result;
+    };
+    reader.onerror = () => toast('读取文件失败', 'error');
+    reader.readAsDataURL(file);
+  }
+  function importFileHandler(file) {
+    if (!file) return;
+    const reader = new FileReader();    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result));
+        const st = data && data.state ? data.state : data;
+        if (!validateState(st)) { toast('导入失败：文件不是有效的存档。', 'error', 3600); return; }
+        S = normalizeState(st);
+        U.registerTeams(S.teams);
+        E.activateLeague(S);
+        try { E.ensureLineup(S); } catch (e) { console.warn(e); }
+        resetUiForNewGame(); closeModal(true); render(); window.scrollTo(0, 0);
+        autosave(); render();
+        toast('存档导入成功，已载入当前进度。', 'success', 3200);
+      } catch (e) { toast('导入失败：文件格式错误。', 'error'); }
+    };
+    reader.onerror = () => toast('读取文件失败。', 'error');
+    reader.readAsText(file);
+  }
+
+  /* ======================================================================
+     事件绑定
+     ====================================================================== */
+  document.addEventListener('click', (e) => {
+    const actionEl = e.target.closest('[data-action]');
+    if (!actionEl || actionEl.disabled) return;
+    const action = actionEl.dataset.action;
+    const fn = actions[action];
+    if (!fn) return;
+    // 避免点击行内按钮时触发父级 data-action（如积分榜行）
+    e.preventDefault();
+    try { fn(actionEl); } catch (err) { console.error(err); toast('操作出现异常：' + (err && err.message ? err.message : '未知错误'), 'error', 3600); }
+  });
+
+  document.addEventListener('input', (e) => {
+    const t = e.target;
+    const field = t.dataset && t.dataset.field;
+    if (!field) return;
+    if (field === 'managerName') { ui.managerName = t.value; refreshStartPreview(); return; }
+    if (field && field.indexOf('custom') === 0) {
+      const map = { customName: 'name', customCode: 'code', customEn: 'en', customGlyph: 'glyph' };
+      if (map[field]) ui.customTeam[map[field]] = t.value;
+      refreshStartPreview();
+      return;
+    }
+    if (field === 'marketSearch') {
+      ui.marketSearch = t.value; ui.marketPage = 1; ui.focusId = 'marketSearch';
+      if (ui.view === 'transfer') render();
+    }
+  });
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset && t.dataset.simField && ui.simLab) {
+      const k = t.dataset.simField;
+      if (k === 'oppId') ui.simLab.oppId = t.value;
+      else if (k === 'bestOf') ui.simLab.bestOf = Number(t.value) || 3;
+      else if (k === 'n') ui.simLab.n = Number(t.value) || 2000;
+      ui.simLab.focusStyleId = null;
+      runSimLabAsync();
+      return;
+    }
+    if (t.id === 'importFile') { importFileHandler(t.files && t.files[0]); return; }
+    if (t.id === 'logoFile') { handleLogoFile(t.files && t.files[0]); return; }
+    if (t.dataset && t.dataset.voiceSlot) {
+      const f = t.files && t.files[0];
+      if (f) handleVoiceFileUpload(t.dataset.voiceSlot, f);
+      t.value = '';
+      return;
+    }
+    if (t.dataset && t.dataset.setting) {
+      const key = t.dataset.setting;
+      if (key in settings) {
+        settings[key] = settingValueFromInput(t);
+        applySettings();
+        document.querySelectorAll(`[data-set-val="${key}"]`).forEach((el) => { el.textContent = formatSettingLabel(key, settings[key]); });
+        if (key === 'sfxEnabled' && settings.sfxEnabled && AU) { AU.unlock(); AU.playSfx('ui'); }
+        if (t.type !== 'range') toast('设置已保存。', 'info', 1500);
+      }
+      return;
+    }
+    const field = t.dataset && t.dataset.field;
+    if (!field) return;
+    if (field === 'customCity') { ui.customTeam.city = t.value; refreshStartPreview(); return; }
+    if (field.indexOf('custom') === 0) { refreshStartPreview(); return; }
+    if (field === 'marketSort') { ui.marketSort = t.value; ui.marketPage = 1; render(); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (ui.modalOpts && !ui.modalOpts.locked) closeModal();
+      else if (ui.navOpen) { ui.navOpen = false; document.querySelector('.game-shell')?.classList.remove('nav-open'); }
+    }
+  });
+
+  /* ======================================================================
+     启动
+     ====================================================================== */
+  function init() {
+    loadStore();
+    loadSettings();
+    if (AU) {
+      AU.bindAutoUnlock(document);
+      AU.refreshClips();
+      AU.listVoices();
+      AU.setVoicesChangedCallback(() => { if (document.getElementById('ttsVoiceSelect')) refreshTtsVoiceSelect(); });
+    }
+    render();
+  }
+  // 调试/测试钩子：只读访问当前存档状态（供自动化测试注入场景，不影响正常运行）
+  window.RiftDebug = { getState: () => S };
+  init();
+})();

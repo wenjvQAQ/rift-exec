@@ -1,0 +1,196 @@
+/* ==========================================================================
+   RIFT EXEC GUI · 战术 / 赛程 / 积分榜 / 财务 / 目标
+   （自 styles.css 原第 694-885 行拆分，级联顺序保持不变）
+   ========================================================================== */
+/* ==========================================================================
+   赛程
+   ========================================================================== */
+.my-schedule { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.match-row { display: flex; align-items: center; gap: 9px; padding: 9px 11px; min-height: 66px; border-radius: 12px; border: 1px solid var(--line); background: rgba(28, 48, 84, 0.026); }
+.match-row.win { border-left: 3px solid var(--green); }
+.match-row.loss { border-left: 3px solid var(--red); }
+.match-row.next { border-color: var(--gold-line); background: linear-gradient(90deg, rgba(242, 198, 92, 0.1), rgba(28, 48, 84, 0.026)); }
+.match-row.future { opacity: 0.9; }
+.mr-week { width: 30px; flex: none; font-family: var(--font-num); font-size: 11.8px; color: var(--muted); }
+.mr-opp { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.mr-opp strong { display: block; font-size: 13.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mr-opp small { display: block; font-size: 10.6px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mr-right { display: flex; align-items: center; gap: 7px; flex: none; }
+.mr-result { text-align: right; line-height: 1.25; }
+.mr-result b { display: block; font-family: var(--font-num); font-size: 14px; }
+.mr-result b span { margin-left: 3px; }
+.mr-result b.res-win { color: var(--green); }
+.mr-result b.res-loss { color: #bb3549; }
+.mr-result small { display: block; font-size: 10.3px; color: var(--muted); margin-top: 2px; }
+.mr-result .pill { font-size: 10.4px; padding: 2px 7px; }
+.league-schedule { padding: 15px 16px; }
+.round-strip { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 11px; margin-bottom: 11px; border-bottom: 1px solid var(--line); }
+.round-chip { flex: none; width: 43px; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: rgba(28, 48, 84, 0.025); color: var(--txt-2); display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: var(--font-num); font-size: 14px; font-weight: 700; cursor: pointer; line-height: 1.1; transition: 0.15s ease; }
+.round-chip small { font-size: 9px; font-weight: 500; color: var(--muted); margin-top: 2px; }
+.round-chip:hover { border-color: var(--line-2); }
+.round-chip.current:not(.active) { box-shadow: inset 0 0 0 1px var(--gold-line); color: var(--gold); }
+.round-chip.active { background: var(--gold); border-color: var(--gold); color: #2b2007; }
+.round-chip.active small { color: rgba(26, 19, 5, 0.7); }
+.fixture-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.fixture { display: grid; grid-template-columns: 1fr 56px 1fr; align-items: center; gap: 7px; padding: 10px 11px; border-radius: 11px; border: 1px solid var(--line); background: rgba(28, 48, 84, 0.025); font-size: 12.8px; }
+.fixture.user { border-color: var(--gold-line); background: rgba(242, 198, 92, 0.07); }
+.fx-team { display: flex; align-items: center; gap: 6px; justify-content: flex-end; min-width: 0; }
+.fx-team span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-team.away { justify-content: flex-start; }
+.fx-team.winner { color: var(--txt); font-weight: 700; }
+.fx-w { color: var(--gold); display: inline-flex; flex: none; }
+.fx-mid { text-align: center; line-height: 1.2; }
+.fx-mid b { display: block; font-family: var(--font-num); font-size: 14px; }
+.fx-mid span { font-family: var(--font-num); font-size: 11px; color: var(--faint); letter-spacing: 0.08em; }
+.fx-mid small { display: block; font-size: 9.5px; color: var(--muted); margin-top: 2px; }
+
+/* ==========================================================================
+   积分榜 / 季后赛
+   ========================================================================== */
+.standings-meta { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 11.8px; color: var(--muted); margin-bottom: 9px; }
+.standings-meta span { display: inline-flex; align-items: center; gap: 5px; }
+.standings-panel { padding: 14px 14px 8px; }
+.standings-table th { padding: 9px 11px; }
+.standings-table td { padding: 10px 11px; }
+.standings-table tbody tr { cursor: pointer; }
+.standings-table tbody tr.me { background: rgba(242, 198, 92, 0.08) !important; box-shadow: inset 3px 0 0 var(--gold); }
+.rank-num { width: 26px; height: 26px; display: inline-grid; place-items: center; border-radius: 7px; font-family: var(--font-num); font-size: 12.5px; font-weight: 700; background: rgba(28, 48, 84, 0.05); color: var(--txt-2); }
+.rank-num.po { background: var(--gold-soft); color: var(--gold); }
+.tbl-team { display: flex; align-items: center; gap: 8px; }
+.tbl-team strong { display: block; font-size: 13.8px; white-space: nowrap; }
+.tbl-team small { display: block; font-family: var(--font-num); font-size: 10.3px; color: var(--muted); margin-top: 1px; letter-spacing: 0.04em; }
+.you-tag { display: inline-block; font-size: 9.5px; font-weight: 800; padding: 1px 5px; border-radius: 4px; background: var(--gold); color: #2b2007; margin-left: 3px; vertical-align: middle; }
+.cut-row td { padding: 4px 11px !important; border: none !important; }
+.cut-row:hover { background: transparent !important; }
+.cut-row span { display: flex; align-items: center; gap: 9px; font-size: 10.3px; color: var(--gold); letter-spacing: 0.08em; white-space: nowrap; }
+.cut-row span::before, .cut-row span::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--gold-line), transparent); }
+.row-arrow { color: var(--faint); }
+.bracket-wrap { display: flex; flex-direction: column; gap: 13px; }
+.champion-banner { position: relative; display: flex; align-items: center; gap: 15px; padding: 18px 20px; border-radius: 17px; border: 1px solid var(--gold-line); background: radial-gradient(90% 140% at 18% 0%, rgba(242, 198, 92, 0.24), transparent 60%), linear-gradient(160deg, rgba(255, 252, 244, 0.98), rgba(247, 240, 224, 0.98)); overflow: hidden; flex-wrap: wrap; }
+.cb-glow { position: absolute; right: -50px; top: -70px; width: 260px; height: 260px; border-radius: 50%; background: radial-gradient(circle, rgba(242, 198, 92, 0.24), transparent 65%); pointer-events: none; }
+.cb-text { flex: 1; min-width: 180px; position: relative; z-index: 1; }
+.cb-text h2 { font-size: 27px; margin: 3px 0 3px; }
+.cb-text p { font-size: 12.5px; color: var(--txt-2); line-height: 1.5; }
+.cb-badge { display: inline-flex; align-items: center; gap: 5px; padding: 7px 12px; border-radius: 999px; background: linear-gradient(135deg, #e8b53f, #cf9824); color: #2b2007; font-weight: 800; font-size: 12.2px; position: relative; z-index: 1; }
+.bracket-scroll { overflow-x: auto; padding-bottom: 4px; }
+.bracket { display: grid; grid-template-columns: 1fr 1fr 1.04fr; gap: 10px 22px; min-width: 760px; align-items: stretch; }
+.bracket-col { min-width: 0; }
+.bc-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding-bottom: 7px; border-bottom: 1px solid var(--line); }
+.bc-head span { font-weight: 700; font-size: 14px; }
+.bc-head small { font-family: var(--font-num); font-size: 10.5px; color: var(--muted); }
+.bc-series { display: flex; flex-direction: column; justify-content: space-around; gap: 12px; min-height: 236px; height: calc(100% - 40px); }
+.bracket-col:last-child .bc-series { justify-content: center; }
+.bracket-series { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 5px; padding: 9px 11px; border-radius: 13px; border: 1px solid var(--line); background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(240, 245, 252, 0.92)); min-height: 111px; }
+.bracket-series.user { border-color: var(--gold-line); box-shadow: inset 0 0 0 1px rgba(242, 198, 92, 0.15), 0 10px 24px rgba(28, 48, 84, 0.068); }
+.bs-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 2px; font-family: var(--font-num); font-size: 10px; color: var(--muted); }
+.bs-head b { font-family: var(--font-ui); font-size: 10.2px; font-weight: 600; color: var(--gold); background: var(--gold-soft); padding: 1px 6px; border-radius: 4px; letter-spacing: 0.03em; }
+.bs-row { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 7px; color: var(--txt-2); font-size: 13px; }
+.bs-seed { width: 15px; font-family: var(--font-num); font-size: 10.5px; color: var(--faint); text-align: center; flex: none; }
+.bs-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bs-score { width: 20px; text-align: center; font-family: var(--font-num); font-size: 17px; font-weight: 700; color: var(--muted); flex: none; }
+.bs-row.winner { color: var(--txt); font-weight: 700; background: rgba(242, 198, 92, 0.075); }
+.bs-row.winner .bs-score { color: var(--gold); }
+.bs-row.me { color: var(--txt); }
+.bs-ghost { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; background: rgba(28, 48, 84, 0.035); border: 1px dashed var(--line); color: var(--faint); flex: none; }
+.tbd { color: var(--faint); font-size: 12.5px; }
+.team-inline { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.bs-report { align-self: flex-end; margin-top: 1px; }
+.bracket-note { display: flex; align-items: flex-start; gap: 6px; font-size: 11.5px; line-height: 1.65; color: var(--muted); }
+.bracket-note .ic { margin-top: 3px; }
+
+/* ==========================================================================
+   财务与设施
+   ========================================================================== */
+.fin-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px; }
+.fin-two { display: grid; grid-template-columns: 1.08fr 0.92fr; gap: 14px; align-items: stretch; }
+.chart-panel { min-width: 0; padding-bottom: 10px; }
+.finance-chart { width: 100%; height: auto; display: block; overflow: visible; }
+.fc-grid { stroke: rgba(74, 100, 145, 0.1); stroke-width: 1; }
+.fc-axis { fill: var(--muted); font-size: 10px; font-family: var(--font-num); }
+.fc-line { stroke: var(--gold); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 3px 6px rgba(242, 198, 92, 0.24)); }
+.fc-dot.start { fill: #ffffff; stroke: var(--gold); stroke-width: 2; }
+.fc-dot.end { fill: var(--dc, var(--green)); stroke: #ffffff; stroke-width: 2; }
+.fc-current { fill: var(--gold); font-family: var(--font-num); font-size: 12px; font-weight: 700; }
+.chart-empty { color: var(--muted); font-size: 13px; padding: 40px 0; text-align: center; }
+.flow-panel { display: flex; flex-direction: column; }
+.flow-list { display: flex; flex-direction: column; gap: 11px; }
+.flow-row { display: grid; grid-template-columns: 118px 1fr 64px; align-items: center; gap: 9px; }
+.flow-label { display: flex; flex-direction: column; font-size: 12.5px; color: var(--txt-2); line-height: 1.3; }
+.flow-label small { font-size: 10.3px; color: var(--muted); margin-top: 2px; }
+.flow-bar { height: 8px; border-radius: 99px; background: rgba(28, 48, 84, 0.05); overflow: hidden; }
+.flow-bar i { display: block; height: 100%; border-radius: 99px; }
+.flow-bar i.in { background: linear-gradient(90deg, #28b87c, #70f0ba); }
+.flow-bar i.out { background: linear-gradient(90deg, #d94d5d, #bb3549); }
+.flow-val { text-align: right; font-family: var(--font-num); font-size: 13.5px; }
+.flow-total { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 14px; padding-top: 11px; border-top: 1px solid var(--line); font-size: 13px; color: var(--txt-2); }
+.flow-total b { font-family: var(--font-num); font-size: 19px; }
+.flow-next { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; font-size: 12px; color: var(--muted); }
+.flow-next b { color: var(--txt-2); font-family: var(--font-num); font-size: 13.5px; }
+.flow-note { display: flex; align-items: flex-start; gap: 6px; margin-top: auto; padding-top: 12px; font-size: 11.3px; color: var(--muted); line-height: 1.6; }
+.flow-note .ic { margin-top: 3px; }
+.facilities-panel { padding: 18px; }
+.facility-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+.facility-card { position: relative; display: flex; flex-direction: column; gap: 9px; padding: 14px 15px 13px 18px; border-radius: 14px; border: 1px solid var(--line); background: rgba(28, 48, 84, 0.026); overflow: hidden; }
+.facility-card::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 2px; background: var(--fc); }
+.fa-top { display: flex; align-items: center; gap: 9px; }
+.fa-glyph { width: 37px; height: 37px; border-radius: 11px; display: grid; place-items: center; flex: none; font-size: 16px; font-weight: 800; color: var(--fc); background: rgba(28, 48, 84, 0.05); border: 1px solid var(--line); }
+.fa-name { flex: 1; min-width: 0; }
+.fa-name strong { display: block; font-size: 14.8px; }
+.fa-name span { display: block; font-size: 11.2px; color: var(--muted); margin-top: 1px; }
+.fa-desc { font-size: 12.2px; line-height: 1.6; color: var(--txt-2); }
+.fa-effects { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.fa-eff { padding: 8px 9px; border-radius: 9px; background: rgba(28, 48, 84, 0.03); border: 1px solid var(--line); min-width: 0; }
+.fa-eff span { display: block; font-size: 10.2px; color: var(--muted); }
+.fa-eff b { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; color: var(--txt-2); line-height: 1.5; word-break: break-word; }
+.fa-eff.next { background: var(--gold-soft); border-color: rgba(242, 198, 92, 0.22); }
+.fa-eff.next b { color: var(--gold); }
+.fa-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: auto; padding-top: 3px; flex-wrap: wrap; }
+.fa-cost { display: inline-flex; align-items: center; gap: 4px; font-size: 11.6px; color: var(--muted); white-space: nowrap; }
+.fa-cost b { color: var(--txt); font-family: var(--font-num); font-size: 13px; margin-left: 1px; }
+.fa-max { display: inline-flex; align-items: center; gap: 4px; color: var(--green); font-size: 12px; font-weight: 600; }
+
+/* ==========================================================================
+   赛季目标
+   ========================================================================== */
+.obj-top { display: grid; grid-template-columns: 1.26fr 0.74fr; gap: 14px; align-items: stretch; }
+.board-panel { padding: 18px 20px; }
+.bp-head { display: flex; align-items: center; gap: 16px; }
+.bp-ring { width: 114px; height: 114px; flex: none; border-radius: 50%; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; background: conic-gradient(var(--c) calc(var(--p) * 1%), rgba(28, 48, 84, 0.08) 0); }
+.bp-ring::before { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: #ffffff; }
+.bp-ring b, .bp-ring span { position: relative; z-index: 1; }
+.bp-ring b { font-family: var(--font-num); font-size: 33px; line-height: 1; font-weight: 800; }
+.bp-ring span { font-size: 10px; color: var(--muted); margin-top: 4px; }
+.bp-text { min-width: 0; }
+.bp-text h3 { font-size: 22px; margin: 3px 0 4px; }
+.bp-text p { font-size: 12.6px; line-height: 1.65; color: var(--txt-2); }
+.bp-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; font-size: 11.3px; color: var(--muted); }
+.bp-meta span { display: inline-flex; align-items: center; gap: 4px; }
+.grade-panel { display: flex; align-items: center; gap: 11px; margin-top: 15px; padding-top: 13px; border-top: 1px solid var(--line); }
+.gp-grade { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; flex: none; font-family: var(--font-num); font-size: 28px; font-weight: 800; }
+.gp-text { min-width: 0; }
+.gp-text .kicker { display: block; margin-bottom: 2px; }
+.gp-text h4 { font-size: 14.5px; }
+.gp-text p { font-size: 12px; line-height: 1.58; color: var(--txt-2); margin-top: 2px; }
+.reward-panel { padding: 18px 18px 14px; display: flex; flex-direction: column; }
+.reward-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.reward-list > div { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 7px 9px; border-radius: 9px; background: rgba(28, 48, 84, 0.028); border: 1px solid var(--line); font-size: 11.6px; color: var(--txt-2); }
+.reward-list b { color: var(--gold); font-family: var(--font-num); font-size: 12px; white-space: nowrap; }
+.reward-note { display: flex; align-items: flex-start; gap: 6px; margin-top: auto; padding-top: 11px; font-size: 11.3px; color: var(--muted); line-height: 1.6; }
+.reward-note .ic { margin-top: 3px; }
+.obj-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.obj-card { position: relative; padding: 15px 16px 14px; border-radius: 15px; border: 1px solid var(--line); background: linear-gradient(165deg, rgba(249, 252, 255, 0.9), rgba(240, 245, 252, 0.92)); overflow: hidden; }
+.obj-card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--muted); }
+.obj-card.met::before { background: var(--green); }
+.obj-card.miss::before { background: var(--red); }
+.obj-card.pending::before { background: var(--gold); }
+.oc-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.oc-ico { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: rgba(28, 48, 84, 0.055); color: var(--gold); }
+.oc-kicker { display: block; font-family: var(--font-num); font-size: 9.8px; letter-spacing: 0.11em; color: var(--muted); margin: 11px 0 4px; }
+.obj-card h3 { font-size: 18.5px; line-height: 1.3; }
+.oc-progress { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 11px; }
+.oc-progress > div { padding: 8px 9px; border-radius: 9px; background: rgba(28, 48, 84, 0.03); border: 1px solid var(--line); min-width: 0; }
+.oc-progress span { display: block; font-size: 10.2px; color: var(--muted); }
+.oc-progress b { display: block; font-size: 13px; margin-top: 2px; color: var(--txt); line-height: 1.4; }
+.oc-note { font-size: 11.3px; color: var(--muted); margin-top: 8px; line-height: 1.5; }
+.history-table { min-width: 620px; }
+

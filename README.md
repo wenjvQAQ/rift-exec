@@ -1,0 +1,93 @@
+# 峡谷操盘手 · RIFT EXEC
+
+一款纯前端、零构建、可直接离线游玩的 **LOL 电竞战队经理模拟器**。覆盖 **2013–2026** 年代演化、LPL 与次级联赛（LSPL / LDL）、真实历史名单与队标、国际赛（MSI / 全球总决赛）、青训、转会、退役、俱乐部运营，以及逐分钟推进的**涌现式团战模拟引擎**与**音效 / 语音解说 / 自定义语音包**。
+
+## 功能亮点
+
+- **真实年代与名单**：2013–2026 俱乐部更名/退出/加入、历史队标切换、按年份首发名单；国际赛对手来自真实参赛名单，杜绝跨赛区错人。
+- **LPL 本土为主的外援生态**：2013 无韩援、2015–2016 韩援潮、此后以本土为主；真实韩援候选池与跨赛季返韩、2 外援名额与本土选手身份规则（Doinb / Scout / SofM / Rookie）、越南外援 SofM 特例。
+- **涌现式比赛引擎（Rust WASM 原生内核）**：底层模拟使用 **Rust（`#![no_std]`）编写并编译为 WebAssembly**，胜负不在开局写死，而是由对线经济、遭遇战、小龙/龙魂/远古龙、巢虫/先锋、大龙逼团与高地防守逐分钟涌现；击杀、阵亡、助攻当场记到具体选手头上，K/D/A、比分、战报严格同源。直播中可下达「临场指挥」真实改写战局。
+- **实战推演实验室（高速蒙特卡洛）**：在「训练与战术」页右上角或「赛前情报」弹窗中打开。原生批量内核可在数百毫秒内推演数万局比赛，横向对比 5 套战术风格针对指定对手的系列赛胜率、大比分分布、时长直方图与场均资源，并支持一键采用推荐战术。
+- **音效与多语音解说**：
+  - **WebAudio 合成音效**：纯代码生成，无需任何音频文件，零版权问题。
+  - **TTS 语音解说**：调用浏览器本地 Web Speech API（`speechSynthesis`），可切换中文普通话、粤语、英语等声音并调节语速/音调/音量。
+  - **自定义语音包**：为 8 种比赛场景上传自己的解说录音，优先于 TTS 播放。录音只存于浏览器本地 `IndexedDB`，不上传服务器。
+- **经理生涯深度**：训练与体能、青训梯队提拔（可改 ID）、真实履历转会市场、赞助/社媒/薪资帽/更衣室诉求、选手退役倾向与名人堂。
+
+## 本地运行
+
+无任何构建步骤与第三方依赖：
+
+1. 直接用最新版 Chrome 或 Edge 双击打开 `index.html`（支持 `file://` 运行）。
+2. 或启动任意静态服务器（例如 `python -m http.server 8080`）后访问 `http://localhost:8080`。
+
+## 部署到 GitHub Pages
+
+本项目是纯静态站点，所有资源（CSS / JS / 队标）均使用**相对路径**，仓库已内置 `.nojekyll`（禁用 Jekyll，原样托管静态文件）。
+
+### 方式一：分支直接部署（最简单，推荐）
+
+1. 在 GitHub 新建一个空仓库（例如 `rift-exec`），不要勾选自动生成 README。
+2. 在本项目根目录执行（把地址换成你的仓库地址）：
+
+   ```bash
+   git init
+   git add .
+   git commit -m "Initial release of RIFT EXEC"
+   git branch -M main
+   git remote add origin https://github.com/<你的用户名>/rift-exec.git
+   git push -u origin main
+   ```
+
+3. 打开 GitHub 仓库页面 → **Settings** → **Pages** → 在 **Build and deployment** 中：
+   - **Source** 选择 **Deploy from a branch**；
+   - **Branch** 选择 `main`，目录选择 `/ (root)`，点击 **Save**。
+4. 等待 1–2 分钟，页面顶部会出现访问地址：`https://<你的用户名>.github.io/rift-exec/`。
+
+> 本地测试截图目录 `gui-refactor/` 与临时文件已在 `.gitignore` 中排除，不会被提交到线上。
+
+### 方式二：GitHub Actions 部署
+
+仓库已附带 `.github/workflows/pages.yml`。在 **Settings → Pages → Source** 选择 **GitHub Actions**，向 `main`（或 `master`）分支推送代码即可自动发布。
+
+## 语音与存档说明
+
+- **浏览器要求**：推荐使用桌面版 Chrome 或 Edge。首次发声前浏览器要求至少一次用户点击（自动播放策略），进入比赛或点击设置里的「试听」会自动解锁。
+- **TTS 声音列表**：可用声音由操作系统和浏览器本地安装的语音决定（Windows Chrome/Edge 通常包含微软中文/英文声音；部分系统需安装中文语音包）。TTS 不请求外部接口，不产生费用。
+- **自定义语音包**：通过 `IndexedDB` 存储在你的浏览器本地，不会上传到 GitHub Pages，也不会随 JSON 存档导出；更换浏览器或清除站点数据后需重新上传。
+- **游戏存档**：保存在浏览器 `localStorage`（键名 `rift_exec_saves_v1`），支持多槽位与 JSON 导入/导出，旧版本存档自动兼容迁移。
+
+## Rust WASM 原生内核说明与重编译
+
+- **零运行时依赖**：`native/sim_core.rs` 使用 `#![no_std]`、纯固定数组、无堆分配编写，编译为 `wasm32-unknown-unknown` 模块（约 58 KB，imports = 0）。
+- **内联分发（兼容 `file://` 与 GitHub Pages）**：`native/build-wasm.mjs` 会把编译出的 `.wasm` 二进制 base64 内联生成根目录 `sim-wasm.js`，在页面加载时通过 `new WebAssembly.Module` / `Instance` **同步实例化**。因此：
+  - 不依赖 `fetch`，不受 `file://` 跨域限制，也不需要特殊 COOP/COEP 响应头；
+  - 直接提交 `sim-wasm.js` 到仓库即可上线，GitHub Pages **无需任何服务端构建**。
+- **职责分工与自动回退**：
+  - Rust 内核负责逐分钟数值推进、团战 K/D/A 归属、资源与建筑结算，并输出结构化数值事件流与选手统计；`engine.js` 负责英雄 BP、三阶段/阵容数值预算、中文战报文案、`mapFrames` 战术地图帧与临场指挥。
+  - `engine.js` 的 `simulateGame` 优先调用原生内核；若浏览器不支持 WebAssembly 或内核运行抛出异常，会自动无缝回退到内置的 `simulateGameJS`（JavaScript 原版实现），存档结构与数据 schema 完全一致。
+- **修改 Rust 内核后如何重新生成 `sim-wasm.js`**：
+  1. 已安装 Rust（仅需 `rustc`，脚本直接调用，无需 `cargo` / `wasm-pack`）。若 `wasm32-unknown-unknown` 标准库尚未安装，执行 `rustup target add wasm32-unknown-unknown`。
+  2. 在项目根目录运行：
+     ```bash
+     node native/build-wasm.mjs
+     ```
+     脚本会自动定位 `rustc` sysroot 与自带的 `rust-lld`，开启 `opt-level=3` + `lto=fat` + `codegen-units=1` 编译，并强制校验 `imports === 0`。
+  3. **国内镜像 404 或离线环境备选**：如果 `rustup target add` 因第三方镜像同步问题失败，可从官方 `https://static.rust-lang.org/dist/` 下载对应版本的 `rust-std-<版本>-wasm32-unknown-unknown.tar.xz` 解压，并把解压出的标准库 `lib` 目录（含 `libcore-*.rlib`）通过环境变量传给脚本：
+     - Windows PowerShell：`$env:WASM_STD_LIB="C:/path/to/lib"; node native/build-wasm.mjs`
+     - Linux/macOS：`WASM_STD_LIB=/path/to/lib node native/build-wasm.mjs`
+  4. 重新生成后直接提交更新后的 `sim-wasm.js` 即可；`native/sim_core.wasm` 只是中间编译产物。
+
+## 目录结构
+
+- `index.html`：入口页面（按顺序加载 `sim-wasm.js` → `engine.js`）
+- `sim-wasm.js`：**自动生成**的 Rust WASM 内联包与加载器（暴露全局 `RiftSimNative`）
+- `native/sim_core.rs`：Rust 原生模拟内核源码（单场 `simulate_game` 与批量系列赛 `simulate_batch`）
+- `native/build-wasm.mjs`：Rust → WASM 编译与 base64 内联打包脚本
+- `css/01-base.css` … `css/08-late-patches.css`：模块化样式
+- `data.js` / `rosters.js` / `intl-rosters.js` / `logos.js` / `intl-logos.js`：静态数据与队标索引
+- `engine.js`：生涯、经济、转会、退役、原生桥接（含 JS 回退）、涌现式团战与临场指挥引擎
+- `audio.js`：WebAudio 音效、TTS 语音与 IndexedDB 自定义语音包
+- `ui.js` / `views.js` / `modals.js` / `app.js` / `map.js`：界面渲染与交互控制
+
+> 非官方粉丝向模拟作品，与 Riot Games 无隶属关系。游戏内所有音效/语音合成都由本地浏览器实时生成。

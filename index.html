@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#070b14" />
+  <meta name="description" content="峡谷操盘手 RIFT EXEC — 一款可运行的 LOL 电竞战队经理模拟器：阵容、转会、训练、战术、比赛模拟、财务设施、随机事件与赛季目标。" />
+  <title>峡谷操盘手 · RIFT EXEC — LOL 电竞战队经理</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f2c65c'/%3E%3Ctext x='32' y='43' font-size='30' font-weight='900' text-anchor='middle' fill='%231a1305' font-family='Arial'%3ERE%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/01-base.css" />
+  <link rel="stylesheet" href="css/02-start.css" />
+  <link rel="stylesheet" href="css/03-shell.css" />
+  <link rel="stylesheet" href="css/04-views-a.css" />
+  <link rel="stylesheet" href="css/05-views-b.css" />
+  <link rel="stylesheet" href="css/06-modals.css" />
+  <link rel="stylesheet" href="css/07-responsive.css" />
+  <link rel="stylesheet" href="css/08-late-patches.css" />
+</head>
+<body class="mode-start">
+  <div id="app"></div>
+  <div id="modal-root"></div>
+  <div id="toast-root" aria-live="polite"></div>
+  <input type="file" id="importFile" accept=".json,application/json" hidden />
+  <input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden />
+  <noscript><div style="padding:40px;color:#fff;font-family:sans-serif">需要启用 JavaScript 才能运行本游戏。</div></noscript>
+  <script src="data.js"></script>
+  <script src="rosters.js"></script>
+  <script src="sim-wasm.js"></script>
+  <script src="engine.js"></script>
+  <script src="logos.js"></script>
+  <script src="intl-logos.js"></script>
+  <script src="intl-rosters.js"></script>
+  <script src="ui.js"></script>
+  <script src="map.js"></script>
+  <script src="audio.js"></script>
+  <script src="views.js"></script>
+  <script src="modals.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

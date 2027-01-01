@@ -881,7 +881,7 @@
   function champIconHtml(name, cls) {
     const src = (window.RiftChampions && window.RiftChampions.icon) ? window.RiftChampions.icon(name) : '';
     if (!src) return `<span class="lv2-champ-empty">${U.esc(name || '—')}</span>`;
-    return `<img class="${cls || 'lv2-champ-icon'}" src="${U.esc(src)}" alt="${U.esc(name || '')}" loading="lazy" />`;
+    return `<img class="${cls || 'lv2-champ-icon'}" src="${U.esc(src)}" alt="${U.esc(name || '')}" />`;
   }
   function liveBpHtml(series, gi) {
     const g = series.games && series.games[gi];

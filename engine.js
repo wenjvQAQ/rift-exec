@@ -34,6 +34,9 @@
   function activateLeague(state) {
     TEAMS = (state && state.teams && state.teams.length) ? state.teams.slice() : RD.TEAMS.slice();
     rebuildTeamMap();
+    if (state && state.intlLive && Array.isArray(state.intlLive.teams)) {
+      state.intlLive.teams.forEach((t) => { TEAM_MAP[t.id] = t; });
+    }
     if (state && state.year) setEra(state.year);
     return TEAMS;
   }
@@ -396,16 +399,7 @@
       const p = generatePlayer(rng, {
         role, targetOvr, age, teamId: null, used, isStarter: false, forceName: name, nat: 'KR', contractYears: 1
       });
-      // 真实履历：优先展示此前在 LPL 的效力记录，其次展示 LCK 国际赛履历
-      const lplCareer = (global.RiftRosters && global.RiftRosters.careerFor ? global.RiftRosters.careerFor(name) : null) || [];
-      const preLpl = lplCareer.filter((c) => c.year < (state.year || ERA_YEAR));
-      if (preLpl.length) {
-        p.realCareer = preLpl.map((c) => ({ year: c.year, teamId: c.teamId, name: c.teamId }));
-      } else if (global.RiftIntlRosters && global.RiftIntlRosters.careerFor) {
-        const lckRc = global.RiftIntlRosters.careerFor(name) || [];
-        const preLck = lckRc.filter((c) => c.year < (state.year || ERA_YEAR));
-        if (preLck.length) p.realCareer = preLck.map((c) => ({ year: c.year, teamId: c.code, name: c.name, intl: true }));
-      }
+      if (global.RiftPlayerLore) global.RiftPlayerLore.applyToPlayer(p, state.year || ERA_YEAR);
       applyOrigin(p, state.year || ERA_YEAR);
       p.salary = Math.max(20, Math.round((expectedSalary(p) * 1.08) / 5) * 5);
       p.lckPool = true;
@@ -503,7 +497,17 @@
         const pre = rc.filter((c) => c.year < ERA_YEAR);
         if (pre.length) p.realCareer = pre;
       }
-      // 按个人真实归属打国籍与外援名额标记（全年代韩援 / 越援 / LMS，含本土身份生效年份）
+      // 真实生涯库：年龄、国籍、招牌英雄、历史荣誉与履历简介（OVR 仍由下方五人收敛闭环精确对齐）
+      if (global.RiftPlayerLore) {
+        const L = global.RiftPlayerLore;
+        L.applyToPlayer(p, ERA_YEAR);
+        const bias = L.peakBiasFor(p.name, ERA_YEAR) || 0;
+        if (bias) {
+          ['mech', 'lane', 'fight', 'macro'].forEach((a) => { p.attrs[a] = clamp(round1(p.attrs[a] + bias * 0.7), 30, 99); });
+          refreshPlayer(p);
+        }
+      }
+      if (global.RiftPlayerLore) global.RiftPlayerLore.applyToPlayer(p, ERA_YEAR);
       p.signedInLpl = true;
       applyOrigin(p, ERA_YEAR);
       roster.push(p);
@@ -522,6 +526,7 @@
         role, targetOvr: clamp(target, 55, 86), age, teamId: team.id, used, isStarter: false,
         contractYears: 1 + Math.floor(rng() * 3), forceName: realBench || undefined, nat: realBench ? undefined : 'CN'
       });
+      if (global.RiftPlayerLore) global.RiftPlayerLore.applyToPlayer(p, ERA_YEAR);
       p.signedInLpl = true;
       applyOrigin(p, ERA_YEAR);
       roster.push(p);
@@ -694,188 +699,1475 @@
     state.honors.push({ year, type, name, note: note || '' });
   }
 
-  // 生成 7 支国际赛对手队：严格使用 Leaguepedia 核实的当年真实国际赛首发，不再随机拼凑跨队 ID
-  function buildIntlWorld(state, rng, type) {
-    const year = state.year || ERA_YEAR;
-    const pool = (global.RiftIntlRosters && global.RiftIntlRosters.forYear
-      ? global.RiftIntlRosters.forYear(year, type) : []).slice();
-    const teams = [], rosters = {};
-    const used = new Set();
-    const usedCodes = new Set();
-    // 按年份与赛事确定性洗牌，保证 MSI / Worlds 抽到的对手组合不同
-    const pickRng = seededRng(year * 131 + (type === 'msi' ? 71 : 23) + 5);
-    shuffle(pool, pickRng);
-    pool.slice(0, 7).forEach((entry, idx) => {
-      const code = entry.code || ('X' + idx);
-      if (usedCodes.has(code)) return;
-      usedCodes.add(code);
-      const r = seededRng(year * 97 + idx * 31 + (code ? code.charCodeAt(0) : 0));
-      const region = entry.region || 'LCK';
-      const regionLabel = intlRegionLabel(region, year);
-      const pw = intlPowerAt(region, year) + (r() * 3.6 - 1.8);
-      const id = 'I_' + code;
-      const team = {
-        id, code: entry.code || null, name: entry.name, en: String(entry.name).toUpperCase(), region,
-        city: region, glyph: String(entry.name).charAt(0), year,
-        colors: RD.EXPANSION_COLORS[(idx * 3 + year) % RD.EXPANSION_COLORS.length],
-        tier: 'B', tierLabel: '国际强队', rep: 4, baseOvr: round1(clamp(pw, 60, 92)),
-        starRole: ROLES[idx % ROLES.length], cash: 4000, fanbase: 60, initialChem: 62,
-        facilities: { training: 2, analysis: 2, medical: 2, academy: 2, business: 2 },
-        targetRank: 4, targetFinish: 3, financeTarget: 900,
-        arena: `${regionLabel} Arena`, motto: 'For the region',
-        desc: `${entry.name} · ${regionLabel} ${year} 年国际赛真实首发阵容。`,
-        tactics: { style: pick(['early', 'macro', 'teamfight', 'scaling'], r), tempo: 'standard', focus: 'balanced' },
-        subRoles: ['JGL', 'MID', 'SUP'], intl: true, foundedYear: year
-      };
-      teams.push(team);
-      rosters[id] = [];
-      ROLES.forEach((role) => {
-        const histName = entry.roster[role];
-        const p = generatePlayer(r, {
-          role, targetOvr: clamp(pw + ((role === 'MID' || role === 'ADC') ? 2.2 : -0.5) + (r() * 2 - 1), 55, 93),
-          age: 19 + Math.floor(r() * 7), teamId: id, used, isStarter: true,
-          forceName: histName
-        });
-        const rc = global.RiftIntlRosters && global.RiftIntlRosters.careerFor
-          ? global.RiftIntlRosters.careerFor(histName) : null;
-        if (rc) p.realCareer = rc.filter((c) => c.year < year).map((c) => ({ year: c.year, teamId: c.code, name: c.name, intl: true }));
-        p.foreign = true;
-        p.intl = true;
-        p.form = round1(58 + r() * 10);
-        p.morale = round1(64 + r() * 8);
-        p.stamina = 96;
+  // ===================== 多阶段国际赛引擎（MSI / Worlds / 2020 MSC） =====================
+  // 状态挂载于 state.intlLive（可完整 JSON 序列化），不修改 S.phase 枚举，也不污染 state.teams 积分榜。
+  const INTL_HONOR_LABEL = { msi: '季中冠军赛', msc: '季中杯（MSC）', worlds: '全球总决赛' };
+
+  function lore() { return global.RiftPlayerLore || null; }
+
+  function regionDefaultNat(region) {
+    switch (region) {
+      case 'LCK': return 'KR';
+      case 'LEC': return 'EU';
+      case 'LCS': return 'NA';
+      case 'VCS': return 'VN';
+      case 'PCS': return 'TW';
+      case 'LJL': return 'JP';
+      case 'CBLOL': case 'LLA': return 'BR';
+      default: return 'EU';
+    }
+  }
+
+  function playerNatByRegion(p, region) {
+    const L = lore();
+    if (L && L.natFor) p.nat = L.natFor(p.name);
+    if (!p.nat || (p.nat === 'CN' && region !== 'LPL')) p.nat = regionDefaultNat(region);
+    p.localStatus = false;
+    p.foreign = p.nat !== 'CN';
+    return p;
+  }
+
+  function convergeFiveOvr(starters, baseOvr) {
+    const list = (starters || []).filter(Boolean);
+    if (list.length !== 5) return;
+    const bump = (p, dir) => {
+      const weights = ROLE_WEIGHTS[p.role] || { mech: 0.25 };
+      const order = Object.keys(weights).sort((a, b) => weights[b] - weights[a]);
+      const before = p.ovr;
+      for (let k = 0; k < order.length; k++) {
+        const a = order[k], wA = weights[a] || 0.2;
+        const step = Math.max(1, Math.ceil(1 / wA));
+        const oldVal = p.attrs[a];
+        p.attrs[a] = clamp(round1(oldVal + dir * step), 30, 99);
         refreshPlayer(p);
-        rosters[id].push(p);
-      });
-    });
-    return { teams, rosters };
-  }
-
-  // 临时把国际队挂进世界（复用 getTeamMatchContext 保证比赛上下文一致），执行后完整还原
-  function withIntlWorld(state, intl, fn) {
-    const bTeams = state.teams, bRosters = state.rosters;
-    const bTactics = state.aiTactics, bChem = state.aiChemistry;
-    try {
-      state.teams = bTeams.concat(intl.teams);
-      const rosters = Object.assign({}, bRosters);
-      intl.teams.forEach((t) => {
-        rosters[t.id] = intl.rosters[t.id];
-        state.aiTactics[t.id] = Object.assign({}, t.tactics);
-        state.aiChemistry[t.id] = t.initialChem;
-      });
-      state.rosters = rosters;
-      activateLeague(state);
-      return fn();
-    } finally {
-      state.teams = bTeams;
-      state.rosters = bRosters;
-      intl.teams.forEach((t) => { delete state.aiTactics[t.id]; delete state.aiChemistry[t.id]; });
-      activateLeague(state);
-    }
-  }
-
-  // BO1 快速模拟 AI 对 AI（只出比分，不做完整比赛内容）
-  function simIntlAiScore(powerA, powerB, rng) {
-    const pA = normCdf((powerA - powerB) / 16.0);
-    let aw = 0, bw = 0;
-    while (aw < 3 && bw < 3) { if (rng() < pA) aw += 1; else bw += 1; }
-    return { aw, bw };
-  }
-
-  // 运行整届国际赛：8 队单败淘汰，全程 BO5；用户系列赛逐局完整模拟
-  function runIntlTournament(state, type, rng) {
-    if (!(global.RiftIntlLogos && global.RiftIntlLogos.teams && global.RiftIntlLogos.teams.length)) return null;
-    const year = state.year || ERA_YEAR;
-    const intl = buildIntlWorld(state, rng, type);
-    if (intl.teams.length < 7) return null;
-    const ctxs = {};
-    withIntlWorld(state, intl, () => {
-      intl.teams.forEach((t) => { ctxs[t.id] = getTeamMatchContext(state, t.id); });
-    });
-    const userCtx = getTeamMatchContext(state, state.clubId);
-    const entrants = [{ id: state.clubId, name: teamName(state.clubId), ctx: userCtx, power: userCtx.overallPower }]
-      .concat(intl.teams
-        .map((t) => ({ id: t.id, name: t.name, ctx: ctxs[t.id], power: ctxs[t.id].overallPower }))
-        .sort((a, b) => b.power - a.power));
-    // 种子排布：1v8 / 4v5 / 2v7 / 3v6（用户固定 1 号种子）
-    const order = [entrants[0], entrants[7], entrants[3], entrants[4], entrants[1], entrants[6], entrants[2], entrants[5]];
-    const rounds = [];
-    let current = order;
-    let userStage = null, userOppId = null, userScore = '', userGames = [];
-    let champion = null;
-
-    for (let r = 0; r < 3; r++) {
-      const matches = [];
-      const winners = [];
-      for (let i = 0; i < current.length; i += 2) {
-        const A = current[i], B = current[i + 1];
-        let winner, scoreText;
-        const userIn = A.id === state.clubId || B.id === state.clubId;
-        if (userIn) {
-          const u = A.id === state.clubId ? A : B;
-          const o = A.id === state.clubId ? B : A;
-          const games = [];
-          let uw = 0, ow = 0;
-          while (uw < 3 && ow < 3 && games.length < 5) {
-            const g = simulateGame(u.ctx, o.ctx, rng, { isPlayoff: true });
-            g.winnerId = g.winnerSide === 'A' ? u.id : o.id;
-            if (g.winnerSide === 'A') uw += 1; else ow += 1;
-            games.push(g);
-          }
-          winner = uw > ow ? u : o;
-          scoreText = `${uw} : ${ow}`;
-          userOppId = o.id;
-          userScore = scoreText;
-          userGames = games;
-          if (uw === 3 && ow === 0) state.sweepSeen = true;
-          state.winsTotal = (state.winsTotal || 0) + (uw > ow ? 1 : 0);
-        } else {
-          const sc = simIntlAiScore(A.power, B.power, rng);
-          winner = sc.aw > sc.bw ? A : B;
-          scoreText = `${sc.aw} : ${sc.bw}`;
-        }
-        matches.push({ a: A.id, b: B.id, scoreText, winnerId: winner.id });
-        winners.push(winner);
+        if (p.ovr !== before) return true;
+        p.attrs[a] = oldVal;
       }
-      rounds.push({ name: INTL_ROUND_NAMES[r], matches });
-      current = winners;
+      return false;
+    };
+    for (let iter = 0; iter < 8; iter++) {
+      const diff = baseOvr - mean(list.map((p) => p.ovr));
+      if (Math.abs(diff) < 0.08) break;
+      list.forEach((p) => {
+        ['mech', 'lane', 'fight', 'macro'].forEach((a) => { p.attrs[a] = clamp(round1(p.attrs[a] + diff * 0.96), 30, 99); });
+        refreshPlayer(p);
+      });
     }
-    champion = current[0];
-    // 用户名次：决赛失利=亚军(2)，半决赛失利=四强(3)，首轮失利=八强(4)
-    if (champion.id === state.clubId) userStage = 1;
+    const targetSum = Math.round(baseOvr * 5);
+    for (let iter = 0; iter < 240; iter++) {
+      const s = list.reduce((acc, p) => acc + p.ovr, 0);
+      if (s === targetSum) break;
+      const dir = s < targetSum ? 1 : -1;
+      for (let k = 0; k < list.length; k++) {
+        if (bump(list[(iter + k) % list.length], dir)) break;
+      }
+    }
+    list.forEach((p) => {
+      p.isStarter = true;
+      p.potential = Math.max(p.potential, p.ovr);
+      p.value = marketValue(p);
+      refreshPlayer(p);
+    });
+  }
+
+  function applyLoreSafe(p, year) {
+    const L = lore();
+    if (L && L.applyToPlayer) L.applyToPlayer(p, year);
+    return p;
+  }
+
+  function buildFiveRealPlayers(rng, teamId, baseOvr, roleNames, year, region, isLplClub, usedGlobal) {
+    const players = [];
+    ROLES.forEach((role, i) => {
+      const nm = roleNames[role] || ('Player' + i);
+      const target = clamp(baseOvr + ((role === 'MID' || role === 'ADC') ? 1.4 : -0.35) + (rng() * 1.6 - 0.8), 55, 94);
+      const p = generatePlayer(rng, {
+        role, targetOvr: target, age: 21, teamId, used: (usedGlobal instanceof Set ? usedGlobal : null), isStarter: true,
+        forceName: nm, contractYears: 2
+      });
+      applyLoreSafe(p, year);
+      if (isLplClub) {
+        p.signedInLpl = true;
+        applyOrigin(p, year);
+      } else {
+        playerNatByRegion(p, region);
+      }
+      p.intl = true;
+      p.form = round1(56 + rng() * 6);
+      p.morale = round1(62 + rng() * 8);
+      p.stamina = round1(92 + rng() * 8);
+      refreshPlayer(p);
+      players.push(p);
+    });
+    convergeFiveOvr(players, baseOvr);
+    return players;
+  }
+
+  function intlRegionPriority(region) {
+    if (region === 'LCK') return 0;
+    if (region === 'LEC') return 1;
+    if (region === 'LCS') return 2;
+    if (region === 'PCS') return 3;
+    return 4;
+  }
+
+  function buildExternalTeamFromEntry(entry, idx, year, rng, usedCodes, usedPlayers) {
+    let code = entry.code || ('T' + idx);
+    let id = 'I_' + code;
+    const tier = Number(entry.tier || 2);
+    const tierBonus = tier === 1 ? 1.2 : tier === 2 ? -0.5 : -3.5;
+    const baseOvr = round1(clamp(intlPowerAt(entry.region, year) + tierBonus + (rng() * 1.4 - 0.7), 67, 92));
+    const team = {
+      id, code, name: entry.name, en: String(entry.name).toUpperCase(), region: entry.region,
+      city: intlRegionLabel(entry.region, year), glyph: String(code).slice(0, 1), year,
+      colors: (entry.colors || (RD.EXPANSION_COLORS && RD.EXPANSION_COLORS[(idx * 3 + year) % RD.EXPANSION_COLORS.length])) || { primary: '#475569', secondary: '#1e293b' },
+      tier: 'B', tierLabel: intlRegionLabel(entry.region, year) + ' 参赛队', rep: 4, baseOvr,
+      starRole: ['MID', 'ADC', 'JGL'][idx % 3], cash: 4000, fanbase: 60, initialChem: 62,
+      facilities: { training: 2, analysis: 2, medical: 2, academy: 2, business: 2 },
+      targetRank: 4, targetFinish: 3, financeTarget: 900,
+      arena: `${intlRegionLabel(entry.region, year)} Arena`, motto: 'For the region',
+      desc: `${entry.name} · ${year} 年 ${intlRegionLabel(entry.region, year)} 真实国际赛阵容。`,
+      tactics: { style: pick(['early', 'macro', 'teamfight', 'scaling'], rng), tempo: pick(['standard', 'aggressive', 'flexible'], rng), focus: 'balanced' },
+      subRoles: [], intl: true, foundedYear: year
+    };
+    const roster = buildFiveRealPlayers(rng, id, baseOvr, entry.roster || {}, year, entry.region, false, usedCodes._allNames || null);
+    return { team, roster };
+  }
+
+  function buildProxyLplTeam(lplClub, year, rng, usedGlobal) {
+    // lplClub: buildLeagueTeams 返回的真实俱乐部对象
+    const hist = global.RiftRosters && global.RiftRosters.get ? global.RiftRosters.get(lplClub.id, year) : null;
+    const baseOvr = lplClub.baseOvr || 82;
+    const team = Object.assign({}, lplClub, {
+      proxyLpl: true, intl: true, year,
+      tactics: { style: lplClub.style || 'balanced', tempo: 'standard', focus: 'balanced' }
+    });
+    const roster = buildFiveRealPlayers(rng, team.id, baseOvr, hist || {}, year, 'LPL', true, usedGlobal);
+    return { team, roster };
+  }
+
+  function teamByIdInEvent(state, ev, id) {
+    if (!id) return null;
+    const ext = (ev.teams || []).find((t) => t.id === id);
+    if (ext) return ext;
+    return (state.teams || []).find((t) => t.id === id) || TEAM_MAP[id] || null;
+  }
+
+  // 去重筛选非 LPL 真实参赛队伍：同一选手同一届只出现在一队，且不与玩家自家现役选手重名
+  function makeIntlPoolSelector(rawPool, year, state, rng) {
+    const L = lore();
+    const canonOf = (n) => (L && L.canon ? L.canon(n) : n);
+    const usedCodes = new Set();
+    const usedPlayers = new Set();
+    (state.rosters && state.rosters[state.clubId] || []).forEach((p) => usedPlayers.add(String(canonOf(p.name)).toLowerCase()));
+    // 同 tier 内按主要赛区优先，再用确定性种子打散顺序
+    const prepared = rawPool.map((e, idx) => ({ e, k: rng(), idx })).sort((a, b) =>
+      (Number(a.e.tier || 2) - Number(b.e.tier || 2)) || (intlRegionPriority(a.e.region) - intlRegionPriority(b.e.region)) || (a.k - b.k)
+    ).map((x) => x.e);
+    const takenEntries = [];
+    function canTake(e) {
+      if (!e || usedCodes.has(String(e.code).toUpperCase())) return false;
+      const names = ROLES.map((r) => e.roster && e.roster[r]).filter(Boolean).map((n) => String(canonOf(n)).toLowerCase());
+      if (new Set(names).size !== names.length) return false;
+      return names.every((k) => !usedPlayers.has(k));
+    }
+    function markTake(e) {
+      usedCodes.add(String(e.code).toUpperCase());
+      takenEntries.push(e);
+      ROLES.forEach((r) => { if (e.roster && e.roster[r]) usedPlayers.add(String(canonOf(e.roster[r])).toLowerCase()); });
+    }
+    function pickByRegionQuotas(quotas) {
+      const picked = [];
+      Object.keys(quotas).forEach((region) => {
+        let need = quotas[region];
+        for (let i = 0; i < prepared.length && need > 0; i++) {
+          const e = prepared[i];
+          if (e.region !== region || takenEntries.includes(e)) continue;
+          if (canTake(e)) { markTake(e); picked.push(e); need--; }
+        }
+      });
+      return picked;
+    }
+    function takeCount(n, excludeEntries) {
+      const excl = excludeEntries || [];
+      const out = [];
+      for (let i = 0; i < prepared.length && out.length < n; i++) {
+        const e = prepared[i];
+        if (takenEntries.includes(e) || excl.includes(e)) continue;
+        if (canTake(e)) { markTake(e); out.push(e); }
+      }
+      return out;
+    }
+    return { prepared, takenEntries, pickByRegionQuotas, takeCount, canTake };
+  }
+
+  function splitBalanced(ids, nGroups) {
+    const groups = Array.from({ length: nGroups }, () => []);
+    ids.forEach((id, i) => groups[i % nGroups].push(id));
+    return groups.filter((g) => g.length > 0);
+  }
+
+  function makeRRStage(key, name, groups, groupNames, advancePerGroup, bestOf, desc) {
+    return {
+      key, name, kind: 'roundRobin', bestOf: bestOf || 1, desc: desc || '', status: 'pending',
+      groups, groupNames: groupNames || groups.map((_, i) => (String.fromCharCode(65 + i) + '组')),
+      advancePerGroup: Array.isArray(advancePerGroup) ? advancePerGroup : groups.map(() => advancePerGroup),
+      matches: [], groupStandings: [], qualifierGroups: [], qualifiers: []
+    };
+  }
+
+  function makeQualifyStage(key, name, rule, bestOf, desc) {
+    return { key, name, kind: 'qualifyMatches', rule, bestOf: bestOf || 5, desc: desc || '', status: 'pending', directQualifiers: [], matches: [], qualifiers: [] };
+  }
+
+  function makeElimStage(key, name, roundLabels, bestOf, pairMode, desc) {
+    return { key, name, kind: 'singleElim', roundLabels, bestOf: bestOf || 5, pairMode, desc: desc || '', status: 'pending', matches: [], qualifiers: [] };
+  }
+
+  function makeDoubleElimStage(key, name, seedIds, bestOf, desc) {
+    return { key, name, kind: 'doubleElim', bestOf: bestOf || 5, seedIds, desc: desc || '', status: 'pending', matches: [], qualifiers: [] };
+  }
+
+  function makeSwissStage(key, name, seedIds, desc) {
+    return { key, name, kind: 'swiss', bestOf: 1, seedIds, desc: desc || '', status: 'pending', currentRound: 1, maxRounds: 5, records: {}, pairedKeys: [], matches: [], qualifiers: [] };
+  }
+
+  // Berger 轮转型循环对阵
+  function roundRobinSchedule(ids) {
+    const list = ids.slice();
+    if (list.length % 2) list.push(null);
+    const n = list.length, out = [];
+    for (let r = 0; r < n - 1; r++) {
+      const pairs = [];
+      for (let i = 0; i < n / 2; i++) {
+        const a = list[i], b = list[n - 1 - i];
+        if (a && b) pairs.push([a, b]);
+      }
+      out.push(pairs);
+      list.splice(1, 0, list.pop());
+    }
+    return out;
+  }
+
+  function refreshGroupStandings(stage) {
+    stage.groupStandings = stage.groups.map((gIds, gi) => {
+      const rows = {};
+      gIds.forEach((id, idx) => { rows[id] = { teamId: id, w: 0, l: 0, gf: 0, ga: 0, gd: 0, seedIdx: idx, place: 1, qualified: false }; });
+      stage.matches.filter((m) => m.groupIdx === gi && m.played).forEach((m) => {
+        if (rows[m.a] && rows[m.b]) {
+          const A = rows[m.a], B = rows[m.b];
+          A.gf += m.homeWins; A.ga += m.awayWins;
+          B.gf += m.awayWins; B.ga += m.homeWins;
+          if (m.winnerId === m.a) { A.w++; B.l++; } else { B.w++; A.l++; }
+        }
+      });
+      const arr = Object.values(rows);
+      arr.forEach((r) => { r.gd = r.gf - r.ga; });
+      arr.sort((a, b) => {
+        if (b.w !== a.w) return b.w - a.w;
+        // 两队同分看相互战绩
+        const tied = arr.filter((x) => x.w === a.w && x.l === a.l);
+        if (tied.length === 2) {
+          const hm = stage.matches.find((m) => m.played && m.groupIdx === gi && ((m.a === a.teamId && m.b === b.teamId) || (m.b === a.teamId && m.a === b.teamId)));
+          if (hm) { if (hm.winnerId === a.teamId && hm.winnerId !== b.teamId) return -1; if (hm.winnerId === b.teamId) return 1; }
+        }
+        if (b.gd !== a.gd) return b.gd - a.gd;
+        if (b.gf !== a.gf) return b.gf - a.gf;
+        return a.seedIdx - b.seedIdx;
+      });
+      arr.forEach((r, i) => { r.place = i + 1; r.qualified = i < (stage.advancePerGroup[gi] || 0); });
+      return arr;
+    });
+  }
+
+  function newMatchObj(id, a, b, bestOf, extra) {
+    return Object.assign({
+      id, a: a || null, b: b || null, bestOf: bestOf || 1,
+      played: false, homeWins: 0, awayWins: 0, winnerId: null, loserId: null, scoreText: '', mvp: null, eliminates: true
+    }, extra || {});
+  }
+
+  function buildElimSlots(pairs, roundLabels, bestOf) {
+    const slots = [];
+    let curMatches = pairs.map((p) => [{ type: 'team', id: p[0] }, { type: 'team', id: p[1] }]);
+    for (let r = 0; r < roundLabels.length; r++) {
+      const roundStartSlot = slots.length;
+      curMatches.forEach((pair, i) => {
+        const isFinal = r === roundLabels.length - 1;
+        const isSemi = r === roundLabels.length - 2 && roundLabels.length > 1;
+        slots.push({
+          slot: roundStartSlot + i, roundIdx: r, roundLabel: roundLabels[r],
+          label: isFinal ? '总决赛' : (isSemi ? '半决赛' : roundLabels[r]),
+          bestOf, srcA: pair[0], srcB: pair[1], eliminates: true, isChampionshipFinal: isFinal, isFinalMatch: isFinal
+        });
+      });
+      const next = [];
+      for (let i = 0; i < curMatches.length; i += 2) {
+        next.push([{ type: 'slotWinner', slot: roundStartSlot + i }, { type: 'slotWinner', slot: roundStartSlot + i + 1 }]);
+      }
+      curMatches = next;
+    }
+    return slots;
+  }
+
+  function buildDoubleElimSlots(seedIds, bestOf) {
+    const S = (i) => ({ type: 'seed', idx: i });
+    const W = (slot) => ({ type: 'slotWinner', slot });
+    const L = (slot) => ({ type: 'slotLoser', slot });
+    const raw = [
+      { roundLabel: '胜者组第一轮', label: '胜者组第一轮 · M1', srcA: S(0), srcB: S(7), eliminates: false },
+      { roundLabel: '胜者组第一轮', label: '胜者组第一轮 · M2', srcA: S(3), srcB: S(4), eliminates: false },
+      { roundLabel: '胜者组第一轮', label: '胜者组第一轮 · M3', srcA: S(1), srcB: S(6), eliminates: false },
+      { roundLabel: '胜者组第一轮', label: '胜者组第一轮 · M4', srcA: S(2), srcB: S(5), eliminates: false },
+      { roundLabel: '败者组第一轮', label: '败者组第一轮 · M1', srcA: L(0), srcB: L(3), eliminates: true },
+      { roundLabel: '败者组第一轮', label: '败者组第一轮 · M2', srcA: L(1), srcB: L(2), eliminates: true },
+      { roundLabel: '胜者组半决赛', label: '胜者组半决赛 · M1', srcA: W(0), srcB: W(1), eliminates: false },
+      { roundLabel: '胜者组半决赛', label: '胜者组半决赛 · M2', srcA: W(2), srcB: W(3), eliminates: false },
+      { roundLabel: '败者组第二轮', label: '败者组第二轮 · M1', srcA: W(4), srcB: L(7), eliminates: true },
+      { roundLabel: '败者组第二轮', label: '败者组第二轮 · M2', srcA: W(5), srcB: L(6), eliminates: true },
+      { roundLabel: '胜者组决赛', label: '胜者组决赛', srcA: W(6), srcB: W(7), eliminates: false },
+      { roundLabel: '败者组半决赛', label: '败者组半决赛', srcA: W(8), srcB: W(9), eliminates: true },
+      { roundLabel: '败者组决赛', label: '败者组决赛', srcA: W(11), srcB: L(10), eliminates: true },
+      { roundLabel: '总决赛', label: '总决赛 · 冠军之争', srcA: W(10), srcB: W(12), eliminates: true, isChampionshipFinal: true, isFinalMatch: true }
+    ];
+    return raw.map((r, i) => Object.assign({ slot: i, roundIdx: i, bestOf }, r));
+  }
+
+  function resolveSrc(src, ev, stage, prevStage) {
+    if (!src) return null;
+    if (src.type === 'team') return src.id || null;
+    if (src.type === 'seed') return stage.seedIds[src.idx] || null;
+    if (src.type === 'slotWinner' || src.type === 'slotLoser') {
+      const m = stage.matches.find((x) => x.slot === src.slot);
+      if (!m || !m.played) return null;
+      return src.type === 'slotWinner' ? m.winnerId : m.loserId;
+    }
+    return null;
+  }
+
+  function syncElimSlots(stage) {
+    const bySlot = {};
+    stage.matches.forEach((m) => { bySlot[m.slot] = m; });
+    stage.matches.forEach((m) => {
+      if (!m.a) m.a = resolveSrc(m.srcA, null, stage, null);
+      if (!m.b) m.b = resolveSrc(m.srcB, null, stage, null);
+      if (m.a && m.b) m.ready = true;
+    });
+  }
+
+  function swissMatchBestOf(stage, a, b) {
+    const ra = stage.records[a], rb = stage.records[b];
+    if (!ra || !rb) return 1;
+    return (ra.w === 2 || ra.l === 2 || rb.w === 2 || rb.l === 2) ? 3 : 1;
+  }
+
+  function pairSwissBucket(arr, pairedKeys) {
+    const used = new Set();
+    const pairs = [];
+    let guard = 0;
+    function dfs() {
+      if (guard++ > 4000) return false;
+      const a = arr.find((x) => !used.has(x));
+      if (!a) return true;
+      used.add(a);
+      const cands = arr.filter((b) => b !== a && !used.has(b) && !pairedKeys.has([a, b].sort().join('|')));
+      // 打乱候选顺序避免总是固定配对
+      const ranked = cands.map((b) => ({ b, k: Math.sin(b.length * 13.7 + a.length * 7.3 + guard) })).sort((x, y) => x.k - y.k);
+      for (const { b } of ranked) {
+        used.add(b); pairs.push([a, b]);
+        if (dfs()) return true;
+        pairs.pop(); used.delete(b);
+      }
+      used.delete(a);
+      return false;
+    }
+    if (dfs()) return pairs;
+    // 放宽已交手限制兜底
+    const rest = arr.slice();
+    const out = [];
+    while (rest.length >= 2) out.push([rest.shift(), rest.shift()]);
+    return out;
+  }
+
+  function buildSwissRound(stage, roundNum) {
+    const active = stage.seedIds.filter((id) => { const r = stage.records[id]; return r.w < 3 && r.l < 3; });
+    const buckets = {};
+    active.forEach((id) => {
+      const r = stage.records[id], k = r.w + '-' + r.l;
+      (buckets[k] = buckets[k] || []).push(id);
+    });
+    const keys = Object.keys(buckets).sort((x, y) => {
+      const [xw, xl] = x.split('-').map(Number), [yw, yl] = y.split('-').map(Number);
+      return yw !== xw ? yw - xw : xl - yl;
+    });
+    const pairs = [];
+    let leftover = [];
+    keys.forEach((k) => {
+      let list = leftover.concat(buckets[k]);
+      leftover = [];
+      if (list.length % 2 === 1) leftover.push(list.pop());
+      if (list.length) pairs.push(...pairSwissBucket(list, new Set(stage.pairedKeys)));
+    });
+    if (leftover.length >= 2) {
+      while (leftover.length >= 2) pairs.push([leftover.shift(), leftover.shift()]);
+    }
+    // 按种子序排序同轮对阵，首轮 Pool 对阵固定更清晰
+    pairs.forEach((p) => {
+      const key = [p[0], p[1]].sort().join('|');
+      if (!stage.pairedKeys.includes(key)) stage.pairedKeys.push(key);
+    });
+    return pairs.map((p, i) => {
+      const bestOf = swissMatchBestOf(stage, p[0], p[1]);
+      return newMatchObj(`${stage.key}_r${roundNum}_m${i}`, p[0], p[1], bestOf, {
+        roundIdx: roundNum - 1, roundLabel: `瑞士轮 第${roundNum}轮`, label: `瑞士轮第${roundNum}轮 · 第${i + 1}场`,
+        swissRound: roundNum, eliminates: false, recordBefore: (stage.records[p[0]].w + '-' + stage.records[p[0]].l) + ' vs ' + (stage.records[p[1]].w + '-' + stage.records[p[1]].l)
+      });
+    });
+  }
+
+  function initStage(state, ev, idx) {
+    const stage = ev.stages[idx];
+    ev.stageIdx = idx;
+    stage.status = 'active';
+    const prev = idx > 0 ? ev.stages[idx - 1] : null;
+    if (stage.kind === 'roundRobin') {
+      if (!stage.matches.length) {
+        if (stage.mainGroupMerge) {
+          const pool = prev ? (prev.qualifiers || []) : [];
+          const teamsAll = stage.mainGroupMerge.directIds.slice();
+          const infoOf = (id) => teamByIdInEvent(state, ev, id) || {};
+          const regOf = (id) => infoOf(id).intl ? (infoOf(id).region || 'INTL') : 'LPL';
+          const groups = [[], [], [], []];
+          const seedOrder = [0, 1, 2, 3, 3, 2, 1, 0, 0, 1, 2, 3];
+          teamsAll.slice(0, 12).forEach((id, i) => {
+            let gi = seedOrder[i] || 0;
+            if (groups[gi].some((x) => regOf(x) === regOf(id))) {
+              const cand = [0, 1, 2, 3].find((g) => groups[g].length < 3 && !groups[g].some((x) => regOf(x) === regOf(id)));
+              if (cand != null) gi = cand;
+            }
+            groups[gi].push(id);
+          });
+          teamsAll.slice(12).concat(pool).forEach((id) => {
+            const cand = [0, 1, 2, 3].sort((a, b) => {
+              const ca = groups[a].filter((x) => regOf(x) === regOf(id)).length, cb = groups[b].filter((x) => regOf(x) === regOf(id)).length;
+              return ca !== cb ? ca - cb : groups[a].length - groups[b].length;
+            });
+            groups[cand[0]].push(id);
+          });
+          stage.groups = groups.filter((g) => g.length);
+          stage.groupNames = stage.groups.map((_, i) => '小组赛 ' + String.fromCharCode(65 + i));
+          stage.advancePerGroup = stage.groups.map(() => 2);
+        } else if (stage.fromPrevMerge && prev) {
+          const ids = (stage.fromPrevMerge.baseIds || []).concat((prev.qualifiers || []).slice(0, stage.fromPrevMerge.takeFromPrevQual || 3));
+          stage.groups = [ids];
+          stage.groupNames = ['MSI 正赛小组'];
+          stage.advancePerGroup = [4];
+        } else if (stage.fromRumble && prev) {
+          const qg = prev.qualifierGroups || [];
+          const ordered = [];
+          const maxLen = Math.max(0, ...qg.map((g) => g.length));
+          for (let r = 0; r < maxLen; r++) qg.forEach((g) => { if (g[r]) ordered.push(g[r]); });
+          stage.groups = [ordered];
+          stage.groupNames = ['对抗赛'];
+          stage.advancePerGroup = [4];
+        }
+
+        let mIdx = 0;
+        stage.groups.forEach((gIds, gi) => {
+          const sched = roundRobinSchedule(gIds);
+          sched.forEach((pairs, ri) => {
+            pairs.forEach((p) => {
+              stage.matches.push(newMatchObj(`${stage.key}_m${mIdx++}`, p[0], p[1], stage.bestOf, {
+                groupIdx: gi, groupName: stage.groupNames[gi], roundIdx: ri,
+                label: `${stage.groupNames[gi]} 第${ri + 1}轮`, eliminates: false
+              }));
+            });
+          });
+        });
+      }
+      refreshGroupStandings(stage);
+    } else if (stage.kind === 'qualifyMatches') {
+      if (!stage.matches.length) {
+        const qg = (prev && prev.qualifierGroups) || [];
+        if (stage.rule === 'msiRunnersDecider') {
+          // 每组头名直通，两个小组第二交叉 BO3 争最后一席
+          stage.directQualifiers = qg.map((g) => g[0]).filter(Boolean);
+          const pairs = [[qg[0] && qg[0][1], qg[1] && qg[1][1]]].filter((p) => p[0] && p[1]);
+          stage.matches = pairs.map((p, i) => newMatchObj(`${stage.key}_m${i}`, p[0], p[1], stage.bestOf, { label: '入围赛决胜局 · 争夺最后正赛席位', eliminates: false }));
+        } else {
+          // 两组前二交叉 BO5（A1 vs B2，B1 vs A2），胜者晋级
+          const pairs = qg.length >= 2 ? [[qg[0][0], qg[1][1]], [qg[1][0], qg[0][1]]] : [];
+          stage.matches = pairs.map((p, i) => newMatchObj(`${stage.key}_m${i}`, p[0], p[1], stage.bestOf, { label: '入围赛晋级赛 · ' + (i + 1), eliminates: false }));
+        }
+      }
+    } else if (stage.kind === 'singleElim') {
+      if (!stage.matches.length) {
+        let pairs = [];
+        const q = prev ? prev.qualifiers.slice() : [];
+        const qg = prev ? prev.qualifierGroups || [] : [];
+        if (stage.pairMode === 'seeded4') {
+          pairs = [[q[0], q[3]], [q[1], q[2]]].filter((p) => p[0] && p[1]);
+        } else if (stage.pairMode === 'groupCross8' && qg.length >= 4) {
+          pairs = [[qg[0][0], qg[1][1]], [qg[2][0], qg[3][1]], [qg[1][0], qg[0][1]], [qg[3][0], qg[2][1]]].filter((p) => p[0] && p[1]);
+        } else if (stage.pairMode === 'fourWinners') {
+          pairs = [[q[0], q[3]], [q[1], q[2]]].filter((p) => p[0] && p[1]);
+        } else {
+          // 通用按种子 1v8/4v5/2v7/3v6 或 1v4/2v3
+          const order = q.length === 8 ? [[0, 7], [3, 4], [1, 6], [2, 5]] : [[0, 3], [1, 2]];
+          pairs = order.map(([a, b]) => [q[a], q[b]]).filter((p) => p[0] && p[1]);
+        }
+        const slots = buildElimSlots(pairs, stage.roundLabels, stage.bestOf);
+        stage.matches = slots.map((s, i) => newMatchObj(`${stage.key}_s${s.slot}`, null, null, s.bestOf, Object.assign({}, s, { slot: i })));
+        syncElimSlots(stage);
+      }
+    } else if (stage.kind === 'doubleElim') {
+      if (!stage.matches.length) {
+        if (stage.seedMerge && (!stage.seedIds || !stage.seedIds.length)) {
+          const base = stage.seedMerge.baseSeedIds.slice();
+          const q = prev ? prev.qualifiers.slice() : [];
+          const ordered = [base[0], base[2], base[1], base[3], q[0], q[2], q[1], q[3]].filter(Boolean);
+          const rest = base.concat(q).filter((x) => ordered.indexOf(x) < 0);
+          stage.seedIds = ordered.concat(rest).slice(0, 8);
+          // 若入围赛缺席导致不足 8 队，用直通剩余补足
+          let fillIdx = 0;
+          while (stage.seedIds.length < 8 && base[fillIdx]) {
+            const c = base[fillIdx++];
+            if (!stage.seedIds.includes(c)) stage.seedIds.push(c);
+          }
+        }
+        stage.matches = buildDoubleElimSlots(stage.seedIds, stage.bestOf).map((s, i) => newMatchObj(`${stage.key}_s${i}`, null, null, s.bestOf, Object.assign({}, s, { slot: i, label: s.label || s.roundLabel })));
+        syncElimSlots(stage);
+      }
+    } else if (stage.kind === 'swiss') {
+      if (!stage.seedIds.length && stage.swissMerge && prev) {
+        const all = (stage.swissMerge.directIds || []).concat(prev.qualifiers || []);
+        stage.seedIds = all.slice(0, 16);
+      }
+      if (!Object.keys(stage.records).length) {
+        stage.seedIds.forEach((id, i) => { stage.records[id] = { w: 0, l: 0, seed: i, gf: 0, ga: 0 }; });
+      }
+      if (!stage.matches.length) stage.matches = buildSwissRound(stage, 1);
+    }
+  }
+
+  function stageIsComplete(stage) {
+    if (stage.kind === 'singleElim' || stage.kind === 'doubleElim') {
+      return stage.matches.length > 0 && stage.matches.every((m) => m.played);
+    }
+    if (stage.kind === 'swiss') {
+      const activeLeft = stage.seedIds.filter((id) => { const r = stage.records[id]; return r.w < 3 && r.l < 3; }).length;
+      return activeLeft === 0 && stage.qualifiers.length === 8;
+    }
+    return stage.matches.length > 0 && stage.matches.every((m) => m.played);
+  }
+
+  function computeSwissQualifiers(stage) {
+    stage.qualifiers = stage.seedIds.filter((id) => stage.records[id].w >= 3)
+      .sort((a, b) => {
+        const ra = stage.records[a], rb = stage.records[b];
+        return ra.l !== rb.l ? ra.l - rb.l : ra.seed - rb.seed;
+      });
+    // 同组战绩下计算 Buchholz（对手总胜场）辅助种子排布
+  }
+
+  function finalizeStageProgression(state, ev, stage) {
+    const idx = ev.stages.indexOf(stage);
+    if (stage.kind === 'roundRobin') {
+      refreshGroupStandings(stage);
+      stage.qualifierGroups = stage.groupStandings.map((rows) => rows.filter((r) => r.qualified).map((r) => r.teamId));
+      stage.qualifiers = stage.qualifierGroups.flat();
+    } else if (stage.kind === 'qualifyMatches') {
+      stage.qualifiers = (stage.directQualifiers || []).concat(stage.matches.filter((m) => m.played).map((m) => m.winnerId)).filter(Boolean);
+    } else if (stage.kind === 'swiss') {
+      computeSwissQualifiers(stage);
+    } else if (stage.kind === 'singleElim' || stage.kind === 'doubleElim') {
+      stage.qualifiers = stage.matches.map((m) => m.winnerId).filter(Boolean);
+    }
+    stage.status = 'done';
+    if (idx + 1 < ev.stages.length) initStage(state, ev, idx + 1);
     else {
-      const elimRound = rounds.findIndex((rd) => rd.matches.some((m) => (m.a === state.clubId || m.b === state.clubId) && m.winnerId !== state.clubId));
-      userStage = elimRound <= 0 ? 4 : elimRound === 1 ? 3 : 2;
+      ev.finished = true;
+      const lastStage = ev.stages[ev.stages.length - 1];
+      if (lastStage.kind === 'singleElim') {
+        const fin = lastStage.matches.find((m) => m.isChampionshipFinal) || lastStage.matches[lastStage.matches.length - 1];
+        if (fin) { ev.championId = fin.winnerId; ev.runnerUpId = fin.loserId; const cw = fin.winnerId === fin.a ? fin.homeWins : fin.awayWins, rw = fin.winnerId === fin.a ? fin.awayWins : fin.homeWins; ev.finalsScore = cw + ':' + rw; }
+      } else if (lastStage.kind === 'doubleElim') {
+        const fin = lastStage.matches[lastStage.matches.length - 1];
+        if (fin) { ev.championId = fin.winnerId; ev.runnerUpId = fin.loserId; const cw = fin.winnerId === fin.a ? fin.homeWins : fin.awayWins, rw = fin.winnerId === fin.a ? fin.awayWins : fin.homeWins; ev.finalsScore = cw + ':' + rw; }
+      }
     }
-    const meta = { type, year, name: type === 'msi' ? '季中冠军赛' : '全球总决赛', teams: intl.teams.map((t) => ({ id: t.id, code: t.code, name: t.name, colors: t.colors })) };
-    const event = {
-      type, year, name: meta.name,
-      championId: champion.id, championName: champion.name,
-      userStage, userOppId, userScore,
-      rounds, games: userGames, teams: meta.teams
+  }
+
+  function afterIntlMatchRecorded(state, ev, stage, series, isUser, rng) {
+    if (stage.kind === 'roundRobin') refreshGroupStandings(stage);
+    if (stage.kind === 'swiss') {
+      // 瑞士轮战绩只在首次写入时累加（m.played 已在 applyIntlResult 入口拦截）
+      const ra = stage.records[series.homeId], rb = stage.records[series.awayId];
+      if (ra && rb) {
+        if (series.winnerId === series.homeId) { ra.w++; rb.l++; } else { rb.w++; ra.l++; }
+        ra.gf += series.homeWins; ra.ga += series.awayWins;
+        rb.gf += series.awayWins; rb.ga += series.homeWins;
+      }
+      const roundMatches = stage.matches.filter((m) => m.swissRound === stage.currentRound);
+      if (roundMatches.every((m) => m.played)) {
+        // 本轮全部结束：判断是否产生完整 8 强
+        const qualNow = stage.seedIds.filter((id) => stage.records[id].w >= 3);
+        if (qualNow.length === 8) computeSwissQualifiers(stage);
+        else if (stage.currentRound < stage.maxRounds) {
+          stage.currentRound += 1;
+          const nextMs = buildSwissRound(stage, stage.currentRound);
+          stage.matches.push(...nextMs);
+        }
+      }
+    }
+    if (stage.kind === 'singleElim' || stage.kind === 'doubleElim') syncElimSlots(stage);
+    if (stageIsComplete(stage)) finalizeStageProgression(state, ev, stage);
+  }
+
+  function findIntlMatch(ev, matchId) {
+    if (!ev) return { match: null, stage: null };
+    for (const st of ev.stages) {
+      const m = st.matches.find((x) => x.id === matchId);
+      if (m) return { match: m, stage: st };
+    }
+    return { match: null, stage: null };
+  }
+
+  function allEventTeams(state, ev) {
+    const list = (ev.teams || []).slice();
+    (ev.participatingLeagueIds || []).forEach((id) => {
+      const t = (state.teams || []).find((x) => x.id === id);
+      if (t) list.push(t);
+    });
+    return list;
+  }
+
+  // 累加国际赛内部数据榜（用于赛后面板与 FMVP 参考，不污染联赛 seasonStats）
+  function accumulateIntlStats(ev, series) {
+    ev.playerStats = ev.playerStats || {};
+    series.games.forEach((g) => {
+      ['A', 'B'].forEach((side) => {
+        (g.players[side] || []).forEach((row) => {
+          const key = row.playerId || (row.name + '_' + row.role);
+          const st = ev.playerStats[key] || (ev.playerStats[key] = { playerId: key, name: row.name, role: row.role, games: 0, wins: 0, kills: 0, deaths: 0, assists: 0, ratingSum: 0, mvps: 0 });
+          st.games++; st.kills += row.kills || 0; st.deaths += row.deaths || 0; st.assists += row.assists || 0; st.ratingSum += row.rating || 0;
+          if (g.winnerId === (side === 'A' ? series.homeId : series.awayId)) st.wins++;
+          if (g.mvp && g.mvp.playerId === row.playerId) st.mvps++;
+        });
+      });
+    });
+  }
+
+  // 国际赛玩家赛后结算：更新状态/士气/体能/默契/董事会/粉丝，不重复污染联赛个人赛季数据
+  function applyIntlUserPost(state, series, win, rng) {
+    const isHome = series.homeId === state.clubId;
+    const lineup = (series.lineups && (isHome ? series.lineups.home : series.lineups.away)) || state.lineup || {};
+    const starterSet = new Set(Object.values(lineup));
+    const roster = getUserRoster(state);
+    const avgR = {};
+    series.games.forEach((g) => g.players[isHome ? 'A' : 'B'].forEach((row) => {
+      if (!avgR[row.playerId]) avgR[row.playerId] = { s: 0, n: 0 };
+      avgR[row.playerId].s += row.rating; avgR[row.playerId].n++;
+    }));
+    roster.forEach((p) => {
+      if (starterSet.has(p.id)) {
+        const r = avgR[p.id] ? avgR[p.id].s / avgR[p.id].n : 6.8;
+        p.form = clamp(p.form + (win ? 2.6 : -2.4) + (r >= 7.4 ? 1.4 : r < 6.3 ? -1.2 : 0), 0, 100);
+        p.morale = clamp(p.morale + (win ? 2.6 : -1.6), 0, 100);
+        p.stamina = clamp(p.stamina - 8 + (win ? 2 : 0) + gauss(rng) * 1.2, 25, 100);
+      } else {
+        p.stamina = clamp(p.stamina + 6, 0, 100);
+      }
+    });
+    state.chemistry = clamp((state.chemistry || 60) + (win ? 1.3 : 0.3), 0, 100);
+    state.lastLineup = Object.assign({}, lineup);
+    const diff = series.pregame ? (series.homeId === state.clubId ? 1 : -1) * (series.pregame.homePower - series.pregame.awayPower) : 0;
+    state.boardConfidence = clamp(state.boardConfidence + (win ? 1.1 + clamp(-diff * 0.08, -0.3, 0.8) : -(0.9 + clamp(diff * 0.08, -0.3, 0.8))), 3, 100);
+    state.fanbase = clamp(state.fanbase + (win ? 1.0 : -0.25), 0, 100);
+  }
+
+  function applyIntlResult(state, m, stage, series, rng, isUser) {
+    if (m.played) return { error: '该场比赛已经结束', match: m };
+    m.played = true;
+    m.homeWins = series.homeWins; m.awayWins = series.awayWins;
+    m.winnerId = series.winnerId; m.loserId = series.loserId;
+    m.scoreText = `${series.homeWins}:${series.awayWins}`;
+    m.mvp = series.mvp ? { name: series.mvp.name, role: series.mvp.role, playerId: series.mvp.playerId } : null;
+    m.reportId = m.id;
+    accumulateIntlStats(state.intlLive || { playerStats: {} }, series);
+    // 国际赛对手赛后状态轻量波动（存于 intlLive.rosters 的阵容）
+    const ev = state.intlLive;
+    if (ev) {
+      [m.a, m.b].forEach((tid) => {
+        if (tid === state.clubId) return;
+        (ev.rosters[tid] || []).forEach((p) => {
+          const won = series.winnerId === tid;
+          p.form = clamp(p.form + (won ? 1.8 : -1.5) + gauss(rng) * 0.8, 0, 100);
+          p.morale = clamp(p.morale + (won ? 1.5 : -1.2), 0, 100);
+          p.stamina = clamp(p.stamina - 5, 30, 100);
+        });
+      });
+    }
+    // 用户参与的所有场次 + 总决赛都保留完整战报供直播回放
+    if (isUser || m.isChampionshipFinal) state.matchReports[m.id] = series;
+    if (isUser) {
+      const won = series.winnerId === state.clubId;
+      applyIntlUserPost(state, series, won, rng);
+      const oppId = m.a === state.clubId ? m.b : m.a;
+      ev.lastUserResult = { oppId, oppName: (teamByIdInEvent(state, ev, oppId) || {}).name || oppId, won, scoreText: (m.a === state.clubId ? `${series.homeWins}:${series.awayWins}` : `${series.awayWins}:${series.homeWins}`), matchId: m.id, stageName: stage.name, roundLabel: m.roundLabel || m.label, games: series.games };
+      if (m.isChampionshipFinal || won && m.bestOf >= 3) { ev.userGamesPreview = series.games; ev.userOppId = oppId; }
+      ev.userLastMatchId = m.id;
+    }
+    if (m.isChampionshipFinal) {
+      const champRoster = getRoster(state, series.winnerId);
+      ev.championId = series.winnerId; ev.runnerUpId = series.loserId;
+      const cW = series.winnerId === series.homeId ? series.homeWins : series.awayWins, rW = series.winnerId === series.homeId ? series.awayWins : series.homeWins;
+      ev.finalsScore = cW + ':' + rW;
+      ev.fmvp = series.mvp || (champRoster.length ? { name: champRoster[0].name, role: champRoster[0].role, playerId: champRoster[0].id } : null);
+    }
+    afterIntlMatchRecorded(state, ev, stage, series, isUser, rng);
+    if (ev.finished && !ev.championId) {
+      const lastStage = ev.stages[ev.stages.length - 1];
+      const lastM = lastStage.matches[lastStage.matches.length - 1];
+      if (lastM) { ev.championId = lastM.winnerId; ev.runnerUpId = lastM.loserId; }
+    }
+    return { ok: true, match: m, finishedTournament: !!ev.finished };
+  }
+
+  function simulateOneIntlMatch(state, m, rng, isUserInvolvedFull) {
+    if (!m || m.played || !m.a || !m.b) return null;
+    const series = simulateSeries(state, m.a, m.b, m.bestOf, { rng: rng || Math.random, isPlayoff: true, quick: !isUserInvolvedFull });
+    const ev = state.intlLive;
+    const stage = ev.stages.find((st) => st.matches.includes(m));
+    const userIn = m.a === state.clubId || m.b === state.clubId;
+    return applyIntlResult(state, m, stage, series, rng || Math.random, userIn);
+  }
+
+  function intlUserEliminated(state) {
+    const ev = state.intlLive, u = state.clubId;
+    if (!ev || !ev.userParticipated) return true;
+    // 若当前阶段还有玩家未进行的比赛，则一定未出局
+    const st = ev.stages[ev.stageIdx];
+    if (st && st.matches.some((m) => !m.played && (m.a === u || m.b === u))) return false;
+    // 检查已打过的淘汰赛中是否输掉过生死战
+    for (const s of ev.stages) {
+      for (const m of s.matches) {
+        if (m.played && m.eliminates !== false && m.loserId === u) return true;
+      }
+    }
+    // 循环赛 / 瑞士轮：阶段结束后看是否晋级
+    if (st && (st.kind === 'roundRobin' || st.kind === 'swiss' || st.kind === 'qualifyMatches') && st.status === 'done') {
+      return !(st.qualifiers || []).includes(u);
+    }
+    return false;
+  }
+
+  function computeUserFinishSummary(state, ev) {
+    const u = state.clubId;
+    if (!ev.userParticipated) return { userStage: null, userFinishText: '未获参赛资格' };
+    if (ev.championId === u) return { userStage: 1, userFinishText: '冠军' };
+    if (ev.runnerUpId === u) return { userStage: 2, userFinishText: '亚军' };
+    // 找到玩家最后一场有结果的比赛
+    let last = null, lastStage = null, lastIdx = -1;
+    ev.stages.forEach((s, si) => {
+      s.matches.forEach((m) => { if (m.played && (m.a === u || m.b === u)) { last = m; lastStage = s; lastIdx = si; } });
+    });
+    if (!last) return { userStage: 5, userFinishText: '未能出战' };
+    const stName = lastStage.name + ' ' + (last.roundLabel || last.label || '');
+    if (/半决赛|胜者组半决赛|败者组半决赛/.test(stName)) return { userStage: 3, userFinishText: '四强（半决赛止步）' };
+    if (lastStage.kind === 'doubleElim' && /败者组第二轮|胜者组半决赛|败者组第一轮/.test(stName)) return { userStage: 4, userFinishText: '八强（双败淘汰止步）' };
+    if (/八强|1\/4/.test(stName)) return { userStage: 4, userFinishText: '八强' };
+    if (lastStage.kind === 'swiss') {
+      const r = lastStage.records[u];
+      return { userStage: 5, userFinishText: r ? `瑞士轮止步（${r.w}-${r.l}）` : '瑞士轮止步' };
+    }
+    if (lastStage.kind === 'roundRobin') {
+      const gi = last.groupIdx || 0;
+      const rows = lastStage.groupStandings[gi] || [];
+      const row = rows.find((x) => x.teamId === u);
+      const gName = lastStage.groupNames[gi] || '小组赛';
+      const cleanG = gName;
+      return { userStage: 5, userFinishText: row ? `${cleanG} 第 ${row.place} 名（未出线）` : `${lastStage.name}止步` };
+    }
+    return { userStage: 5, userFinishText: (lastStage.name || '比赛') + '止步' };
+  }
+
+  function createIntlTournament(state, type, opts) {
+    opts = opts || {};
+    const year = state.year || ERA_YEAR;
+    if (type === 'msi' && year < 2015) return null;
+    const rng = opts.rng || Math.random;
+    const seedRng = seededRng(year * 7919 + (type === 'msi' ? 311 : 977) + (state.season || 1) * 17);
+    const IR = global.RiftIntlRosters;
+    if (!IR) return null;
+
+    const selector = makeIntlPoolSelector([], year, state, seedRng);
+    // 非 LPL 原始真实参赛名单（禁止跨赛事拼凑，保持史实准确）
+    let poolType = type;
+    if (type === 'msi' && year === 2020) poolType = 'msc';
+    const rawPool = (IR.rawForYear(year, poolType) || []).slice();
+    const sel = makeIntlPoolSelector(rawPool, year, state, seedRng);
+
+    const ev = {
+      version: 2, type, honorType: (type === 'msi' && year === 2020) ? 'msc' : type,
+      year, label: '', fullName: '', formatText: '',
+      teams: [], rosters: {}, lplSeeds: {}, participatingLeagueIds: [], lplTeamIds: [],
+      userParticipated: false, stages: [], stageIdx: 0, finished: false,
+      championId: null, runnerUpId: null, runnerUpName: '', finalsScore: '', fmvp: null, playerStats: {}
     };
-    state.lastIntlEvent = event;
-    state.intlHistory = (state.intlHistory || []).concat([{ year, type, championId: champion.id, championName: champion.name, userStage }]);
-    const nameOf = (id) => {
-      const e = entrants.find((x) => x.id === id);
-      return e ? e.name : teamName(id);
+
+    // 联赛内 LPL 排名 / 季后赛名次序列
+    const standings = getStandings(state);
+    const standingsOrder = standings.map((s) => s.teamId);
+    const isLplLeague = state.leagueTier !== 'secondary';
+    const inLeague = (id) => (state.teams || []).some((t) => t.id === id);
+
+    const addLplEntrant = (clubId, seedLabel, seedNo) => {
+      if (!clubId) return null;
+      let t = inLeague(clubId) ? (state.teams || []).find((x) => x.id === clubId) : null;
+      if (t) {
+        if (!ev.participatingLeagueIds.includes(t.id)) ev.participatingLeagueIds.push(t.id);
+      } else {
+        // 次级联赛存档中，LPL 代表队以真实历史五人作为独立参赛队挂载在 ev 内
+        const allLpl = buildLeagueTeams(year, seedRng).filter((x) => x.id === clubId);
+        const base = allLpl[0] || { id: clubId, code: clubId, name: clubId, baseOvr: 82, colors: { primary: '#dc2626', secondary: '#111827' } };
+        const built = buildProxyLplTeam(base, year, seedRng, new Set());
+        t = built.team;
+        ev.teams.push(t);
+        ev.rosters[t.id] = built.roster;
+      }
+      ev.lplSeeds[clubId] = seedLabel || 'LPL 出征队';
+      if (!ev.lplTeamIds.includes(clubId)) ev.lplTeamIds.push(clubId);
+      if (clubId === state.clubId) ev.userParticipated = true;
+      return t;
     };
-    if (champion.id === state.clubId) {
-      addHonor(state, year, type, type === 'msi' ? '季中冠军赛冠军' : '全球总决赛冠军');
-      const fin = event.rounds[2].matches[0];
-      addNews(state, 'intl', `【世界之巅】${teamName(state.clubId)} 击败 ${nameOf(fin.a === champion.id ? fin.b : fin.a)}，捧起${meta.name}奖杯！全队载誉归来，粉丝热度暴涨！`);
-      state.fanbase = clamp(state.fanbase + 12, 5, 100);
-      state.cash += 1200;
-    } else if (userStage === 2) {
-      addNews(state, 'intl', `【国际赛】${teamName(state.clubId)} 止步${meta.name}总决赛（${userScore}），获得亚军——虽败犹荣，明年再来。`);
-      state.fanbase = clamp(state.fanbase + 6, 5, 100);
-      state.cash += 500;
-    } else if (userStage !== null) {
-      addNews(state, 'intl', `【国际赛】${teamName(state.clubId)} 在${meta.name}${userStage === 3 ? '半决赛' : '1/4决赛'}中不敌 ${nameOf(userOppId)}（${userScore}），止步${userStage === 3 ? '四强' : '八强'}。`);
+
+    const makeExternalFromEntries = (entries) => entries.map((entry, i) => {
+      const built = buildExternalTeamFromEntry(entry, i, year, seedRng, sel.takenEntries.map((x) => String(x.code).toUpperCase()), []);
+      const t = built.team;
+      // 若 id 与已存在队伍冲突则追加序号
+      if (ev.teams.some((x) => x.id === t.id) || inLeague(t.id)) t.id = `${t.id}_${i}`;
+      ev.teams.push(t);
+      ev.rosters[t.id] = built.roster;
+      ev.aiTeamMeta = ev.aiTeamMeta || {};
+      return t;
+    });
+
+    const tNameByCode = (entry) => entry.code || entry.name;
+    const pickByRegion = (quotas) => sel.pickByRegionQuotas(quotas);
+    const takeRemaining = (n, exclude) => sel.takeCount(n, exclude || []);
+
+    // 计算季后赛 / 常规赛综合 LPL 名次序列
+    let lplFinishOrder = standingsOrder.slice();
+    if (state.playoffs && state.playoffs.rounds && state.playoffs.rounds[2] && state.playoffs.rounds[2].series[0] && state.playoffs.rounds[2].series[0].winnerId) {
+      const ps = state.playoffs, order = ps.regularOrder || standingsOrder;
+      const rPos = {}; order.forEach((id, i) => { rPos[id] = i + 1; });
+      const fin = ps.rounds[2].series[0], champ = fin.winnerId, runner = fin.homeId === champ ? fin.awayId : fin.homeId;
+      const semiLosers = ps.rounds[1].series.map((s) => (s.homeId === s.winnerId ? s.awayId : s.homeId)).filter(Boolean).sort((a, b) => (rPos[a] || 99) - (rPos[b] || 99));
+      const qfLosers = (ps.rounds[0] ? ps.rounds[0].series : []).map((s) => (s.homeId === s.winnerId ? s.awayId : s.homeId)).filter(Boolean).sort((a, b) => (rPos[a] || 99) - (rPos[b] || 99));
+      const rest = order.filter((id) => [champ, runner].concat(semiLosers, qfLosers).indexOf(id) < 0);
+      lplFinishOrder = [champ, runner].concat(semiLosers, qfLosers, rest).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i);
+      // 次级联赛时 lplFinishOrder 是次级队，不可用作 LPL 种子
+      if (!isLplLeague) lplFinishOrder = [];
+    }
+
+    if (type === 'msi' && year !== 2020) {
+      if (year <= 2016) {
+        // 2015–2016 MSI：6 队单循环 BO1 → 前四名半决赛 BO5（1v4/2v3）→ 决赛 BO5
+        const lplId = isLplLeague ? standingsOrder[0] : null;
+        addLplEntrant(lplId, 'LPL 春季积分头名 · 出征代表');
+        const nonLpl = takeRemaining(5);
+        const extTeams = makeExternalFromEntries(nonLpl);
+        const allIds = [lplId].concat(extTeams.map((t) => t.id)).filter(Boolean);
+        ev.label = `${year} 季中冠军赛（MSI）`;
+        ev.fullName = `${year} 英雄联盟季中冠军赛`;
+        ev.formatText = '6 队小组赛循环 BO1 · 前四名交叉半决赛 BO5 · 决赛 BO5';
+        ev.stages.push(makeRRStage('group', '小组赛', [allIds], ['MSI 小组'], 4, 1, '6 支赛区代表队单循环 BO1，前四名晋级淘汰赛'));
+        const finStage = makeElimStage('knockout', '淘汰赛', ['半决赛', '总决赛'], 5, 'seeded4', '小组第一对第四、第二对第三交叉半决赛（BO5）');
+        ev.stages.push(finStage);
+      } else if (year <= 2019) {
+        // 2017–2019：入围赛决出 3 席 → 6 队小组循环 BO1 → 前四半决赛 BO5 → 决赛
+        const lplId = isLplLeague ? standingsOrder[0] : null;
+        addLplEntrant(lplId, 'LPL 春季积分头名 · 直通小组赛');
+        const directNonLpl = pickByRegion({ LCK: 1, LEC: 1 });
+        const remPool = sel.takeCount(20);
+        const directEntries = directNonLpl.slice();
+        // takeCount(20) 会把所有剩余塞进 takenEntries，取消它们其中未选用的标记：改为显式分配
+        const allRemaining = remPool.filter((e) => !directEntries.includes(e));
+        // 注意 takeCount(20) 已占用选手名，无需再额外分配其他队；直接使用 allRemaining 作为入围赛池
+        const playinEntries = allRemaining.slice(0, 8);
+        const msiDirectIds = [lplId].concat(directEntries.map((e) => makeExternalFromEntries([e])[0].id)).filter(Boolean);
+        const piEntries = playinEntries.slice();
+        // 若 pool 极小导致入围赛队伍不足，直接合并进小组（保底）
+        let piTeamIds = [];
+        if (piEntries.length >= 4) {
+          piTeamIds = piEntries.map((e) => makeExternalFromEntries([e])[0].id);
+        } else {
+          piEntries.forEach((e) => { msiDirectIds.push(makeExternalFromEntries([e])[0].id); });
+        }
+        ev.label = `${year} 季中冠军赛（MSI）`;
+        ev.fullName = `${year} 英雄联盟季中冠军赛`;
+        ev.formatText = piTeamIds.length >= 6 ? '入围赛两组循环 BO1（头名直通 + 亚军交叉 BO3 决第 3 席）→ 6 队小组循环 BO1 → 四强半决赛/决赛 BO5' : (piTeamIds.length >= 4 ? '入围赛单组循环 BO1（前三出线）→ 6 队小组循环 BO1 → 四强半决赛/决赛 BO5' : '6 队小组赛循环 BO1 → 半决赛/决赛 BO5');
+        if (piTeamIds.length >= 6) {
+          const gA = piTeamIds.filter((_, i) => i % 2 === 0), gB = piTeamIds.filter((_, i) => i % 2 === 1);
+          ev.stages.push(makeRRStage('playin_groups', '入围赛小组赛', [gA, gB], ['入围赛 A 组', '入围赛 B 组'], 2, 1, '两个小组循环 BO1，各组前两名进入出线席位争夺'));
+          ev.stages.push(makeQualifyStage('playin_decider', '入围赛出线战', 'msiRunnersDecider', 3, '各组头名直通正赛，两个小组第二打 BO3 争夺第 3 个正赛席位'));
+        } else if (piTeamIds.length >= 4) {
+          ev.stages.push(makeRRStage('playin_groups', '入围赛小组赛', [piTeamIds], ['入围赛'], 3, 1, '入围赛单组循环 BO1，前三名直接晋级正赛小组赛'));
+        }
+        const directSeedIds = msiDirectIds.slice();
+        // 在小组赛激活时按顺序插入入围赛晋级队：用占位标记 'PI:0/1/2' 于 initStage 解析，或在小组赛初始化时读取前一阶段
+        ev.stages.push(makeRRStage('group', '小组赛', [directSeedIds, []], ['正赛小组'], [4, 0], 1, '小组单循环 BO1，前四名晋级半决赛'));
+        // 改用带合并标记的单组循环（initStage 对 roundRobin 支持 fromPrev 合并）
+        ev.stages[ev.stages.length - 1].fromPrevMerge = { baseIds: msiDirectIds, takeFromPrevQual: 3 };
+        ev.stages.push(makeElimStage('knockout', '淘汰赛', ['半决赛', '总决赛'], 5, 'seeded4', '小组第一对第四、第二对第三（BO5）'));
+      } else if (year <= 2022) {
+        // 2021–2022 MSI：（LPL 1 + 全部真实非 LPL 参赛队，3 组循环）→ 前二进对抗赛 → 前四半决赛 BO5 → 决赛 BO5
+        const lplId = isLplLeague ? standingsOrder[0] : null;
+        addLplEntrant(lplId, 'LPL 春季积分头名 · 出征代表');
+        const nonLpl = takeRemaining(12);
+        const extTeams = makeExternalFromEntries(nonLpl);
+        const allIds = [lplId].concat(extTeams.map((t) => t.id)).filter(Boolean);
+        const nGroups = allIds.length >= 9 ? 3 : 2;
+        const gSizes = splitBalanced(allIds, nGroups);
+        ev.label = `${year} 季中冠军赛（MSI）`;
+        ev.fullName = `${year} 英雄联盟季中冠军赛`;
+        ev.formatText = `${allIds.length} 队分 ${gSizes.length} 组循环 BO1（每组前二出线）→ 对抗赛循环 BO1（前四出线）→ 半决赛/决赛 BO5`;
+        ev.stages.push(makeRRStage('groups', '小组赛', gSizes, gSizes.map((_, i) => '小组 ' + String.fromCharCode(65 + i)), 2, 1, '各组循环 BO1，前两名晋级对抗赛'));
+        // 对抗赛 6 队合并自前一阶段 qualifierGroups 按名次交叉排序（A1,B1,C1,A2,B2,C2）
+        ev.stages.push(makeRRStage('rumble', '对抗赛（Rumble）', [], ['对抗赛'], 4, 1, '出线队伍混合单循环 BO1，前四名晋级半决赛'));
+        ev.stages[ev.stages.length - 1].fromRumble = true;
+        ev.stages.push(makeElimStage('knockout', '淘汰赛', ['半决赛', '总决赛'], 5, 'seeded4', '对抗赛第一对第四、第二对第三（BO5）'));
+      } else {
+        // 2023–2026 MSI：LPL 第 1 直通正赛、第 2 进入围赛；入围赛 2 组循环决出 4 席 → 8 队无重置双败 BO5
+        const lpl1 = isLplLeague ? standingsOrder[0] : null;
+        const lpl2 = isLplLeague ? standingsOrder[1] : null;
+        addLplEntrant(lpl1, 'LPL 1号种子 · 直通正赛');
+        addLplEntrant(lpl2, 'LPL 2号种子 · 入围赛出战');
+        const directNonLpl = pickByRegion({ LCK: 1, LEC: 1, LCS: 1 });
+        const directExtra = sel.takeCount(Math.max(0, 3 - directNonLpl.length));
+        const directExtTeams = makeExternalFromEntries(directNonLpl.concat(directExtra));
+        const baseSeedIds = [lpl1].concat(directExtTeams.map((t) => t.id)).filter(Boolean).slice(0, 4);
+        // 补足直通 4 席（若某队缺失）
+        while (baseSeedIds.length < 4) {
+          const ex = sel.takeCount(1, []);
+          if (!ex.length) break;
+          baseSeedIds.push(makeExternalFromEntries(ex)[0].id);
+        }
+        const remNonLplEntries = sel.takeCount(12);
+        const remNonLplIds = makeExternalFromEntries(remNonLplEntries).map((t) => t.id);
+        const piAll = (lpl2 ? [lpl2] : []).concat(remNonLplIds);
+        const piField = piAll.length >= 8 ? piAll.slice(0, 8) : piAll.slice(0, Math.min(6, piAll.length));
+        ev.label = `${year} 季中冠军赛（MSI）`;
+        ev.fullName = `${year} 英雄联盟季中冠军赛`;
+        ev.formatText = 'LPL 1号种子直通 · LPL 2号种子与海外豪强打入围赛（2 组循环前二出线）→ 8 队无重置双败 BO5（14 场系列赛）';
+        if (piField.length >= 4) {
+          const piGroups = splitBalanced(piField, 2);
+          ev.stages.push(makeRRStage('playin', '入围赛', piGroups, piGroups.map((_, i) => `入围赛 ${String.fromCharCode(65 + i)} 组`), 2, 1, '入围赛单循环 BO1（每组前两名晋级正赛双败）'));
+        }
+        const deStage = makeDoubleElimStage('doubleelim', '正赛双败淘汰赛', [], 5, '胜者组/败者组无重置双败 BO5：首败落入败者组，再败即淘汰，共 14 场 BO5 决出冠军');
+        deStage.seedMerge = { baseSeedIds, fromPrevQualCount: 4 };
+        ev.stages.push(deStage);
+      }
+    } else if (type === 'msi' && year === 2020) {
+      // 2020 MSI 因特殊原因停办 → 季中杯 MSC 特别篇（LPL 4 vs LCK 4，真实 2020 MSC 阵容）
+      ev.type = 'msi'; ev.honorType = 'msc';
+      const lplTop4 = (isLplLeague ? standingsOrder : []).slice(0, 4);
+      const lplTeams = lplTop4.map((id, i) => addLplEntrant(id, `LPL 积分前 ${i + 1} 代表队`)).filter(Boolean).map((t) => t.id);
+      const lckEntries = (IR.rawForYear(2020, 'msc') || []).slice(0, 4);
+      const lckIds = lckEntries.map((e) => makeExternalFromEntries([e])[0].id);
+      // 若某 LPL 队因故不足则取剩余非 LPL 队补足 8 队
+      const lckAll = lckIds.slice();
+      ev.label = '2020 季中杯 MSC（特别篇）';
+      ev.fullName = '2020 英雄联盟季中杯（MSC 特别篇 · 原 MSI 停办替代赛事）';
+      ev.formatText = 'LPL 前四 vs LCK 四强 · 2 组 BO1 单循环前二出线 → 四强 BO5 → 决赛 BO5';
+      const halfLpl = splitBalanced(lplTeams, 2), halfLck = splitBalanced(lckAll, 2);
+      const gA = (halfLpl[0] || []).concat(halfLck[0] || []), gB = (halfLpl[1] || []).concat(halfLck[1] || []);
+      ev.stages.push(makeRRStage('groups', 'MSC 小组赛', [gA, gB], ['A 组（中韩对抗）', 'B 组（中韩对抗）'], 2, 1, '每组 2 支 LPL 与 2 支 LCK 队伍，循环 BO1 前两名晋级'));
+      ev.stages.push(makeElimStage('knockout', 'MSC 淘汰赛', ['半决赛', '总决赛'], 5, 'seeded4', '半决赛 BO5（小组第一对另一组第二）→ 总决赛 BO5'));
     } else {
-      addNews(state, 'intl', `【国际赛】${meta.name}落幕，${champion.name} 夺得冠军。`);
+      // ===================== 全球总决赛 Worlds =====================
+      const slots = year === 2013 ? 2 : (year <= 2019 ? 3 : 4);
+      const lplIds = [];
+      for (let i = 0; i < slots; i++) {
+        let clubId = isLplLeague ? (lplFinishOrder[i] || standingsOrder[i]) : null;
+        if (!isLplLeague) {
+          // 次级联赛：按当年 LPL 强度表选出真实 LPL 劲旅作为世界赛代表队
+          const lplPool = buildLeagueTeams(year, seedRng).sort((a, b) => b.baseOvr - a.baseOvr);
+          const pickC = lplPool[i];
+          if (pickC) { clubId = pickC.id; addLplEntrant(pickC.id, `LPL ${i + 1}号种子（实力种子）`); lplIds.push(pickC.id); continue; }
+        } else {
+          const labels = ['LPL 1号种子（联赛冠军）', 'LPL 2号种子（亚军）', 'LPL 3号种子', 'LPL 4号种子'];
+          addLplEntrant(clubId, labels[i] || `LPL ${i + 1}号种子`);
+          lplIds.push(clubId);
+        }
+      }
+
+      if (year === 2013) {
+        const nonLpl = takeRemaining(12);
+        const extIds = makeExternalFromEntries(nonLpl).map((t) => t.id);
+        const all = lplIds.concat(extIds);
+        const groups = splitBalanced(all, 2);
+        ev.label = `${year} 全球总决赛（S3）`;
+        ev.fullName = `${year} 英雄联盟全球总决赛`;
+        ev.formatText = `S3 赛制：2 个小组（A/B 组循环 BO1）每组前四名晋级八强 → 八强/半决赛/决赛 BO5`;
+        ev.stages.push(makeRRStage('groups', '全球总决赛小组赛', groups, ['A 组', 'B 组'], 4, 1, '两个小组单循环 BO1，每组前四名晋级八强（S3 历史赛制还原）'));
+        ev.stages.push(makeElimStage('knockout', '淘汰赛', ['八强（1/4决赛）', '半决赛', '总决赛'], 5, 'default', '八强 BO5（跨组种子对阵），随后半决赛与决赛全程 BO5'));
+      } else if (year <= 2022) {
+        const directLpl = year >= 2020 ? lplIds.slice(0, 3) : lplIds.slice();
+        const playinLpl = year >= 2020 ? (lplIds[3] || null) : null;
+        const nonLplDirect = pickByRegion({ LCK: 3, LEC: 3, LCS: 3 });
+        // 若因部分赛区池子少导致不足 9 支，用剩余池补足至 9 支
+        const directExtra = takeRemaining(9 - nonLplDirect.length);
+        const directNonLplEntries = nonLplDirect.concat(directExtra);
+        const directNonLplIds = makeExternalFromEntries(directNonLplEntries).map((t) => t.id);
+        let directIds = directLpl.concat(directNonLplIds);
+        if (year <= 2016) {
+          // S4–S6 无入围赛：16 支参赛队直接分 4 组循环 BO1，前二晋级八强
+          const extraIds = makeExternalFromEntries(takeRemaining(13)).map((t) => t.id);
+          const allDirect = directIds.concat(extraIds);
+          ev.label = `${year} 全球总决赛（S${year - 2010}）`;
+          ev.fullName = `${year} 英雄联盟全球总决赛`;
+          ev.formatText = `S${year - 2010} 赛制（无入围赛）：${allDirect.length} 队分 4 组单循环 BO1（前二进八强）→ 八强/半决赛/决赛 BO5`;
+          ev.stages.push(Object.assign(makeRRStage('groups', '全球总决赛小组赛', [], [], 2, 1, '4 组单循环 BO1，同赛区回避分桶，每组前两名晋级八强'), {
+            mainGroupMerge: { directIds: allDirect, prevPlayinIdx: -1 }
+          }));
+          ev.stages.push(makeElimStage('knockout', '淘汰赛', ['八强（1/4决赛）', '半决赛', '总决赛'], 5, 'groupCross8', '小组第一对另一组第二交叉八强（BO5），随后半决赛与决赛全程 BO5'));
+          return ev;
+        }
+        // 入围赛候选：剩余真实非 LPL 队 +（2020+ 的 LPL 4 号种子）
+        const piNonLplPool = sel.takeCount(20);
+        const piEntries = piNonLplPool.slice(0, 8);
+        const piNonLplIds = makeExternalFromEntries(piEntries).map((t) => t.id);
+        let piIds = playinLpl ? [playinLpl].concat(piNonLplIds) : piNonLplIds;
+        // 控制入围赛规模为 6–8 队两组（每组前二共 4 席，主赛事凑满 16 队）或 4–5 队单组（前二共 2 席）
+        let piGroups = [], advPer = [];
+        if (piIds.length >= 6) {
+          piIds = piIds.slice(0, 8);
+          piGroups = splitBalanced(piIds, 2); advPer = [2, 2];
+        } else if (piIds.length >= 4) {
+          piIds = piIds.slice(0, 5);
+          piGroups = [piIds]; advPer = [2];
+        } else if (piIds.length) {
+          // 不足 4 队不单独办入围赛，直接并入主赛事分组
+          directIds = directIds.concat(piIds);
+          piGroups = []; piIds = [];
+        }
+        const qCount = advPer.reduce((a, b) => a + b, 0);
+        const mainCount = directIds.length + qCount;
+        ev.label = `${year} 全球总决赛（S${year - 2010}）`;
+        ev.fullName = `${year} 英雄联盟全球总决赛`;
+        ev.formatText = piIds.length >= 4 ? `入围赛 ${piIds.length} 队决出 ${qCount} 席 → 主赛事 ${mainCount} 队分 4 组循环 BO1（前二进八强）→ 八强/半决赛/决赛 BO5` : `主赛事 ${mainCount} 队分 4 组循环 BO1（前二进八强）→ 八强/半决赛/决赛 BO5`;
+        if (piIds.length >= 4) {
+          ev.stages.push(makeRRStage('playin', '入围赛', piGroups, piGroups.map((_, i) => piGroups.length > 1 ? `入围赛 ${String.fromCharCode(65 + i)} 组` : '入围赛'), advPer, 1, `入围赛共 ${piIds.length} 队，决出 ${qCount} 支队伍晋级全球总决赛小组赛`));
+        }
+        // 主赛事分组：在 initStage 时从 directSeedIds + 入围赛晋级队混合（同赛区回避分桶）
+        ev.stages.push(Object.assign(makeRRStage('groups', '全球总决赛小组赛', [], [], 2, 1, '16（或自适应 13–16）支战队分 4 组循环 BO1，同赛区回避分组，每组前两名晋级八强'), {
+          mainGroupMerge: { directIds, prevPlayinIdx: ev.stages.length }
+        }));
+        ev.stages.push(makeElimStage('knockout', '淘汰赛', ['八强（1/4决赛）', '半决赛', '总决赛'], 5, 'groupCross8', '小组第一对另一组第二交叉八强（BO5），随后半决赛与决赛全程 BO5'));
+      } else {
+        // 2023–2026：入围赛决 2 席 → 16 队瑞士轮（3 胜晋级/3 负淘汰）→ 八强/半决赛/决赛 BO5
+        const nonLplDirect = pickByRegion({ LCK: 4, LEC: 3, LCS: 3 });
+        const topUp = takeRemaining(10 - nonLplDirect.length);
+        const directNonLplIds = makeExternalFromEntries(nonLplDirect.concat(topUp)).map((t) => t.id);
+        const directSwissIds = lplIds.concat(directNonLplIds); // 14 支直通
+        const remEntries = takeRemaining(12);
+        const remIds = makeExternalFromEntries(remEntries).map((t) => t.id);
+        ev.label = `${year} 全球总决赛（S${year - 2010}）`;
+        ev.fullName = `${year} 英雄联盟全球总决赛`;
+        ev.formatText = '入围赛决出 2 席 → 瑞士轮 16 队（3 胜晋级/3 负淘汰，赛点轮 BO3 其余 BO1）→ 八强/半决赛/决赛 BO5';
+        if (remIds.length >= 8) {
+          const piG = splitBalanced(remIds.slice(0, 8), 2);
+          ev.stages.push(makeRRStage('playin_groups', '入围赛小组赛', piG, ['入围赛 A 组', '入围赛 B 组'], 2, 3, '入围赛两组 BO3 循环，每组前两名进入交叉晋级赛'));
+          ev.stages.push(makeQualifyStage('playin_qual', '入围赛晋级赛', 'crossSemiWinners', 5, 'A1 对 B2、B1 对 A2 交叉 BO5，胜者获得最后 2 个瑞士轮席位'));
+        } else if (remIds.length >= 4) {
+          // 剩余 4–7 队时打一个入围赛循环组，前两名晋级瑞士轮补足 16 队
+          const piIdsSmall = remIds.slice(0, Math.min(7, remIds.length));
+          ev.stages.push(makeRRStage('playin_groups', '入围赛', [piIdsSmall], ['入围赛循环组'], 2, 3, '入围赛单组循环 BO3，前两名晋级瑞士轮'));
+        }
+        ev.stages.push(Object.assign(makeSwissStage('swiss', '瑞士轮', [], '16 队瑞士轮：3 胜晋级八强（3-0 / 3-1 / 3-2 种子优先），3 负淘汰；涉及晋级/淘汰的赛点轮打 BO3，其余轮次 BO1'), {
+          swissMerge: { directIds: directSwissIds, prevPlayinIdx: ev.stages.length }
+        }));
+        ev.stages.push(makeElimStage('knockout', '淘汰赛', ['八强（1/4决赛）', '半决赛', '总决赛'], 5, 'seeded8', '瑞士轮 3-0 种子优先对阵 3-2 种子，随后半决赛、决赛全程 BO5'));
+      }
     }
-    return event;
+
+    // 标记用户是否确实出现在任一场比赛中（后续 stages 初始化也会把 user 放进 directIds）
+    ev.formatText = ev.formatText || '';
+    return ev;
+  }
+
+
+  function startIntlTournament(state, type, opts) {
+    opts = opts || {};
+    if (state.intlLive && !state.intlLive.finished) return state.intlLive;
+    const ev = createIntlTournament(state, type, opts);
+    if (!ev) return null;
+    state.intlLive = ev;
+    state.aiTactics = state.aiTactics || {};
+    state.aiChemistry = state.aiChemistry || {};
+    ev.teams.forEach((t) => {
+      const rawT = t.tactics || { style: 'balanced', tempo: 'standard', focus: 'balanced' };
+      state.aiTactics[t.id] = {
+        style: STYLES[rawT.style] ? rawT.style : (rawT.style === 'aggressive' ? 'early' : 'balanced'),
+        tempo: TEMPOS[rawT.tempo] ? rawT.tempo : (rawT.tempo === 'fast' ? 'aggressive' : rawT.tempo === 'slow' ? 'flexible' : 'standard'),
+        focus: FOCUSES[rawT.focus] ? rawT.focus : 'balanced'
+      };
+      state.aiChemistry[t.id] = t.initialChem || 62;
+    });
+    activateLeague(state);
+    ev.userParticipated = (ev.lplTeamIds || []).includes(state.clubId) || ev.userParticipated;
+    initStage(state, ev, 0);
+    const lplDesc = (ev.lplTeamIds || []).map((id) => teamName(id)).join('、');
+    addNews(state, 'intl', `【${ev.label}】${ev.formatText}。LPL 出征队伍：${lplDesc || '无'}。点击「国际赛」进入赛事中心，可直播逐场、快速模拟或整届推进。`);
+    return ev;
+  }
+
+  function getActiveIntlStage(state) {
+    const ev = state.intlLive;
+    return ev ? (ev.stages[ev.stageIdx] || null) : null;
+  }
+
+  function getNextIntlUserMatch(state) {
+    const ev = state.intlLive;
+    if (!ev || ev.finished) return null;
+    const st = getActiveIntlStage(state);
+    if (!st) return null;
+    const u = state.clubId;
+    const cands = st.matches.filter((m) => !m.played && m.a && m.b && (m.a === u || m.b === u));
+    if (!cands.length) return null;
+    cands.sort((a, b) => {
+      const ra = a.roundIdx != null ? a.roundIdx : (a.slot || 0);
+      const rb = b.roundIdx != null ? b.roundIdx : (b.slot || 0);
+      if (ra !== rb) return ra - rb;
+      return (a.slot || 0) - (b.slot || 0);
+    });
+    return { match: cands[0], stage: st };
+  }
+
+  function getNextUserMatchAnywhere(state) {
+    // 若当前阶段用户未出战（如直通队等待入围赛结束），向前查找用户即将登场的阶段供 UI 预告
+    const ev = state.intlLive;
+    if (!ev || ev.finished) return null;
+    for (let i = ev.stageIdx + 1; i < ev.stages.length; i++) {
+      const s = ev.stages[i];
+      const ids = s.seedIds || (s.seedMerge ? s.seedMerge.baseSeedIds : null) || (s.mainGroupMerge ? s.mainGroupMerge.directIds : null) || (s.fromPrevMerge ? s.fromPrevMerge.baseIds : null);
+      if (ids && ids.includes(state.clubId)) return { stage: s, stageIndex: i };
+    }
+    return null;
+  }
+
+  function prepareIntlUserMatch(state, matchId, rng) {
+    const ev = state.intlLive;
+    if (!ev || ev.finished) return { error: '当前没有进行中的国际赛' };
+    let m = null, stage = null;
+    if (matchId) { const f = findIntlMatch(ev, matchId); m = f.match; stage = f.stage; }
+    else { const nx = getNextIntlUserMatch(state); if (nx) { m = nx.match; stage = nx.stage; } }
+    if (!m || m.played) return { error: '该场比赛已结束或不存在' };
+    if (!m.a || !m.b) return { error: '对手尚未确定，请先推进前置赛程' };
+    if (m.a !== state.clubId && m.b !== state.clubId) return { error: '该场比赛不涉及玩家俱乐部' };
+    const series = simulateSeries(state, m.a, m.b, m.bestOf, { rng: rng || Math.random, isPlayoff: true });
+    return { ok: true, match: m, stage, series };
+  }
+
+  function recordIntlUserSeries(state, matchId, series, rng) {
+    const ev = state.intlLive;
+    if (!ev || !series) return { error: '国际赛数据不存在' };
+    const f = findIntlMatch(ev, matchId);
+    if (!f.match || f.match.played) return { ok: true, match: f.match, already: true, finishedTournament: !!ev.finished };
+    const res = applyIntlResult(state, f.match, f.stage, series, rng || Math.random, true);
+    return Object.assign({ stageIdx: ev.stageIdx }, res);
+  }
+
+  function quickSimIntlMatch(state, matchId, rng) {
+    const ev = state.intlLive;
+    if (!ev || ev.finished) return { error: '当前没有可模拟的国际赛' };
+    let m = null;
+    if (matchId) m = findIntlMatch(ev, matchId).match;
+    else { const nx = getNextIntlUserMatch(state); if (nx) m = nx.match; }
+    if (!m) return { error: '未找到待模拟的比赛' };
+    if (m.played) return { ok: true, match: m, already: true, finishedTournament: !!ev.finished };
+    if (!m.a || !m.b) return { error: '双方队伍尚未全部确定' };
+    const r = rng || Math.random;
+    const userInvolved = m.a === state.clubId || m.b === state.clubId;
+    const series = simulateSeries(state, m.a, m.b, m.bestOf, { rng: r, isPlayoff: true, quick: !userInvolved });
+    const f = findIntlMatch(ev, matchId || m.id);
+    return applyIntlResult(state, f.match, f.stage, series, r, userInvolved);
+  }
+
+  function advanceIntlAI(state, rng, opts) {
+    opts = opts || {};
+    const ev = state.intlLive, r = rng || Math.random;
+    if (!ev) return { noIntl: true };
+    if (ev.finished) return { finishedTournament: true, waitingForUser: false };
+    const startStageIdx = ev.stageIdx;
+    let guard = 0;
+    while (guard++ < 200) {
+      if (ev.finished) break;
+      const st = getActiveIntlStage(state);
+      if (!st) break;
+      // 若用户还有未打的可出战比赛，停下交给玩家
+      if (!opts.includeUser) {
+        const nx = getNextIntlUserMatch(state);
+        if (nx) return { ok: true, waitingForUser: true, match: nx.match, stage: nx.stage, stageAdvanced: ev.stageIdx !== startStageIdx, finishedTournament: false };
+      }
+      const unplayed = st.matches.filter((m) => !m.played && m.a && m.b && (opts.includeUser || (m.a !== state.clubId && m.b !== state.clubId)));
+      if (!unplayed.length) {
+        // 若用户比赛已经全部打完但同轮还有依赖未生成或阶段未推进，稍候；若卡死兜底模拟玩家剩余比赛
+        const leftUser = st.matches.filter((m) => !m.played && (m.a === state.clubId || m.b === state.clubId));
+        if (leftUser.length && leftUser.some((m) => m.a && m.b) && guard > 2) {
+          const readyU = leftUser.filter((m) => m.a && m.b)[0];
+          simulateOneIntlMatch(state, readyU, r, true);
+          continue;
+        }
+        break;
+      }
+      if (st.kind === 'roundRobin') {
+        const minRound = Math.min(...unplayed.map((m) => m.roundIdx || 0));
+        unplayed.filter((m) => (m.roundIdx || 0) === minRound).slice(0, 6).forEach((m) => simulateOneIntlMatch(state, m, r, false));
+      } else if (st.kind === 'swiss') {
+        const curR = st.currentRound;
+        unplayed.filter((m) => m.swissRound === curR).slice(0, 4).forEach((m) => simulateOneIntlMatch(state, m, r, false));
+      } else {
+        unplayed.slice(0, 3).forEach((m) => simulateOneIntlMatch(state, m, r, false));
+      }
+    }
+    const nx = !ev.finished ? getNextIntlUserMatch(state) : null;
+    return { ok: true, finishedTournament: !!ev.finished, waitingForUser: !!nx, match: nx ? nx.match : null, stageAdvanced: ev.stageIdx !== startStageIdx };
+  }
+
+  function simIntlStage(state, rng) {
+    const ev = state.intlLive, r = rng || Math.random;
+    if (!ev || ev.finished) return { finishedTournament: !!(ev && ev.finished) };
+    const st = getActiveIntlStage(state);
+    const idx = ev.stageIdx;
+    let guard = 0;
+    while (!ev.finished && ev.stageIdx === idx && guard++ < 500) {
+      const ready = st.matches.filter((m) => !m.played && m.a && m.b);
+      if (!ready.length) {
+        // 清理未就绪的依赖（正常不会走到）
+        const left = st.matches.filter((m) => !m.played);
+        if (!left.length) break;
+        break;
+      }
+      simulateOneIntlMatch(state, ready[0], r, true);
+    }
+    return { ok: true, finishedStage: ev.stageIdx !== idx || ev.finished, finishedTournament: !!ev.finished, nextStageName: !ev.finished && ev.stages[ev.stageIdx] ? ev.stages[ev.stageIdx].name : null };
+  }
+
+  function simRestOfIntl(state, rng) {
+    const ev = state.intlLive, r = rng || Math.random;
+    if (!ev) return { ok: false };
+    let guard = 0;
+    while (!ev.finished && guard++ < 3000) {
+      const st = getActiveIntlStage(state);
+      if (!st) break;
+      const ready = st.matches.filter((m) => !m.played && m.a && m.b);
+      if (!ready.length) break;
+      // 先打 AI，再打同批用户比赛（让小组排名在玩家赛果前更充分反映）
+      const aiFirst = ready.filter((m) => m.a !== state.clubId && m.b !== state.clubId);
+      const target = aiFirst.length ? aiFirst[0] : ready[0];
+      simulateOneIntlMatch(state, target, r, target.a === state.clubId || target.b === state.clubId);
+    }
+    return { ok: !!ev.finished, finishedTournament: !!ev.finished, iterations: guard };
+  }
+
+  function serializeMatchSummary(m) {
+    return {
+      id: m.id, a: m.a, b: m.b, bestOf: m.bestOf, scoreText: m.scoreText, homeWins: m.homeWins, awayWins: m.awayWins,
+      winnerId: m.winnerId, loserId: m.loserId, roundLabel: m.roundLabel || '', label: m.label || '', groupName: m.groupName || '',
+      mvp: m.mvp, isChampionshipFinal: !!m.isChampionshipFinal
+    };
+  }
+
+  function finalizeIntlTournament(state, rng, opts) {
+    opts = opts || {};
+    rng = rng || Math.random;
+    let ev = state.intlLive;
+    if (!ev) return { event: state.lastIntlEvent || null, seasonSummary: state.seasonSummary || null };
+    if (!ev.finished) simRestOfIntl(state, rng);
+    ev = state.intlLive;
+
+    const finishInfo = computeUserFinishSummary(state, ev);
+    const u = state.clubId;
+    const userStage = finishInfo.userStage;
+    const userFinishText = finishInfo.userFinishText;
+    ev.userStage = userStage; ev.userFinishText = userFinishText;
+
+    const allTeams = allEventTeams(state, ev);
+    const teamsMeta = allTeams.map((t) => ({
+      id: t.id, code: t.code || '', name: t.name, en: t.en || String(t.name).toUpperCase(),
+      colors: t.colors || { primary: '#475569', secondary: '#1e293b' }, glyph: t.glyph || String(t.code || t.name).charAt(0),
+      region: t.region || 'LPL', intl: !!t.intl, year: ev.year
+    }));
+    const tById = {}; teamsMeta.forEach((t) => { tById[t.id] = t; });
+
+    const stageSummaries = ev.stages.map((s) => ({
+      key: s.key, name: s.name, kind: s.kind, desc: s.desc, bestOf: s.bestOf,
+      groupNames: (s.groupNames || []).slice(),
+      groupStandings: (s.groupStandings || []).map((rows) => rows.map((r) => ({ teamId: r.teamId, w: r.w, l: r.l, gf: r.gf, ga: r.ga, gd: r.gd, place: r.place, qualified: r.qualified }))),
+      swissRecords: s.kind === 'swiss' ? Object.keys(s.records || {}).map((id) => ({ teamId: id, w: s.records[id].w, l: s.records[id].l, seed: s.records[id].seed, qualified: s.records[id].w >= 3 })).sort((a, b) => (b.w - a.w) || (a.l - b.l) || (a.seed - b.seed)) : null,
+      qualifiers: (s.qualifiers || []).slice(),
+      matches: s.matches.filter((m) => m.played).map(serializeMatchSummary)
+    }));
+    const rounds = stageSummaries.map((s) => ({
+      key: s.key, name: s.name, kind: s.kind, matches: s.matches.map((m) => ({ a: m.a, b: m.b, scoreText: m.scoreText, winnerId: m.winnerId, bestOf: m.bestOf, roundLabel: m.roundLabel, label: m.label }))
+    }));
+
+    let gamesPreview = ev.userGamesPreview || [];
+    let userOppId = ev.userOppId || (ev.lastUserResult ? ev.lastUserResult.oppId : null);
+    if (!gamesPreview.length && userOppId) {
+      // 找玩家最近一场有战报的系列赛回放
+      for (let i = stageSummaries.length - 1; i >= 0 && !gamesPreview.length; i--) {
+        for (let j = stageSummaries[i].matches.length - 1; j >= 0; j--) {
+          const mm = stageSummaries[i].matches[j];
+          if ((mm.a === u || mm.b === u) && state.matchReports[mm.id]) {
+            gamesPreview = state.matchReports[mm.id].games || [];
+            userOppId = mm.a === u ? mm.b : mm.a;
+            break;
+          }
+        }
+      }
+    }
+
+    const event = {
+      version: 2,
+      type: ev.type, honorType: ev.honorType || ev.type,
+      year: ev.year, name: ev.label, fullName: ev.fullName || ev.label, formatText: ev.formatText,
+      championId: ev.championId, championName: (tById[ev.championId] || {}).name || (ev.championId ? teamName(ev.championId) : '未知'),
+      runnerUpId: ev.runnerUpId, runnerUpName: (tById[ev.runnerUpId] || {}).name || (ev.runnerUpId ? teamName(ev.runnerUpId) : ''),
+      finalsScore: ev.finalsScore || '', fmvp: ev.fmvp || null,
+      userStage, userFinishText, userParticipated: !!ev.userParticipated,
+      userOppId: userOppId || null, userScore: ev.lastUserResult ? ev.lastUserResult.scoreText : '',
+      lplTeams: (ev.lplTeamIds || []).map((id) => ({ id, name: (tById[id] || {}).name || teamName(id), seed: ev.lplSeeds[id] || '' })),
+      rounds, stages: stageSummaries, teams: teamsMeta,
+      games: gamesPreview, userStageLabel: userFinishText
+    };
+
+    // 奖励与荣誉沉淀
+    const hType = ev.honorType || ev.type;
+    if (ev.userParticipated) {
+      const prizeTables = {
+        worlds: { 1: 3200, 2: 1400, 3: 750, 4: 420, 5: 200 },
+        msi: { 1: 1600, 2: 700, 3: 360, 4: 180, 5: 90 },
+        msc: { 1: 1000, 2: 500, 3: 280, 4: 160, 5: 80 }
+      };
+      const table = prizeTables[hType] || prizeTables.msi;
+      const prize = table[userStage || 5] || table[5];
+      state.cash = Math.round(state.cash + prize);
+      event.prize = prize;
+      if (userStage === 1) {
+        addHonor(state, ev.year, hType, hType === 'worlds' ? '全球总决赛冠军' : (hType === 'msc' ? '季中杯（MSC）冠军' : '季中冠军赛冠军'), `${ev.label} · FMVP ${ev.fmvp ? ev.fmvp.name : '—'}`);
+        state.fanbase = clamp(state.fanbase + 12, 0, 100);
+        state.boardConfidence = clamp(state.boardConfidence + 8, 3, 100);
+      } else if (userStage === 2) {
+        state.fanbase = clamp(state.fanbase + 7, 0, 100);
+        state.boardConfidence = clamp(state.boardConfidence + 3.5, 3, 100);
+      } else if (userStage === 3) {
+        state.fanbase = clamp(state.fanbase + 3, 0, 100);
+      }
+      // 玩家参赛球员写入游戏内荣誉（标记 inGame，生涯库合并时保留）
+      const userRoster = getUserRoster(state);
+      const participatedIds = new Set();
+      Object.values(ev.playerStats || {}).forEach((st) => { if (userRoster.some((p) => p.id === st.playerId)) participatedIds.add(st.playerId); });
+      if (!participatedIds.size) Object.values(getStarterPlayers(state, u)).forEach((p) => participatedIds.add(p.id));
+      userRoster.forEach((p) => {
+        if (!participatedIds.has(p.id)) return;
+        p.honors = p.honors || [];
+        const titleStr = userStage === 1 ? `${ev.label} 冠军` : `${ev.label} 参赛`;
+        if (!p.honors.some((h) => h.inGame && h.year === ev.year && h.title === titleStr)) {
+          p.honors.push({ year: ev.year, type: userStage === 1 ? hType : 'award', title: titleStr, team: teamName(u), inGame: true });
+        }
+        if (userStage === 1) p.titles = (p.titles || 0) + 1;
+        if (ev.fmvp && ev.fmvp.playerId === p.id) {
+          p.honors.push({ year: ev.year, type: 'award', title: `${ev.label} FMVP`, team: teamName(u), inGame: true });
+        }
+      });
+      // 全队体能恢复（国际赛落幕休整）
+      userRoster.forEach((p) => { p.stamina = clamp(p.stamina + 20, 0, 100); p.form = clamp(p.form, 40, 85); });
+    }
+
+    // 若冠军为游戏内 LPL AI 俱乐部，其队员同样记入冠军荣誉
+    if (ev.championId && ev.championId !== u && (state.rosters[ev.championId] || []).length) {
+      state.rosters[ev.championId].forEach((p) => {
+        if (ev.userParticipated || (ev.lplTeamIds || []).includes(ev.championId)) {
+          p.titles = (p.titles || 0) + 1;
+          p.honors = (p.honors || []).concat([{ year: ev.year, type: hType, title: `${ev.label} 冠军`, team: event.championName, inGame: true }]);
+        }
+      });
+    }
+
+    state.lastIntlEvent = event;
+    state.intlHistory = state.intlHistory || [];
+    state.intlHistory.push({ year: ev.year, type: hType, label: ev.label, championId: event.championId, championName: event.championName, runnerUpName: event.runnerUpName, fmvp: ev.fmvp ? ev.fmvp.name : null, userStage, userStageLabel: userFinishText });
+    state.intlArchive = state.intlArchive || [];
+    const archiveCopy = JSON.parse(JSON.stringify(Object.assign({}, event, { games: [] })));
+    state.intlArchive.push(archiveCopy);
+    if (state.intlArchive.length > 24) state.intlArchive = state.intlArchive.slice(-24);
+
+    // 清理临时挂载
+    ev.teams.forEach((t) => {
+      if (!(state.teams || []).some((x) => x.id === t.id)) {
+        delete state.aiTactics[t.id];
+        delete state.aiChemistry[t.id];
+      }
+    });
+    state.intlLive = null;
+    activateLeague(state);
+
+    addNews(state, 'intl', `【${ev.label}落幕】${event.championName} 击败 ${event.runnerUpName}（${event.finalsScore || '—'}）夺冠${ev.fmvp ? `，FMVP 由 ${ev.fmvp.name} 获得` : ''}。${ev.userParticipated ? `${teamName(u)} 最终成绩：${userFinishText}，赛事奖金 ${event.prize} 万。` : ''}`);
+    checkAchievements(state);
+
+    // 全球总决赛结束后正式进入赛季结算（offseason）
+    let summary = null;
+    if (ev.type === 'worlds' && state.phase === 'playoffs') {
+      summary = endSeason(state, rng);
+    }
+    return { event, seasonSummary: summary, prize: event.prize || 0 };
+  }
+
+  function finishSeasonQuickly(state, rng) {
+    rng = rng || Math.random;
+    if (state.intlLive) {
+      simRestOfIntl(state, rng);
+      const r = finalizeIntlTournament(state, rng);
+      if (state.phase === 'offseason') return state.seasonSummary;
+    }
+    // 推进剩余季后赛 AI 场次直到决赛完成
+    let guard = 0;
+    while (state.phase === 'playoffs' && guard++ < 40) {
+      if (state.intlLive) { simRestOfIntl(state, rng); finalizeIntlTournament(state, rng); break; }
+      const res = advancePlayoffsAI(state, rng, { quickSim: true });
+      if (res.seasonEnded) return state.seasonSummary;
+      // 若用户季后赛还有未打比赛则快速模拟
+      if (state.phase === 'playoffs') {
+        const rIdx = state.playoffs.round;
+        const rd = state.playoffs.rounds[rIdx];
+        let playedAny = false;
+        (rd ? rd.series : []).forEach((s) => {
+          if (!s.played && s.homeId && s.awayId) { simulateAIPlayoffSeries(state, s, rng); playedAny = true; }
+        });
+        if (isRoundComplete(state, rIdx)) finalizePlayoffRoundIfComplete(state, rng);
+        else if (!playedAny) break;
+      }
+    }
+    if (state.phase !== 'offseason' && state.playoffs) endSeason(state, rng);
+    return state.seasonSummary;
+  }
+
+  // 兼容旧脚本：立即同步跑完一届完整的多阶段国际赛并返回完整 event
+  function runIntlTournament(state, type, rng) {
+    rng = rng || Math.random;
+    if (state.intlLive) {
+      simRestOfIntl(state, rng);
+      finalizeIntlTournament(state, rng);
+    }
+    const ev = startIntlTournament(state, type, { rng });
+    if (!ev) return null;
+    simRestOfIntl(state, rng);
+    const res = finalizeIntlTournament(state, rng);
+    return res.event;
   }
 
   // 成就检查：解锁后写入 state.achievements 并发新闻
@@ -1532,7 +2824,10 @@
   /* ======================================================================
      5. 阵容与团队协同
      ====================================================================== */
-  function getRoster(state, teamId) { return state.rosters[teamId] || []; }
+  function getRoster(state, teamId) {
+    if (state && state.intlLive && state.intlLive.rosters && state.intlLive.rosters[teamId]) return state.intlLive.rosters[teamId];
+    return state.rosters[teamId] || [];
+  }
   function getUserRoster(state) { return state.rosters[state.clubId] || []; }
 
   function getStarterPlayers(state, teamId, lineupIds) {
@@ -1547,10 +2842,12 @@
 
   // 穷举最优五人组（10 人以内，5 个位置，复杂度约 3 万次）
   function getBestLineup(state, teamId) {
-    return bestLineupFromPool(getRoster(state, teamId));
+    const t = getTeam(teamId);
+    const noCap = !!(t && t.intl && !t.proxyLpl);
+    return bestLineupFromPool(getRoster(state, teamId), noCap);
   }
 
-  function bestLineupFromPool(roster) {
+  function bestLineupFromPool(roster, noForeignCap) {
     if (!roster || !roster.length) return {};
     const healthy = roster.filter((p) => p.injuryWeeks === 0);
     const pool = healthy.length >= 5 ? healthy : roster.slice();
@@ -1575,8 +2872,8 @@
       candidates.sort((a, b) => scoreMatrix[b][role] - scoreMatrix[a][role]);
       for (const i of candidates) {
         const isF = pool[i].foreign ? 1 : 0;
-        // LPL 上场规则：首发最多同时 2 名外援
-        if (isF && fUsed >= 2) continue;
+        // LPL 上场规则：首发最多同时 2 名外援（国际队不受 LPL 外援名额限制）
+        if (isF && !noForeignCap && fUsed >= 2) continue;
         used[i] = true;
         current[role] = pool[i].id;
         dfs(ri + 1, sc + scoreMatrix[i][role], fUsed + isF);
@@ -1708,9 +3005,10 @@
     if (ps.length < 5) return 55;
     const baseChem = isUser ? state.chemistry : (state.aiChemistry[teamId] || 60);
     let chem = baseChem;
-    // 外援默契规则：上场阵容中外援超过 2 人时，每多 1 人默契 -6（语言与沟通障碍）
+    // 外援默契规则：LPL 队上场阵容中外援超过 2 人时沟通受阻；纯国际队按本土默契对待
+    const tObj = TEAM_MAP[teamId];
     const foreignCount = ps.filter((p) => p.foreign).length;
-    if (foreignCount > 2) chem -= (foreignCount - 2) * 6;
+    if (foreignCount > 2 && !(tObj && tObj.intl && !tObj.proxyLpl)) chem -= (foreignCount - 2) * 6;
     if (isUser && state.lastLineup) {
       let same = 0;
       ROLES.forEach((r) => { if (state.lastLineup[r] && state.lastLineup[r] === ids[r]) same++; });
@@ -1818,6 +3116,9 @@
       ROLES.forEach((r) => { if (map[ids[r]]) players[r] = map[ids[r]]; });
     }
     const tactics = Object.assign({}, opts.tactics || (isUser ? state.tactics : state.aiTactics[teamId]) || { style: 'balanced', tempo: 'standard', focus: 'balanced' });
+    if (!STYLES[tactics.style]) tactics.style = 'balanced';
+    if (!TEMPOS[tactics.tempo]) tactics.tempo = tactics.tempo === 'fast' ? 'aggressive' : tactics.tempo === 'slow' ? 'flexible' : 'standard';
+    if (!FOCUSES[tactics.focus]) tactics.focus = 'balanced';
     const fit = computeTacticFit(state, teamId, tactics, players);
     const playerIds = ROLES.reduce((o, r) => { if (players[r]) o[r] = players[r].id; return o; }, {});
     const synergy = getSynergy(state, teamId, playerIds);
@@ -4791,18 +6092,22 @@
     const standings = getStandings(state);
     const userRow = standings.find((s) => s.teamId === state.clubId) || { rank: state.teams.length };
     const userRank = userRow.rank;
-    let regularEnded = false, qualified = false, seed = null, intlEvent = null;
+    let regularEnded = false, qualified = false, seed = null, intlEvent = null, intlLiveStarted = false;
     if (state.week > totalWeeks) {
       regularEnded = true;
       beginPlayoffs(state);
       qualified = state.playoffs.seeds.includes(state.clubId);
       seed = qualified ? state.playoffs.seeds.indexOf(state.clubId) + 1 : null;
       addNews(state, 'league', `常规赛收官！${teamName(state.playoffs.seeds[0])} 夺得常规赛头名，季后赛六强全部产生。`);
-    } else if (state.year >= 2015 && state.week === Math.round(totalWeeks * 12 / SEASON_WEEKS) && userRank <= 2) {
-      // 国际赛·季中冠军赛（2015 年起设立）：常规赛约 54% 进度处（22 周赛程为第 12 周、11 轮赛后）、联赛排名前 2 获得资格
-      intlEvent = runIntlTournament(state, 'msi', rng);
+    } else if (state.year >= 2015 && !state.intlMsiDone && !state.intlLive && state.week === Math.round(totalWeeks * 12 / SEASON_WEEKS)) {
+      // 季中冠军赛：常规赛约 54% 进度处开启多阶段国际赛；挂起常规赛推进，玩家在国际赛中心逐场或整届打完再继续
+      state.intlMsiDone = true;
+      if (state.leagueTier !== 'secondary') {
+        const live = startIntlTournament(state, 'msi', { rng: rng || Math.random });
+        intlLiveStarted = !!live;
+      }
     }
-    return { standings, userRank, regularEnded, qualified, seed, intlEvent };
+    return { standings, userRank, regularEnded, qualified, seed, intlEvent, intlLiveStarted };
   }
 
   // 奇数队联赛轮空周结算：完成其他 AI 场次、全队休整恢复、推进周次并检查常规赛是否收官
@@ -4834,7 +6139,7 @@
     };
     state.lastWeekReport = weeklyReport;
     const achievementsUnlocked = checkAchievements(state);
-    return { weeklyReport, regularEnded: cal.regularEnded, qualified: cal.qualified, seed: cal.seed, standings: cal.standings, intlEvent: cal.intlEvent, achievementsUnlocked, bye: true };
+    return { weeklyReport, regularEnded: cal.regularEnded, qualified: cal.qualified, seed: cal.seed, standings: cal.standings, intlEvent: cal.intlEvent, intlLiveStarted: cal.intlLiveStarted, intlLive: state.intlLive || null, achievementsUnlocked, bye: true };
   }
 
   function simulateUserRegularWeek(state, rng) {
@@ -4854,6 +6159,11 @@
       trainingReport: pre.trainingReport, financeReport: pre.financeReport,
       eventOutcome: pre.pendingEvent ? resolveEvent(state, { eventId: pre.pendingEvent.eventId, targetId: pre.pendingEvent.targetId }, 0, rng).outcome : null
     }, rng);
+    if (state.intlLive && !state.intlLive.finished) {
+      simRestOfIntl(state, rng || Math.random);
+      finalizeIntlTournament(state, rng || Math.random);
+      report.intlEvent = state.lastIntlEvent;
+    }
     return { pre, series, report };
   }
 
@@ -4931,7 +6241,7 @@
     state.lastWeekReport = weeklyReport;
 
     const achievementsUnlocked = checkAchievements(state);
-    return { weeklyReport, regularEnded: cal.regularEnded, qualified: cal.qualified, seed: cal.seed, standings: cal.standings, intlEvent: cal.intlEvent, achievementsUnlocked };
+    return { weeklyReport, regularEnded: cal.regularEnded, qualified: cal.qualified, seed: cal.seed, standings: cal.standings, intlEvent: cal.intlEvent, intlLiveStarted: cal.intlLiveStarted, intlLive: state.intlLive || null, achievementsUnlocked };
   }
 
   /* ======================================================================
@@ -5051,6 +6361,11 @@
     if (r >= 3) return { advanced: false, seasonEnded: state.phase === 'offseason' };
     if (r === 2) {
       if (!isRoundComplete(state, 2)) return { advanced: false };
+      if (!state.intlWorldsDone && !state.intlLive && state.year >= 2013 && state.leagueTier !== 'secondary') {
+        state.intlWorldsDone = true;
+        const live = startIntlTournament(state, 'worlds', { rng: rng || Math.random });
+        if (live) return { advanced: true, seasonEnded: false, intlLiveStarted: true, waitingForIntl: true };
+      }
       endSeason(state, rng);
       return { advanced: true, seasonEnded: true, summary: state.seasonSummary };
     }
@@ -5091,8 +6406,15 @@
   }
 
   // 推进所有不涉及用户的季后赛进程；若遇到用户未进行的系列赛则停下并返回
-  function advancePlayoffsAI(state, rng) {
+  function advancePlayoffsAI(state, rng, opts) {
     rng = rng || Math.random;
+    if (state.intlLive) {
+      if (opts && opts.quickSim) {
+        finishSeasonQuickly(state, rng);
+        return { seasonEnded: state.phase === 'offseason', summary: state.seasonSummary, waitingForIntl: false };
+      }
+      return { seasonEnded: false, waitingForIntl: true, intlLive: true, waitingForUser: false };
+    }
     if (state.phase === 'offseason') return { seasonEnded: true, summary: state.seasonSummary, waitingForUser: false };
     if (state.phase !== 'playoffs' || !state.playoffs) return { seasonEnded: false, waitingForUser: false };
     let guard = 0;
@@ -5112,6 +6434,7 @@
         recoverAITeams(state, 2);
         const res = finalizePlayoffRoundIfComplete(state, rng);
         if (res.seasonEnded) return { seasonEnded: true, summary: state.seasonSummary, waitingForUser: false };
+        if (res.waitingForIntl) return { seasonEnded: false, waitingForIntl: true, intlLiveStarted: true, intlLive: true, waitingForUser: false };
         if (res.advanced) continue;
       } else {
         round.series.forEach((s) => {
@@ -5179,6 +6502,11 @@
 
   function endSeason(state, rng) {
     rng = rng || Math.random;
+    if (state.intlLive) {
+      simRestOfIntl(state, rng);
+      finalizeIntlTournament(state, rng);
+      if (state.phase === 'offseason' && state.seasonSummary) return state.seasonSummary;
+    }
     if (state.phase === 'offseason' && state.seasonSummary) return state.seasonSummary;
     const playoffs = state.playoffs;
     if (!playoffs) return null;
@@ -5272,17 +6600,12 @@
     if (championId === state.clubId) {
       addHonor(state, state.year || ERA_YEAR, 'lpl', `${getLeague(state).name} 总冠军`);
     }
-    // 国际赛·全球总决赛：常规赛积分前 4 名获得参赛资格
-    if (state.mode === 'custom' && state.leagueTier === 'secondary') {
+    // 全球总决赛战报并入赛季总结（由季后赛后的多阶段 Worlds 产生）
+    const lastEv = state.lastIntlEvent;
+    if (lastEv && lastEv.year === state.year && lastEv.type === 'worlds') {
+      summary.intl = { type: 'worlds', name: lastEv.name, championName: lastEv.championName, userStage: lastEv.userStage, userFinishText: lastEv.userFinishText, userScore: lastEv.userScore, userOppId: lastEv.userOppId, fmvp: lastEv.fmvp ? lastEv.fmvp.name : null };
+    } else if (state.mode === 'custom' && state.leagueTier === 'secondary') {
       addNews(state, 'intl', `【国际赛】次级联赛队伍暂无全球总决赛参赛席位，冲击 LPL 后再战世界之巅。`);
-    } else if ((playoffs.regularOrder || []).slice(0, 4).includes(state.clubId)) {
-      const worldsRes = runIntlTournament(state, 'worlds', rng);
-      if (worldsRes) {
-        summary.intl = { type: 'worlds', name: worldsRes.name, championName: worldsRes.championName, userStage: worldsRes.userStage, userScore: worldsRes.userScore, userOppId: worldsRes.userOppId };
-      }
-    } else {
-      const champ4 = (playoffs.regularOrder || []).slice(0, 4).map((id) => teamName(id)).join('、');
-      addNews(state, 'intl', `【国际赛】${champ4} 将代表赛区出征全球总决赛，俱乐部遗憾未能获得席位。`);
     }
     checkAchievements(state);
     state.history.push({
@@ -5745,8 +7068,15 @@
       addNews(state, 'transfer', `【外援流动】${returnedKr} 名未签约外援候选结束试训返回原赛区，自由市场持续以本土选手为主。`);
     }
 
-    // 8) AI 阵容补全、状态重置
+    // 8) AI 阵容补全、状态重置 + 生涯库按新年份刷新（历史履历与荣誉随年份扩展）
     refillAIRosters(state, rng, used);
+    if (global.RiftPlayerLore) {
+      TEAMS.forEach((t) => { getRoster(state, t.id).forEach((p) => global.RiftPlayerLore.applyToPlayer(p, state.year)); });
+      (state.freeAgents || []).forEach((p) => global.RiftPlayerLore.applyToPlayer(p, state.year));
+      applyOriginsToAll(state);
+    }
+    state.intlMsiDone = false;
+    state.intlWorldsDone = false;
     TEAMS.forEach((t) => {
       if (t.id === user) return;
       getRoster(state, t.id).forEach((p) => {
@@ -6276,6 +7606,9 @@
     makeOperationsState, ensureOperations, getSponsor, sponsorClauseActive, getSponsorWeekly,
     getSalaryCap, setSponsor, runSocialAction, rollPlayerDemand, resolveDemand,
     retirementAssessment, retirePlayer, runOffseasonRetirements, proYearsFor, postCareerFor,
+    startIntlTournament, createIntlTournament, getActiveIntlStage, getNextIntlUserMatch, getNextUserMatchAnywhere, prepareIntlUserMatch,
+    recordIntlUserSeries, quickSimIntlMatch, advanceIntlAI, simIntlStage, simRestOfIntl, finalizeIntlTournament,
+    finishSeasonQuickly, intlUserEliminated,
     applyOrigin, applyOriginsToAll, ensureKoreanFreeAgents, krImportTargetForYear,
     // 俱乐部辅助
     getBoardMood, getRosterSummary, getSquadRadar, getSquadDiagnosis, computeFinancesProjection,

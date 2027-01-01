@@ -161,125 +161,368 @@
     return shell({ kicker: 'STARTING LINEUP', title: `更换${D.ROLE_META[role].name}首发`, body, foot: `<button class="btn ghost" data-action="closeModal">取消</button>` });
   }
 
-  function playerDetailModal(S, pid) {
-    const roster = E.getUserRoster(S);
-    const p = roster.find((x) => x.id === pid);
-    if (!p) return '';
-    const isStarter = Object.values(S.lineup || {}).includes(p.id);
-    const starterRole = D.ROLES.find((r) => S.lineup[r] === p.id);
-    const fm = formMeta(p.form);
-    const trait = D.TRAITS[p.trait] || D.TRAITS.none;
-    const opts = E.getRenewalOptions(S, p);
-    const stats = S.seasonStats[p.id];
-    const buyout = Math.round(p.salary * p.contractYears * 0.35);
-    const attrs = ['mech', 'lane', 'fight', 'macro', 'consistency', 'leadership'].map((a) => {
-      const v = p.attrs[a];
-      const tone = v >= 82 ? 'good' : v >= 70 ? 'mid' : 'bad';
-      return `<div class="pd-attr"><span>${U.attrName(a)} <small>${D.ATTR_META[a].en}</small></span>${bar(v, tone)}<b>${v.toFixed(0)}</b></div>`;
-    }).join('');
-    const renewBtns = opts.map((o) => `<button class="renew-btn" data-action="renewPlayer" data-pid="${p.id}" data-years="${o.years}" ${!o.willing ? 'disabled' : ''}>
-        <strong>续约 ${o.years} 年</strong><span>年薪 ${fmt(o.salary)} 万</span><small>${o.years === 1 ? '短约灵活' : o.years === 2 ? '标准合同' : '长约锁定'}</small>
-      </button>`).join('');
+  /* ==========================================================================
+     全场景选手档案 · 荣誉墙 · 生涯时间线 · 国际赛多阶段战报
+     ========================================================================== */
+  const L = global.RiftPlayerLore || null;
+
+  function registerTeamsWithIntl(S, extraTeams) {
+    const list = (S && S.teams ? S.teams.slice() : []).concat(S && S.intlLive ? S.intlLive.teams : []);
+    (extraTeams || []).forEach((t) => { if (t && !list.some((x) => x.id === t.id)) list.push(t); });
+    U.registerTeams(list.map((t) => Object.assign({}, t, {
+      code: t.code || t.id, en: t.en || String(t.name || t.id).toUpperCase(),
+      glyph: t.glyph || String(t.code || t.name || '?').charAt(0),
+      colors: t.colors || { primary: '#475569', secondary: '#1e293b' },
+      year: t.year || (S && S.year) || null
+    })));
+  }
+
+  function findPlayerAnywhere(S, pid, name) {
+    if (!S) return { p: null, teamId: null };
+    const check = (arr, tid) => {
+      if (!Array.isArray(arr)) return null;
+      let found = pid ? arr.find((x) => x && x.id === pid) : null;
+      if (!found && name) found = arr.find((x) => x && x.name === name);
+      return found ? { p: found, teamId: tid || found.teamId || null } : null;
+    };
+    let r = check(E.getUserRoster(S), S.clubId); if (r) return r;
+    for (const tid of Object.keys(S.rosters || {})) {
+      r = check(S.rosters[tid], tid); if (r) return r;
+    }
+    r = check(S.freeAgents, null); if (r) return r;
+    if (S.intlLive && S.intlLive.rosters) {
+      for (const tid of Object.keys(S.intlLive.rosters)) {
+        r = check(S.intlLive.rosters[tid], tid); if (r) return r;
+      }
+    }
+    r = check(S.youthSquad, S.clubId); if (r) return r;
+    return { p: null, teamId: null };
+  }
+
+  const _loreRoleCache = {};
+  function guessRoleFromRosters(name) {
+    if (!name) return 'MID';
+    if (_loreRoleCache[name]) return _loreRoleCache[name];
+    const cn = L ? L.canon(name) : name;
+    let found = null;
+    const walk = (obj, depth) => {
+      if (found || !obj || typeof obj !== 'object' || depth > 6) return;
+      if ('TOP' in obj || 'MID' in obj) {
+        for (const r of D.ROLES) {
+          if (obj[r] && typeof obj[r] === 'string') {
+            if (obj[r] === name || (L && L.canon(obj[r]) === cn)) { found = r; return; }
+          }
+        }
+        return;
+      }
+      const keys = Object.keys(obj);
+      for (const k of keys) { walk(obj[k], depth + 1); if (found) return; }
+    };
+    try { if (global.RiftRosters && global.RiftRosters.rosters) walk(global.RiftRosters.rosters, 0); } catch (e) { /* noop */ }
+    try { if (!found && global.RiftIntlRosters && global.RiftIntlRosters.data) walk(global.RiftIntlRosters.data, 0); } catch (e) { /* noop */ }
+    _loreRoleCache[name] = found || 'MID';
+    return _loreRoleCache[name];
+  }
+
+  function mergedHonors(p, name, year) {
+    const limit = (year || (S_yearSafe(year))) + 1;
+    const realHs = L ? L.honorsFor(name, limit) : [];
+    const inGame = (p && p.honors ? p.honors : []).filter((h) => h.inGame || !L);
+    const out = [];
+    const seen = {};
+    realHs.concat(inGame).forEach((h) => {
+      const key = h.type === 'award' ? `${h.year}|award|${h.title}` : `${h.year}|${h.type}`;
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push(Object.assign({}, h));
+    });
+    out.sort((a, b) => b.year - a.year || (a.type === 'worlds' ? -1 : 0));
+    return out;
+  }
+  function S_yearSafe(y) { return y || 2026; }
+
+  function honorSummaryOf(hs) {
+    const s = { worlds: 0, msi: 0, league: 0, fmvp: 0, awards: 0 };
+    hs.forEach((h) => {
+      if (h.type === 'worlds') s.worlds++;
+      else if (h.type === 'msi' || h.type === 'msc') s.msi++;
+      else if (h.type === 'league') s.league++;
+      else if (/FMVP/i.test(h.title)) s.fmvp++;
+      else s.awards++;
+    });
+    return s;
+  }
+
+  function honorWallHTML(hs) {
+    const s = honorSummaryOf(hs);
+    const tile = (num, label, cls) => `<div class="hw-tile ${num ? '' : 'zero'} ${cls || ''}"><b>${num}</b><span>${label}</span></div>`;
+    const chips = hs.length ? hs.map((h) => {
+      const meta = h.type === 'worlds' ? ['S 冠', 'w'] : h.type === 'msi' || h.type === 'msc' ? [/季中杯|MSC/i.test(h.title) ? 'MSC' : 'MSI', 'm'] : h.type === 'league' ? ['联赛冠军', 'l'] : /FMVP/i.test(h.title) ? ['FMVP', 'f'] : ['荣誉', 'a'];
+      return `<span class="hw-chip hw-${meta[1]}" title="${esc((h.team || '') + ' · ' + h.title)}"><i>${meta[0]}</i>${esc(h.title)}</span>`;
+    }).join('') : `<div class="empty-inline">${icon('medal', 14)} 暂无正式冠军荣誉记录，未来仍有机会书写传奇。</div>`;
+    return `<div class="honor-wall">
+      <div class="hw-tiles">
+        ${tile(s.worlds, 'S 赛世界冠军', 'worlds')}${tile(s.msi, 'MSI / 季中杯冠军', 'msi')}${tile(s.league, '联赛冠军', 'league')}${tile(s.fmvp, 'FMVP', 'fmvp')}${tile(s.awards, '其他成绩荣誉', 'award')}
+      </div>
+      <div class="hw-chips">${chips}</div>
+    </div>`;
+  }
+
+  function careerTimelineHTML(S, name, year) {
+    if (!L) return '';
+    const limit = (year || 2026) + 1;
+    const raw = L.careerFor(name, limit).slice().sort((a, b) => a.year - b.year);
+    // 对同年两段不同队伍（如春季在 A、夏季转会 B）保持独立行展示
+    const segsClean = [];
+    raw.forEach((c) => {
+      const shortName = String(c.label || c.name || c.code || '').split('（')[0];
+      const last = segsClean[segsClean.length - 1];
+      if (last && last.code === c.code && last.region === c.region && last.note === c.note && c.year === last.to + 1) {
+        last.to = c.year;
+        (c.events || []).forEach((ev) => { if (last.events.indexOf(ev) < 0) last.events.push(ev); });
+      } else {
+        segsClean.push({ from: c.year, to: c.year, code: c.code || shortName, label: shortName, fullLabel: c.label || c.name || shortName, region: c.region || 'LPL', note: c.note || '', events: (c.events || []).slice(), teamId: c.teamId || null });
+      }
+    });
+    if (!segsClean.length) return `<div class="empty-inline">${icon('clock', 14)} 暂无该选手的真实俱乐部履历记录（游戏内生涯见下方）。</div>`;
+    return `<div class="ct-list">${segsClean.slice().reverse().map((s) => `<div class="ct-row">
+      <div class="ct-year">${s.from === s.to ? s.from : `${s.from}–${s.to}`}</div>
+      <div class="ct-body">
+        <div class="ct-head"><strong title="${esc(s.fullLabel)}">${esc(s.code)}</strong><span class="ct-full">${esc(s.label)}</span><span class="pill subtle sm">${esc(s.region)}</span>${s.note ? `<span class="ct-note">${esc(s.note)}</span>` : ''}</div>
+        ${s.events.length ? `<div class="ct-events">${s.events.map((e) => `<span class="ev-pill ev-${e === 'S赛' ? 's' : 'm'}">${e} 出场</span>`).join('')}</div>` : ''}
+      </div>
+    </div>`).join('')}</div>`;
+  }
+
+  function gameCareerHTML(S, p) {
+    const career = (p && p.career) || [];
+    if (!career.length) return '';
+    return `<div class="game-career-table"><div class="al-label" style="margin:10px 0 6px">游戏内赛季履历（本存档）</div><div class="table-wrap"><table class="career-table"><thead><tr><th>赛季</th><th>球队</th><th>出场</th><th>战绩</th><th>MVP</th><th>场均评分</th></tr></thead><tbody>${career.slice().reverse().map((c) => {
+      const tm = c.teamId ? U.TEAM_INDEX[c.teamId] : null;
+      return `<tr><td class="num">S${c.season} · ${c.year}</td><td>${tm ? esc(tm.name) : '自由球员'}</td><td class="num">${c.games}</td><td class="num">${c.wins} 胜</td><td class="num">${c.mvps ? '×' + c.mvps : '—'}</td><td class="num">${c.avg ? c.avg.toFixed(2) : '—'}</td></tr>`;
+    }).join('')}</tbody></table></div></div>`;
+  }
+
+  function lorePanelsHTML(S, p, name) {
+    const year = (S && S.year) || (p && p.birthYear ? new Date().getFullYear() : 2026);
+    const hs = mergedHonors(p, name, S ? S.year : year);
+    const careerRows = L ? L.careerFor(name, (S && S.year || 2026) + 1) : [];
+    const hsSum = honorSummaryOf(hs);
+    // 游戏内严格按当前年份截断生成简介，避免手写简介剧透未来年份的冠军
+    let bio = '';
+    if (S && L) {
+      const clubNames = [];
+      careerRows.forEach((c) => { const n = String(c.code || c.label).split('（')[0]; if (clubNames.indexOf(n) < 0) clubNames.push(n); });
+      const bits = [`职业生涯始于 ${L.debutYearFor(name) || (careerRows[0] && careerRows[0].year) || '—'} 年`];
+      if (clubNames.length) bits.push(`先后效力于 ${clubNames.slice(0, 6).join('、')}${clubNames.length > 6 ? ' 等战队' : ''}`);
+      const titles = [];
+      if (hsSum.worlds) titles.push(`${hsSum.worlds} 次全球总决赛冠军`);
+      if (hsSum.msi) titles.push(`${hsSum.msi} 次季中冠军赛冠军`);
+      if (hsSum.league) titles.push(`${hsSum.league} 次联赛冠军`);
+      if (titles.length) bits.push(`截至 ${S.year} 赛季前已累计夺得 ${titles.join('、')}`);
+      else bits.push(`截至 ${S.year} 赛季仍在为冠军奖杯冲击`);
+      bio = bits.join('，') + '。';
+    } else if (L) {
+      bio = L.bioFor(name) || '';
+    }
+    return `<div class="pd-lore-full">
+      <div class="pd-box">
+        <div class="pd-box-head"><span>${icon('medal', 15)} 荣誉墙</span><small>${careerRows.length ? `生涯 ${careerRows[careerRows.length - 1].year - careerRows[0].year + 1} 年 · ` : ''}冠军与 FMVP 履历统计</small></div>
+        ${honorWallHTML(hs)}
+      </div>
+      <div class="pd-box">
+        <div class="pd-box-head"><span>${icon('book', 15)} 真实职业经历</span><small>${L ? `出道年份 ${L.debutYearFor(name) || (careerRows[0] && careerRows[0].year) || '—'}` : ''}</small></div>
+        ${bio ? `<p class="pd-bio">${esc(bio)}</p>` : ''}
+        ${careerTimelineHTML(S, name, S ? S.year : null)}
+        ${gameCareerHTML(S, p)}
+      </div>
+    </div>`;
+  }
+
+  function playerDetailModal(S, pid, name) {
+    const found = findPlayerAnywhere(S, pid, name);
+    const p = found.p;
+    const displayName = p ? p.name : (name || '');
+    if (!displayName) return '';
+    const year = (S && S.year) || D.DEFAULT_START_YEAR || 2024;
+
+    // —— 本队球员：保留完整续约/首发/退役/解约管理功能，并补充荣誉墙与真实时间线 ——
+    if (p && S && E.getUserRoster(S).some((x) => x.id === p.id)) {
+      const roster = E.getUserRoster(S);
+      const isStarter = Object.values(S.lineup || {}).includes(p.id);
+      const starterRole = D.ROLES.find((r) => S.lineup[r] === p.id);
+      const fm = formMeta(p.form);
+      const trait = D.TRAITS[p.trait] || D.TRAITS.none;
+      const opts = E.getRenewalOptions(S, p);
+      const stats = S.seasonStats[p.id];
+      const buyout = Math.round(p.salary * p.contractYears * 0.35);
+      const attrs = ['mech', 'lane', 'fight', 'macro', 'consistency', 'leadership'].map((a) => {
+        const v = p.attrs[a];
+        const tone = v >= 82 ? 'good' : v >= 70 ? 'mid' : 'bad';
+        return `<div class="pd-attr"><span>${U.attrName(a)} <small>${D.ATTR_META[a].en}</small></span>${bar(v, tone)}<b>${v.toFixed(0)}</b></div>`;
+      }).join('');
+      const renewBtns = opts.map((o) => `<button class="renew-btn" data-action="renewPlayer" data-pid="${p.id}" data-years="${o.years}" ${!o.willing ? 'disabled' : ''}>
+          <strong>续约 ${o.years} 年</strong><span>年薪 ${fmt(o.salary)} 万</span><small>${o.years === 1 ? '短约灵活' : o.years === 2 ? '标准合同' : '长约锁定'}</small>
+        </button>`).join('');
+      const loreBox = lorePanelsHTML(S, p, displayName);
+      const body = `<div class="pd-head">
+          <div class="pd-id">${avatar(p, 64)}<div><div class="pd-name"><h3>${esc(p.name)}</h3>${ovrBadge(p.ovr)}</div><p>${D.ROLE_META[p.role].name} · ${p.age} 岁 · 潜力 ${p.potential} · 身价 ${fmt(p.value)} 万</p></div></div>
+          <div class="pd-tags">
+            ${isStarter ? `<span class="pill gold">${roleBadge(starterRole, { short: true })} 当前首发</span>` : '<span class="pill subtle">替补席</span>'}
+            ${p.contractYears <= 1 ? `<span class="pill warn">合同年 · 赛季末到期</span>` : `<span class="pill subtle">合同剩 ${p.contractYears} 年</span>`}
+            ${p.injuryWeeks > 0 ? `<span class="pill loss">伤停 ${p.injuryWeeks} 场</span>` : ''}
+            ${U.originTag(p) ? `<span class="pill subtle">${U.originTag(p)}</span>` : ''}
+          </div>
+        </div>
+        <div class="pd-grid">
+          <div class="pd-col">
+            <div class="pd-box"><div class="pd-box-head"><span>能力属性</span><small>综合能力 ${p.ovr} · 潜力上限 ${p.potential}</small></div><div class="pd-attrs">${attrs}</div></div>
+            <div class="pd-box">
+              <div class="pd-box-head"><span>竞技状态</span></div>
+              <div class="pd-state">
+                <div><span>状态</span><b class="f-${fm.cls}">${fm.arrow} ${Math.round(p.form)} · ${fm.label}</b></div>
+                <div><span>士气</span>${bar(p.morale, U.moraleTone(p.morale))}<b>${Math.round(p.morale)}</b></div>
+                <div><span>体能</span>${bar(p.stamina, V.valTone(p.stamina))}<b>${Math.round(p.stamina)}</b></div>
+              </div>
+              <p class="pd-note">状态影响实战评分约 ±4.5；士气约 ±2；体能低于 70 后每点额外扣分。</p>
+            </div>
+            <div class="pd-box">
+              <div class="pd-box-head"><span>选手特质与招牌英雄池</span></div>
+              <div class="pd-trait"><span class="trait-glyph">${esc(trait.glyph)}</span><div><strong>${esc(trait.name)}</strong><p>${esc(trait.desc)}</p></div></div>
+              <div class="pd-champs">${(p.champs || []).map((c) => `<span class="champ-chip">${esc(c)}</span>`).join('')}</div>
+            </div>
+          </div>
+          <div class="pd-col">
+            <div class="pd-box">
+              <div class="pd-box-head"><span>合同与薪资</span></div>
+              <div class="pd-contract">
+                <div><span>合同年限</span><b>${p.contractYears} 年</b></div><div><span>年薪</span><b>${fmt(p.salary)} 万</b></div>
+                <div><span>市场身价</span><b>${fmt(p.value)} 万</b></div><div><span>期望年薪</span><b>${fmt(E.expectedSalary(p))} 万</b></div>
+                <div><span>注册归属</span><b>${esc(U.originLabel(p))}</b></div><div><span>外援名额</span><b>${p.foreign && !p.localStatus ? '占用（首发上限 2 名）' : '不占用'}</b></div>
+              </div>
+              <div class="pd-renew-title">续约报价 <small>${p.morale < 38 ? '士气不足，球员拒绝谈判' : '点击报价即生效'}</small></div>
+              <div class="renew-grid">${renewBtns}</div>
+            </div>
+            <div class="pd-box">
+              <div class="pd-box-head"><span>本赛季联赛数据</span></div>
+              ${stats && stats.games ? `<div class="pd-season"><div><span>出场</span><b>${stats.games}</b></div><div><span>K / D / A</span><b>${stats.kills} / ${stats.deaths} / ${stats.assists}</b></div><div><span>场均评分</span><b>${(stats.ratingSum / stats.games).toFixed(2)}</b></div><div><span>MVP 次数</span><b>${stats.mvps}</b></div></div>` : `<div class="empty-inline">${icon('info', 15)} 本赛季联赛尚未出场。</div>`}
+            </div>
+            ${(() => {
+              const ra = E.retirementAssessment(S, p);
+              const tone = ra.level === 'imminent' ? 'bad' : ra.level === 'high' ? 'mid' : 'good';
+              return `<div class="pd-box retire-box r-${ra.level}">
+                <div class="pd-box-head"><span>生涯规划 · 退役倾向</span><small>概率 ${Math.round(ra.probability * 100)}%</small></div>
+                <div class="pd-retire-meter"><b>${esc(ra.label)}</b>${bar(Math.min(100, ra.score), tone)}</div>
+                <div class="pd-career-facts"><span>巅峰 <b>${ra.peakOvr}</b></span><span>征战 <b>${ra.proYears}</b> 季</span><span>冠军 <b>${p.titles || 0}</b></span></div>
+                ${p.age >= 24 ? `<button class="btn ghost sm" style="margin-top:8px" data-action="negotiateRetire" data-pid="${p.id}" ${roster.length <= D.MIN_ROSTER ? 'disabled' : ''}>${icon('shield', 14)} 商议提前退役</button>` : ''}
+              </div>`;
+            })()}
+            <div class="pd-box danger-zone">
+              <div class="pd-box-head"><span>合同操作</span></div>
+              <p class="pd-note">买断费 <b>${fmt(buyout)} 万</b>（剩余薪资 35%），大名单至少保留 5 人。</p>
+              <button class="btn ghost sm danger" data-action="releasePlayer" data-pid="${p.id}">${icon('trash', 14)} 买断并解约</button>
+            </div>
+          </div>
+        </div>
+        ${loreBox}`;
+      const foot = `<button class="btn ghost" data-action="closeModal">关闭</button>
+        ${!isStarter && p.injuryWeeks === 0 ? `<button class="btn primary" data-action="startSub" data-pid="${p.id}">${icon('arrowUp', 15)} 设为首发（${D.ROLE_META[p.role].name}）</button>` : ''}`;
+      return shell({ kicker: 'PLAYER PROFILE · 生涯全档案', title: '选手详情', body, foot, bodyCls: 'player-modal-body' });
+    }
+
+    // —— 通用只读档案（转会市场 / 对手 / 国际赛 / 自由人 / 开局历史选手 / 纯 lore）——
+    const role = p ? p.role : guessRoleFromRosters(displayName);
+    const roleMeta = D.ROLE_META[role] || D.ROLE_META.MID;
+    const nat = p && p.nat ? p.nat : (L ? L.natFor(displayName) : 'CN');
+    const proxyP = p || { name: displayName, nat, foreign: nat !== 'CN' && nat !== 'TW' };
+    const birth = L ? L.birthYearFor(displayName) : null;
+    const age = p ? p.age : (birth ? Math.max(15, year - birth) : null);
+    const clubTeam = found.teamId && U.TEAM_INDEX[found.teamId] ? U.TEAM_INDEX[found.teamId] : null;
+    const champs = (p && p.champs && p.champs.length ? p.champs : (L ? L.champsFor(displayName, role) : [])).slice(0, 4);
+    const hs = mergedHonors(p, displayName, year);
+    const summary = honorSummaryOf(hs);
+    let curTeamName = clubTeam ? clubTeam.name : '';
+    if (!curTeamName && S) {
+      for (const tid of Object.keys(S.rosters || {})) {
+        if ((S.rosters[tid] || []).some((x) => x.id === (p && p.id))) { curTeamName = U.TEAM_INDEX[tid] ? U.TEAM_INDEX[tid].name : tid; break; }
+      }
+    }
+    let bio = (p && p.bio) || (L ? L.bioFor(displayName) : '') || '';
+    if (S && L) {
+      const cr = L.careerFor(displayName, year + 1);
+      if (cr.length) {
+        const cns = []; cr.forEach((c) => { const n = String(c.code || c.label).split('（')[0]; if (cns.indexOf(n) < 0) cns.push(n); });
+        const sm = summary; const tt = [];
+        if (sm.worlds) tt.push(`${sm.worlds} 次 S 冠`); if (sm.msi) tt.push(`${sm.msi} 次 MSI 冠军`); if (sm.league) tt.push(`${sm.league} 次联赛冠军`);
+        bio = `职业生涯始于 ${L.debutYearFor(displayName) || cr[0].year} 年，曾效力 ${cns.slice(0, 5).join('、')}${cns.length > 5 ? ' 等队' : ''}${tt.length ? '；生涯荣誉包括 ' + tt.join('、') : ''}（统计截至 ${year} 赛季）。`;
+      } else bio = '';
+    }
+    const attrsHtml = p && p.attrs ? `<div class="pd-box"><div class="pd-box-head"><span>能力属性</span><small>综合能力 ${p.ovr} · 潜力上限 ${p.potential}</small></div><div class="pd-attrs">${['mech', 'lane', 'fight', 'macro', 'consistency', 'leadership'].map((a) => {
+      const v = p.attrs[a]; if (v == null) return '';
+      return `<div class="pd-attr"><span>${U.attrName(a)}</span>${bar(v, v >= 82 ? 'good' : v >= 70 ? 'mid' : 'bad')}<b>${Math.round(v)}</b></div>`;
+    }).join('')}</div></div>` : '';
+
+    let offerBtn = '';
+    if (p && S) {
+      const isFreeAgent = (S.freeAgents || []).some((x) => x.id === p.id);
+      const isOtherClub = Object.keys(S.rosters || {}).some((tid) => tid !== S.clubId && (S.rosters[tid] || []).some((x) => x.id === p.id));
+      if (isFreeAgent || isOtherClub) {
+        try {
+          const ask = E.getTransferAsk(S, p);
+          if (ask && ask.status !== 'locked' && typeof ask.price === 'number') {
+            offerBtn = `<button class="btn primary" data-action="openOffer" data-pid="${esc(p.id)}">${icon('transfer', 15)} 洽谈转会（要价 ${ask.status === 'free' ? '自由身' : fmt(ask.price) + ' 万'}）</button>`;
+          }
+        } catch (e) { /* 转会窗/非LPL状态不可报价时不显示 */ }
+      }
+    }
+
+    const intlStat = S && S.intlLive && p && S.intlLive.playerStats ? S.intlLive.playerStats[p.id] : null;
     const body = `<div class="pd-head">
-        <div class="pd-id">${avatar(p, 64)}<div><div class="pd-name"><h3>${esc(p.name)}</h3>${ovrBadge(p.ovr)}</div><p>${D.ROLE_META[p.role].name} · ${p.age} 岁 · 潜力 ${p.potential} · 身价 ${fmt(p.value)} 万</p></div></div>
+        <div class="pd-id">${avatar(p || { id: 'lore_' + displayName, name: displayName, role }, 68)}
+          <div>
+            <div class="pd-name"><h3>${esc(displayName)}</h3>${p ? ovrBadge(p.ovr) : ''}</div>
+            <p>${roleMeta.name}${age != null ? ` · ${age} 岁` : ''}${p ? ` · 潜力 ${p.potential} · 身价 ${fmt(p.value || 0)} 万` : ' · 真实选手生涯档案'}${birth ? ` · 出生于 ${birth} 年` : ''}</p>
+          </div>
+        </div>
         <div class="pd-tags">
-          ${isStarter ? `<span class="pill gold">${roleBadge(starterRole, { short: true })} 当前首发</span>` : '<span class="pill subtle">替补席</span>'}
-          ${p.contractYears <= 1 ? `<span class="pill warn">合同年 · 赛季末到期</span>` : `<span class="pill subtle">合同剩 ${p.contractYears} 年</span>`}
-          ${p.injuryWeeks > 0 ? `<span class="pill loss">伤停 ${p.injuryWeeks} 场</span>` : ''}
-          ${U.originTag(p) ? `<span class="pill subtle">${U.originTag(p)}</span>` : ''}
+          ${curTeamName ? `<span class="pill gold">${icon('shield', 13)} ${esc(curTeamName)}</span>` : `<span class="pill subtle">自由球员 / 历史选手</span>`}
+          <span class="pill subtle">${esc(U.originLabel(proxyP))}</span>
+          ${summary.worlds ? `<span class="pill gold">S 冠 ×${summary.worlds}</span>` : ''}
+          ${summary.msi ? `<span class="pill subtle">MSI ×${summary.msi}</span>` : ''}
+          ${summary.fmvp ? `<span class="pill warn">FMVP ×${summary.fmvp}</span>` : ''}
         </div>
       </div>
-      <div class="pd-grid">
+      <div class="pd-two-col">
         <div class="pd-col">
+          ${attrsHtml}
           <div class="pd-box">
-            <div class="pd-box-head"><span>能力属性</span><small>综合能力 ${p.ovr} · 潜力上限 ${p.potential}</small></div>
-            <div class="pd-attrs">${attrs}</div>
+            <div class="pd-box-head"><span>招牌英雄池</span><small>按场上位置校验</small></div>
+            <div class="pd-champs">${champs.map((c, i) => `<span class="champ-chip ${i === 0 ? 'sig' : ''}">${i === 0 ? '★ ' : ''}${esc(c)}</span>`).join('')}</div>
+            ${bio ? `<p class="pd-bio" style="margin-top:10px">${esc(bio)}</p>` : ''}
           </div>
-          <div class="pd-box">
-            <div class="pd-box-head"><span>竞技状态</span></div>
-            <div class="pd-state">
-              <div><span>状态</span><b class="f-${fm.cls}">${fm.arrow} ${Math.round(p.form)} · ${fm.label}</b></div>
-              <div><span>士气</span>${bar(p.morale, U.moraleTone(p.morale))}<b>${Math.round(p.morale)}</b></div>
-              <div><span>体能</span>${bar(p.stamina, V.valTone(p.stamina))}<b>${Math.round(p.stamina)}</b></div>
-            </div>
-            <p class="pd-note">状态影响实战评分约 ±4.5；士气约 ±2；体能低于 70 后每点额外扣分。士气低于 38 会拒绝续约谈判。</p>
-          </div>
-          <div class="pd-box">
-            <div class="pd-box-head"><span>选手特质与英雄池</span></div>
-            <div class="pd-trait"><span class="trait-glyph">${esc(trait.glyph)}</span><div><strong>${esc(trait.name)}</strong><p>${esc(trait.desc)}</p></div></div>
-            <div class="pd-champs">${p.champs.map((c) => `<span class="champ-chip">${esc(c)}</span>`).join('')}</div>
-          </div>
+          ${p && p.contractYears != null ? `<div class="pd-box"><div class="pd-box-head"><span>合同与市场信息</span></div><div class="pd-contract">
+            <div><span>年薪</span><b>${fmt(p.salary || 0)} 万</b></div><div><span>剩余合同</span><b>${p.contractYears} 年</b></div>
+            <div><span>市场身价</span><b>${fmt(p.value || 0)} 万</b></div><div><span>外援身份</span><b>${proxyP.foreign && !proxyP.localStatus ? '占用名额' : '本土/不占'}</b></div>
+          </div></div>` : ''}
+          ${intlStat ? `<div class="pd-box"><div class="pd-box-head"><span>本届国际赛数据</span></div><div class="pd-season">
+            <div><span>出场</span><b>${intlStat.games}</b></div><div><span>胜率</span><b>${intlStat.games ? Math.round(intlStat.wins / intlStat.games * 100) : 0}%</b></div>
+            <div><span>K / D / A</span><b>${intlStat.kills} / ${intlStat.deaths} / ${intlStat.assists}</b></div><div><span>场均评分</span><b>${intlStat.games ? (intlStat.ratingSum / intlStat.games).toFixed(2) : '—'}</b></div>
+          </div></div>` : ''}
         </div>
         <div class="pd-col">
           <div class="pd-box">
-            <div class="pd-box-head"><span>合同与薪资</span></div>
-            <div class="pd-contract">
-              <div><span>合同年限</span><b>${p.contractYears} 年</b></div>
-              <div><span>年薪</span><b>${fmt(p.salary)} 万</b></div>
-              <div><span>市场身价</span><b>${fmt(p.value)} 万</b></div>
-              <div><span>期望年薪</span><b>${fmt(E.expectedSalary(p))} 万</b></div>
-              <div><span>注册归属</span><b>${esc(U.originLabel(p))}</b></div>
-              <div><span>外援名额</span><b>${p.foreign ? '占用（首发上限 2 名）' : '不占用'}</b></div>
-            </div>
-            <div class="pd-renew-title">续约报价 <small>${p.morale < 38 ? '士气不足，球员拒绝谈判' : '球员愿意听取报价，点击即生效'}</small></div>
-            <div class="renew-grid">${renewBtns}</div>
+            <div class="pd-box-head"><span>${icon('medal', 15)} 荣誉墙</span><small>真实冠军 / FMVP / 游戏内荣誉合并统计</small></div>
+            ${honorWallHTML(hs)}
           </div>
           <div class="pd-box">
-            <div class="pd-box-head"><span>本赛季数据</span></div>
-            ${stats && stats.games ? `<div class="pd-season">
-              <div><span>出场</span><b>${stats.games}</b></div>
-              <div><span>K / D / A</span><b>${stats.kills} / ${stats.deaths} / ${stats.assists}</b></div>
-              <div><span>场均评分</span><b>${(stats.ratingSum / stats.games).toFixed(2)}</b></div>
-              <div><span>MVP 次数</span><b>${stats.mvps}</b></div>
-            </div>` : `<div class="empty-inline">${icon('info', 15)} 本赛季尚未出场，数据会在正式比赛后累计。</div>`}
-            <div class="pd-career">
-              <div class="pd-box-head"><span>生涯履历</span></div>
-              ${(() => {
-                const runs = [];
-                const rc = p.realCareer || [];
-                rc.forEach((c) => {
-                  const last = runs[runs.length - 1];
-                  if (last && last.teamId === c.teamId && c.year === last.to + 1) last.to = c.year;
-                  else runs.push({ from: c.year, to: c.year, teamId: c.teamId });
-                });
-                const realHtml = runs.length ? `<div class="career-real"><span class="career-label">${icon('shield', 12)} 真实履历</span><div class="career-chips">${runs.map((r) => {
-                  const tm = U.TEAM_INDEX[r.teamId] || (D.TEAMS || []).find((t) => t.id === r.teamId);
-                  const hc = tm && D.clubAtYear ? D.clubAtYear(tm, r.from) : null;
-                  const label = (hc && hc.code) || (tm && (tm.code || tm.id)) || r.teamId;
-                  const fullName = (hc && hc.name) || (tm ? tm.name : r.teamId);
-                  return `<span class="career-chip" title="${esc(fullName)}">${r.from === r.to ? r.from : r.from + '-' + r.to} ${esc(label)}</span>`;
-                }).join('')}</div></div>` : '';
-                const career = p.career || [];
-                const gameHtml = career.length ? `<div class="career-game"><span class="career-label">${icon('clock', 12)} 游戏内履历</span><table class="career-table"><thead><tr><th>赛季</th><th>球队</th><th>出场</th><th>战绩</th><th>MVP</th><th>场均评分</th></tr></thead><tbody>${career.slice().reverse().map((c) => {
-                  const tm = c.teamId ? U.TEAM_INDEX[c.teamId] : null;
-                  return `<tr><td class="num">S${c.season} · ${c.year}</td><td>${tm ? esc(tm.name) : '自由球员'}</td><td class="num">${c.games}</td><td class="num">${c.wins} 胜</td><td class="num">${c.mvps ? '×' + c.mvps : '—'}</td><td class="num">${c.avg ? c.avg.toFixed(2) : '—'}</td></tr>`;
-                }).join('')}</tbody></table></div>` : '';
-                if (!runs.length && !career.length) return `<div class="empty-inline">${icon('info', 15)} 新秀赛季，还没有可追溯的履历记录。</div>`;
-                return realHtml + gameHtml;
-              })()}
-            </div>
-          </div>
-          ${(() => {
-            const ra = E.retirementAssessment(S, p);
-            const tone = ra.level === 'imminent' ? 'bad' : ra.level === 'high' ? 'mid' : 'good';
-            return `<div class="pd-box retire-box r-${ra.level}">
-              <div class="pd-box-head"><span>生涯规划 · 退役倾向</span><small>退役概率参考 ${Math.round(ra.probability * 100)}%（赛季末综合评估）</small></div>
-              <div class="pd-retire-meter"><b>${esc(ra.label)}</b>${bar(Math.min(100, ra.score), tone)}</div>
-              <div class="pd-career-facts"><span>生涯巅峰 OVR <b>${ra.peakOvr}</b></span><span>已征战约 <b>${ra.proYears}</b> 季</span><span>累计冠军 <b>${p.titles || 0}</b></span><span>累计伤停 <b>${Math.round(p.injuryCareer || 0)}</b> 周</span></div>
-              <div class="retire-factors">${ra.factors.slice(0, 5).map((f) => `<span class="mk-chip">${esc(f)}</span>`).join('')}</div>
-              ${p.age >= 24 ? `<p class="pd-note" style="margin-top:7px">退役由选手个人意愿驱动；你也可以主动与其商议提前挂靴（放弃剩余薪资，无需买断费）。</p><button class="btn ghost sm" data-action="negotiateRetire" data-pid="${p.id}" ${roster.length <= D.MIN_ROSTER ? 'disabled' : ''}>${icon('shield', 14)} 商议提前退役</button>` : `<p class="pd-note" style="margin-top:7px">选手未满 24 岁，处于职业上升期，正常情况下不会考虑退役。</p>`}
-            </div>`;
-          })()}
-          <div class="pd-box danger-zone">
-            <div class="pd-box-head"><span>合同操作</span></div>
-            <p class="pd-note">买断合同需要一次性支付 <b>${fmt(buyout)} 万</b>（剩余年薪 × 年限 × 35%），球员将进入自由市场，团队默契 -3。大名单至少保留 5 人。</p>
-            <button class="btn ghost sm danger" data-action="releasePlayer" data-pid="${p.id}">${icon('trash', 14)} 买断并解约</button>
+            <div class="pd-box-head"><span>${icon('book', 15)} 职业生涯时间线</span><small>${L ? `出道 ${L.debutYearFor(displayName) || '—'}` : ''} · 按年份排列不剧透未来</small></div>
+            ${careerTimelineHTML(S, displayName, S ? year : null)}
+            ${gameCareerHTML(S, p)}
           </div>
         </div>
       </div>`;
-    const foot = `<button class="btn ghost" data-action="closeModal">关闭</button>
-      ${!isStarter && p.injuryWeeks === 0 ? `<button class="btn primary" data-action="startSub" data-pid="${p.id}">${icon('arrowUp', 15)} 设为首发（${D.ROLE_META[p.role].name}）</button>` : ''}`;
-    return shell({ kicker: 'PLAYER PROFILE', title: '选手详情', body, foot, bodyCls: 'player-modal-body' });
+    const foot = `<span class="foot-hint">${icon('info', 14)} 点击对手/市场选手名字可随时查看其真实生涯与荣誉</span>${offerBtn}<button class="btn ghost" data-action="closeModal">关闭</button>`;
+    return shell({ kicker: 'PLAYER CAREER ARCHIVE', title: '选手生涯档案', body, foot, bodyCls: 'player-modal-body player-archive-body' });
   }
 
   /* ------------------------------ 转会报价 ------------------------------ */
@@ -371,6 +614,7 @@
   }
 
   function scoutModal(S, oppId) {
+    registerTeamsWithIntl(S);
     const team = U.TEAM_INDEX[S.clubId], opp = U.TEAM_INDEX[oppId];
     if (!opp) return '';
     let bestOf = 3, contextOpts = {};
@@ -387,7 +631,13 @@
         contextOpts = { ctxA: { isPlayoff: true, homeBonusTeam: bonus }, ctxB: { isPlayoff: true, homeBonusTeam: bonus } };
       }
     }
-    const homeId = ps ? ps.homeId : S.clubId;
+    if (S.intlLive) {
+      for (const stg of S.intlLive.stages) {
+        const im = stg.matches.find((m) => !m.played && (m.a === S.clubId || m.b === S.clubId) && (m.a === oppId || m.b === oppId));
+        if (im) { bestOf = im.bestOf; break; }
+      }
+    }
+    const homeId = ps ? ps.homeId : (S.intlLive && S.intlLive.lastUserResult && S.intlLive.lastUserResult.oppId === oppId ? S.clubId : S.clubId);
     const awayId = ps ? ps.awayId : oppId;
     const pv = V.previewForUser(S, homeId, awayId, bestOf, contextOpts);
     const oppCtx = pv.ctxOpp;
@@ -397,13 +647,13 @@
       if (!p) return '';
       const fm = formMeta(p.form);
       const off = p.role !== r;
-      return `<div class="scout-row">${roleBadge(r, { short: true })}${avatar(p, 30)}<span class="sr-name"><strong>${esc(p.name)}</strong><small>${off ? '客串' : '本位'} · ${esc((D.TRAITS[p.trait] || D.TRAITS.none).name)}</small></span><span class="sr-ovr">${p.ovr}</span><span class="sr-eff">实战 ${(oppCtx.eff[r] || 0).toFixed(1)}</span><span class="f-${fm.cls} sr-form">${fm.arrow}</span></div>`;
+      return `<div class="scout-row clickable" data-action="playerDetail" data-pid="${p.id}" data-name="${esc(p.name)}" title="点击查看 ${esc(p.name)} 生涯与荣誉">${roleBadge(r, { short: true })}${avatar(p, 30)}<span class="sr-name"><strong>${esc(p.name)}</strong><small>${off ? '客串' : '本位'} · ${esc((D.TRAITS[p.trait] || D.TRAITS.none).name)} · 点看生涯</small></span><span class="sr-ovr">${p.ovr}</span><span class="sr-eff">实战 ${(oppCtx.eff[r] || 0).toFixed(1)}</span><span class="f-${fm.cls} sr-form">${fm.arrow}</span></div>`;
     }).join('');
     const body = `<div class="scout-hero">
         <div class="scout-teams">
           <div class="st-team">${crestBox(S.clubId, 46)}<div><strong>${esc(team.name)}</strong><small>${D.STYLES[S.tactics.style].name} · ${D.FOCUSES[S.tactics.focus].name}</small></div></div>
           <div class="st-prob"><b>${Math.round(pv.prob * 100)}<small>%</small></b><span>${bestOf === 5 ? 'BO5' : 'BO3'} 晋级/取胜概率</span></div>
-          <div class="st-team right"><div><strong>${esc(opp.name)}</strong><small>${D.STYLES[oppCtx.tactics.style].name} · ${D.FOCUSES[oppCtx.tactics.focus].name}</small></div>${crestBox(oppId, 46)}</div>
+          <div class="st-team right"><div><strong class="link-btn" data-action="openTeam" data-team="${esc(oppId)}">${esc(opp.name)}</strong><small>${D.STYLES[oppCtx.tactics.style].name} · ${D.FOCUSES[oppCtx.tactics.focus].name}</small></div>${crestBox(oppId, 46)}</div>
         </div>
         ${miniDuel(pv)}
       </div>
@@ -418,7 +668,7 @@
             <div class="scout-tactics">
               <div><span>体系</span><b style="color:${D.STYLES[oppCtx.tactics.style].color}">${D.STYLES[oppCtx.tactics.style].glyph} ${D.STYLES[oppCtx.tactics.style].name}</b></div>
               <div><span>资源重心</span><b>${D.FOCUSES[oppCtx.tactics.focus].glyph} ${D.FOCUSES[oppCtx.tactics.focus].name}</b></div>
-              <div><span>比赛节奏</span><b>${D.TEMPOS[oppCtx.tactics.tempo].glyph} ${D.TEMPOS[oppCtx.tactics.tempo].name}</b></div>
+              <div><span>比赛节奏</span><b>${(D.TEMPOS[oppCtx.tactics.tempo] || D.TEMPOS.standard).glyph} ${(D.TEMPOS[oppCtx.tactics.tempo] || D.TEMPOS.standard).name}</b></div>
             </div>
           </div>
           <div class="pd-box tip-box">
@@ -557,26 +807,32 @@
 
   /* ------------------------------ 战队详情 ------------------------------ */
   function teamInfoModal(S, teamId) {
+    registerTeamsWithIntl(S);
     const t = U.TEAM_INDEX[teamId];
     if (!t) return '';
+    const isIntl = !!t.intl || !(S.teams || []).some((x) => x.id === teamId);
     const ctx = E.getTeamMatchContext(S, teamId);
-    const st = E.getStandings(S).find((x) => x.teamId === teamId) || { rank: 12, wins: 0, losses: 0, gameDiff: 0, recent: [] };
+    const st = E.getStandings(S).find((x) => x.teamId === teamId) || null;
     const rows = D.ROLES.map((r) => {
       const p = ctx.players[r];
       if (!p) return '';
       const fm = formMeta(p.form);
       return `<tr>
         <td>${roleCell(r)}</td>
-        <td><div class="tbl-player">${avatar(p, 28)}<div><strong>${esc(p.name)}</strong><small>${p.age} 岁 · ${esc((D.TRAITS[p.trait] || D.TRAITS.none).name)}</small></div></div></td>
+        <td><div class="tbl-player">${avatar(p, 28)}<div><button class="link-btn strong" data-action="playerDetail" data-pid="${p.id}" data-name="${esc(p.name)}">${esc(p.name)}${U.originTag(p) ? ' ' + U.originTag(p) : ''}</button><small>${p.age} 岁 · ${esc((D.TRAITS[p.trait] || D.TRAITS.none).name)} · 点击查看生涯</small></div></div></td>
         <td class="num"><b>${p.ovr}</b> <small class="muted">/ ${p.potential}</small></td>
-        <td class="num">${ctx.fit ? '' : ''}${(ctx.eff[r] || 0).toFixed(1)}</td>
+        <td class="num">${(ctx.eff[r] || 0).toFixed(1)}</td>
         <td><span class="f-${fm.cls}">${fm.arrow} ${Math.round(p.form)}</span></td>
         <td>${bar(p.stamina, V.valTone(p.stamina), { cls: 'w-56' })}</td>
       </tr>`;
     }).join('');
-    const body = `<div class="team-modal-head" style="--tc:${t.colors.primary}">
+    const evLplLabel = isIntl && S.intlLive && S.intlLive.lplSeeds && S.intlLive.lplSeeds[teamId];
+    const tags = isIntl
+      ? `<span class="pill gold">${esc(t.region || '国际赛')} 参赛队</span>${evLplLabel ? `<span class="pill win">${esc(evLplLabel)}</span>` : ''}<span class="pill subtle">战术 ${(D.STYLES[ctx.tactics.style] || D.STYLES.balanced).name}</span><span class="pill subtle">协作 ${Math.round(ctx.synergy)}</span>`
+      : `<span class="pill subtle">${esc(t.tierLabel || '联赛俱乐部')}</span><span class="pill subtle">${st ? `常规赛第 ${st.rank} 名 · ${st.wins} 胜 ${st.losses} 负` : '联赛球队'}</span><span class="pill subtle">协作 ${Math.round(ctx.synergy)} · 契合 ${ctx.fit.overall}</span>`;
+    const body = `<div class="team-modal-head" style="--tc:${(t.colors && t.colors.primary) || '#2f6fd0'}">
         ${crest(teamId, 64)}
-        <div><span class="kicker">${t.en}</span><h3>${esc(t.name)} <small>${t.id} · ${esc(t.city)}</small></h3><p>${esc(t.desc)}</p><div class="tm-tags"><span class="pill subtle">${esc(t.tierLabel)}</span><span class="pill subtle">常规赛第 ${st.rank} 名 · ${st.wins} 胜 ${st.losses} 负</span><span class="pill subtle">协作 ${Math.round(ctx.synergy)} · 契合 ${ctx.fit.overall}</span></div></div>
+        <div><span class="kicker">${esc(t.en || t.code || '')}</span><h3>${esc(t.name)} <small>${esc(t.code || t.id)}${t.city ? ' · ' + esc(t.city) : ''}</small></h3><p>${esc(t.desc || (isIntl ? `${t.region || '海外'}赛区强队，本赛季国际赛参赛阵容。` : ''))}</p><div class="tm-tags">${tags}</div></div>
       </div>
       <div class="scout-grid">
         <div class="pd-box">
@@ -587,19 +843,18 @@
           <div class="pd-box">
             <div class="pd-box-head"><span>战术倾向</span></div>
             <div class="scout-tactics">
-              <div><span>体系</span><b style="color:${D.STYLES[ctx.tactics.style].color}">${D.STYLES[ctx.tactics.style].glyph} ${D.STYLES[ctx.tactics.style].name}</b></div>
-              <div><span>资源重心</span><b>${D.FOCUSES[ctx.tactics.focus].glyph} ${D.FOCUSES[ctx.tactics.focus].name}</b></div>
-              <div><span>比赛节奏</span><b>${D.TEMPOS[ctx.tactics.tempo].glyph} ${D.TEMPOS[ctx.tactics.tempo].name}</b></div>
+              <div><span>体系</span><b style="color:${(D.STYLES[ctx.tactics.style] || D.STYLES.balanced).color}">${(D.STYLES[ctx.tactics.style] || D.STYLES.balanced).glyph} ${(D.STYLES[ctx.tactics.style] || D.STYLES.balanced).name}</b></div>
+              <div><span>资源重心</span><b>${(D.FOCUSES[ctx.tactics.focus] || D.FOCUSES.balanced).glyph} ${(D.FOCUSES[ctx.tactics.focus] || D.FOCUSES.balanced).name}</b></div>
+              <div><span>比赛节奏</span><b>${(D.TEMPOS[ctx.tactics.tempo] || D.TEMPOS.standard).glyph} ${(D.TEMPOS[ctx.tactics.tempo] || D.TEMPOS.standard).name}</b></div>
             </div>
           </div>
-          <div class="pd-box">
-            <div class="pd-box-head"><span>近期状态</span></div>
-            <div class="tm-form">${U.formDots(st.recent.join(''), 5)}<span>近 5 场 ${st.recent.slice(-5).filter((x) => x === 'W').length} 胜 · 小分 ${st.gameDiff > 0 ? '+' : ''}${st.gameDiff}</span></div>
-          </div>
+          ${!isIntl && st ? `<div class="pd-box"><div class="pd-box-head"><span>近期状态</span></div><div class="tm-form">${U.formDots(st.recent.join(''), 5)}<span>近 5 场 ${st.recent.slice(-5).filter((x) => x === 'W').length} 胜 · 小分 ${st.gameDiff > 0 ? '+' : ''}${st.gameDiff}</span></div></div>` : ''}
+          ${isIntl && S.intlLive ? `<button class="btn primary wide" data-action="intlScoutTeam" data-team="${esc(teamId)}" style="margin-top:10px">${icon('target', 15)} 针对该对手进行战术分析</button>` : ''}
         </div>
       </div>`;
     return shell({ kicker: 'CLUB PROFILE', title: '战队情报', body, foot: `<button class="btn primary" data-action="closeModal">关闭</button>` });
   }
+
 
   /* ------------------------------ 常规赛收官 / 季后赛预告 ------------------------------ */
   function regularEndModal(S, res) {
@@ -678,6 +933,7 @@
         </div>
         <div class="sum-champ">${crest(sum.championId, 58)}<div><small>总冠军</small><strong>${esc(champ.name)}</strong><span>总决赛 ${esc(sum.finalsScore)} · vs ${esc(U.TEAM_INDEX[sum.runnerUpId].name)}</span></div></div>
       </div>
+      ${sum.intl ? `<div class="promo-banner" style="background:var(--gold-soft);border:1px solid var(--gold-line);margin-bottom:12px">${icon('shield', 20)}<div><strong>国际赛成绩 · ${esc(sum.intl.userFinishText || '')}</strong><span>${esc(sum.intl.name || '')}${sum.intl.fmvp ? ' · FMVP ' + esc(sum.intl.fmvp.name || sum.intl.fmvp) : ''}</span></div></div>` : ''}
       ${sum.promotionEligible ? `<div class="promo-banner gold">${icon('arrowUp', 20)}<div><strong>升级资格已达成！</strong><span>常规赛第 ${sum.userRegRank} 名，${esc(team.name)} 将在开启新赛季后升入 ${D.LEAGUES.lpl.fullName}，获得 900 万升级奖金、粉丝热度 +18 与董事会信心 +12。</span></div></div>` : ''}
       <div class="sum-grid">
         <div class="sum-box">
@@ -761,44 +1017,47 @@
 
   /* ------------------------------ 开局俱乐部详情 ------------------------------ */
   function clubDetailModal(teamId, year) {
-    const t = U.TEAM_INDEX[teamId];
+    registerTeamsWithIntl(null, D.TEAMS || []);
+    const t = U.TEAM_INDEX[teamId] || (D.TEAMS || []).find((x) => x.id === teamId);
     if (!t) return '';
     const league = D.leagueForYear('lpl', year);
     const hist = global.RiftRosters && global.RiftRosters.get ? global.RiftRosters.get(teamId, year) : null;
     const rosterRows = D.ROLES.map((r) => {
       const name = hist ? hist[r] : null;
-      return `<tr>
+      return `<tr class="${name ? 'clickable-row' : ''}">
         <td>${roleCell(r)}</td>
         ${name
-          ? `<td><div class="tbl-player"><span class="tbl-roster-name"><strong>${esc(name)}</strong></span></div></td><td class="muted" style="border:none"><small>真实首发</small></td>`
+          ? `<td><div class="tbl-player"><button class="link-btn strong" data-action="playerDetail" data-name="${esc(name)}"><strong>${esc(name)}</strong>${L ? `<small class="cd-honor-sub">${(() => { const s = L.summaryFor(name, year + 1); return s.totalTitles ? `${s.totalTitles} 冠履历` : '生涯档案'; })()}</small>` : ''}</button></div></td><td class="muted" style="border:none"><span class="mini-btn" data-action="playerDetail" data-name="${esc(name)}">查看生涯档案</span></td>`
           : `<td colspan="2" class="muted"><small>该年份暂无真实首发记录，开局将按名录随机生成。</small></td>`}
       </tr>`;
     }).join('');
+    const clubTitles = L && L.clubLplTitles ? L.clubLplTitles(teamId, t.code || t.id, year + 1) : [];
+    const titleHtml = clubTitles.length ? `<div class="cd-titles"><div class="al-label" style="margin-bottom:6px">银龙杯冠军墙（截至 ${year} 年）</div><div class="cd-title-chips">${clubTitles.map((c) => `<span class="cd-title-chip" title="${esc(c.name)}">${c.year} ${esc(c.label)}</span>`).join('')}</div></div>` : '';
     const fact = (label, value) => `<div class="cd-fact"><span>${esc(label)}</span><b>${value}</b></div>`;
     const side = `<div class="pd-box">
         <div class="pd-box-head"><span>俱乐部档案</span></div>
         <div class="cd-facts">
           ${fact('纸面战力', `<span class="num">${Number(t.baseOvr || 0).toFixed(1)}</span>`)}
-          ${fact('联赛定位', `${esc(t.tierLabel)} · ${'★'.repeat(Math.max(1, Math.round(t.rep || 1)))}`)}
+          ${fact('联赛定位', `${esc(t.tierLabel || '')} · ${'★'.repeat(Math.max(1, Math.round(t.rep || 1)))}`)}
           ${fact('联盟简称', esc(t.code || t.id))}
-          ${fact('所在城市', esc(t.city))}
+          ${fact('所在城市', esc(t.city || '—'))}
           ${fact('粉丝热度', `<span class="num">${Math.round(t.fanbase || 50)}</span>`)}
           ${fact('战术体系', `${D.STYLES[t.tactics.style].glyph} ${esc(D.STYLES[t.tactics.style].name)}`)}
           ${fact('比赛节奏', `${D.TEMPOS[t.tactics.tempo].glyph} ${esc(D.TEMPOS[t.tactics.tempo].name)}`)}
           ${fact('资源重心', `${D.FOCUSES[t.tactics.focus].glyph} ${esc(D.FOCUSES[t.tactics.focus].name)}`)}
-          ${fact('主场', esc(t.arena || '—'))}
-          ${fact('赛季目标', esc(D.TARGET_FINISH_LABELS[t.targetFinish]))}
+          ${fact('赛季目标', esc(D.TARGET_FINISH_LABELS[t.targetFinish] || '—'))}
         </div>
-        <p class="cd-motto">“${esc(t.motto)}”</p>
+        ${titleHtml}
+        <p class="cd-motto">“${esc(t.motto || '')}”</p>
       </div>`;
     const body = `<div class="team-modal-head" style="--tc:${t.colors.primary}">
         ${crest(teamId, 64)}
-        <div><span class="kicker">${esc(t.en)}</span><h3>${esc(t.name)} <small>${esc(t.code || t.id)} · ${esc(t.city)}</small></h3><p>${esc(t.desc)}</p><div class="tm-tags"><span class="pill subtle">${esc(t.tierLabel)}</span><span class="pill subtle">${esc(league.fullName)} · ${year} 赛季</span></div></div>
+        <div><span class="kicker">${esc(t.en || '')}</span><h3>${esc(t.name)} <small>${esc(t.code || t.id)} · ${esc(t.city || '')}</small></h3><p>${esc(t.desc || '')}</p><div class="tm-tags"><span class="pill subtle">${esc(t.tierLabel || '')}</span><span class="pill subtle">${esc(league.fullName)} · ${year} 赛季</span></div></div>
       </div>
       <div class="scout-grid">
         <div class="pd-box">
-          <div class="pd-box-head"><span>${year} 赛季真实首发</span><small>来源：历年 LPL 真实名单（rosters.js）</small></div>
-          <div class="table-wrap"><table class="data-table compact"><thead><tr><th>位置</th><th>选手</th><th></th></tr></thead><tbody>${rosterRows}</tbody></table></div>
+          <div class="pd-box-head"><span>${year} 赛季真实首发</span><small>点击选手查看真实生涯与荣誉墙</small></div>
+          <div class="table-wrap"><table class="data-table compact"><thead><tr><th>位置</th><th>选手</th><th>操作</th></tr></thead><tbody>${rosterRows}</tbody></table></div>
         </div>
         ${side}
       </div>`;
@@ -810,50 +1069,149 @@
     });
   }
 
-  /* ------------------------------ 国际赛战报 ------------------------------ */
+
+  /* ------------------------------ 国际赛多阶段战报 / 史册档案回看 ------------------------------ */
   const INTL_STAGE_MAP = { 1: '冠军', 2: '亚军', 3: '四强', 4: '八强' };
   function INTL_STAGE(stage) { return INTL_STAGE_MAP[stage] || '参赛'; }
 
-  function intlReportModal(S, gameIdx) {
-    const ev = S.lastIntlEvent;
-    if (!ev) return '';
-    // 注册国际赛队进队伍索引（与联赛队合并，供队标/头像渲染），国际队用官方队标
-    U.registerTeams((S.teams || []).concat(ev.teams.map((t) => ({
-      id: t.id, code: t.code, name: t.name, en: String(t.name).toUpperCase(),
-      colors: t.colors, glyph: String(t.code || t.name).charAt(0), tier: 'B', tierLabel: '国际强队',
-      city: t.code || ev.name, intl: true, year: ev.year
-    }))));
-    const gi = U.clamp(typeof gameIdx === 'number' ? gameIdx : 0, 0, Math.max(0, ev.games.length - 1));
-    const bracket = ev.rounds.map((rd) => {
-      const rows = rd.matches.map((m) => {
-        const a = U.TEAM_INDEX[m.a], b = U.TEAM_INDEX[m.b];
-        const wA = m.winnerId === m.a;
-        return `<div class="intl-match">
-          <span class="${wA ? 'winner' : ''}">${esc(a ? a.name : m.a)}</span>
-          <b>${esc(m.scoreText)}</b>
-          <span class="${!wA ? 'winner' : ''}">${esc(b ? b.name : m.b)}</span>
-        </div>`;
-      }).join('');
-      return `<div class="intl-round"><span class="intl-round-name">${esc(rd.name)}</span>${rows}</div>`;
-    }).join('');
-    const userBlock = ev.games.length && ev.userOppId ? gameDetailHTML({ homeId: S.clubId, awayId: ev.userOppId, games: ev.games }, gi, { tabAction: 'intlGameTab' }) : '';
-    const body = `<div class="intl-hero">
-        <span class="kicker">${ev.year} · ${esc(ev.name)}</span>
-        <h3>${ev.championId === S.clubId ? '我们是世界冠军！' : esc(ev.championName) + ' 夺得冠军'}</h3>
-        <div class="tm-tags">
-          <span class="pill ${ev.userStage === 1 ? 'gold' : 'subtle'}">我方名次：${INTL_STAGE(ev.userStage)}</span>
-          ${ev.userOppId ? `<span class="pill subtle">我方战绩 ${esc(ev.userScore)}</span>` : ''}
-          <span class="pill subtle">8 队 · 单败淘汰 · BO5</span>
-        </div>
+  function rpMatchCard(m, S, opts) {
+    opts = opts || {};
+    const a = U.TEAM_INDEX[m.a], b = U.TEAM_INDEX[m.b];
+    const wA = m.winnerId === m.a;
+    const na = a ? a.name : (m.a || '待定'), nb = b ? b.name : (m.b || '待定');
+    const repOk = S && S.matchReports && m.id && S.matchReports[m.id];
+    const boLabel = m.bestOf === 1 ? 'BO1' : m.bestOf === 3 ? 'BO3' : 'BO5';
+    return `<div class="rp-mcard ${wA && m.a === (S && S.clubId) || m.b === (S && S.clubId) ? 'has-me' : ''}">
+      <div class="intl-match rp-match-rows">
+        <div class="rp-trow ${m.winnerId ? (wA ? 'winner' : 'lose') : ''}">${m.a && !opts.noCrest ? crest(m.a, 20) : ''}<span title="${esc(na)}">${esc(na)}</span><b>${m.winnerId ? m.homeWins : '-'}</b></div>
+        <div class="rp-trow ${m.winnerId ? (!wA ? 'winner' : 'lose') : ''}">${m.b && !opts.noCrest ? crest(m.b, 20) : ''}<span title="${esc(nb)}">${esc(nb)}</span><b>${m.winnerId ? m.awayWins : '-'}</b></div>
       </div>
-      <div class="intl-bracket">${bracket}</div>
-      ${userBlock ? `<div class="intl-detail"><div class="pd-box-head" style="margin-bottom:8px"><span>我方系列赛详情</span></div><div id="intlDetail">${userBlock}</div></div>` : `<div class="empty-inline">${icon('info', 15)} 本届赛事我方未获得参赛资格。</div>`}`;
+      <div class="rp-m-meta">
+        <small>${esc(boLabel)}${m.mvp ? ` · MVP ${esc(m.mvp.name)}` : ''}</small>
+        ${repOk ? `<button class="mini-btn accent" data-action="openMatchReport" data-id="${esc(m.id)}">逐局回放</button>` : ''}
+      </div>
+    </div>`;
+  }
+
+  function intlStageSummaryBlock(s, S) {
+    const isRR = s.kind === 'roundRobin';
+    const isSwiss = s.kind === 'swiss';
+    const ms = s.matches || [];
+    if (isRR) {
+      const gs = s.groupStandings || [];
+      const names = s.groupNames && s.groupNames.length ? s.groupNames : gs.map((_, i) => `小组 ${i + 1}`);
+      return `<div class="rp-stage">
+        <div class="rp-stage-head"><strong>${esc(s.name)}</strong><span>${esc(s.desc || '')}</span></div>
+        <div class="rp-group-grid">${names.map((gn, gi) => {
+          const rows = gs[gi] || [];
+          const filteredGms = ms.length && ms.some((m) => m.groupName) ? ms.filter((m) => m.groupName === gn) : (gs.length <= 1 ? ms : []);
+          return `<div class="rp-group-card">
+            <div class="rp-g-head">${esc(gn)}</div>
+            <table class="rp-table"><thead><tr><th>#</th><th>战队</th><th>胜-负</th><th>小分</th><th>净胜</th></tr></thead><tbody>
+              ${rows.map((r) => `<tr class="${r.qualified ? 'q-row' : ''} ${r.teamId === (S && S.clubId) ? 'me-row' : ''}"><td class="num">${r.place || ''}</td><td><div class="rp-tcell">${crest(r.teamId, 20)}<span>${esc((U.TEAM_INDEX[r.teamId] || {}).name || r.teamId)}</span></div></td><td class="num">${r.w}-${r.l}</td><td class="num">${r.gf}:${r.ga}</td><td class="num">${r.gd > 0 ? '+' : ''}${r.gd}</td></tr>`).join('')}
+            </tbody></table>
+            ${filteredGms.length ? `<details class="rp-details"><summary>展开本组 ${filteredGms.length} 场比赛明细</summary><div class="rp-m-list">${filteredGms.map((m) => rpMatchCard(m, S, { noCrest: true })).join('')}</div></details>` : ''}
+          </div>`;
+        }).join('')}</div>
+      </div>`;
+    }
+    if (isSwiss) {
+      const recs = s.swissRecords || [];
+      const buckets = [];
+      // 固定按 3-0, 3-1, 3-2, 2-3, 1-3, 0-3 展示
+      const order = [[3, 0], [3, 1], [3, 2], [2, 3], [1, 3], [0, 3]];
+      order.forEach(([w, l]) => {
+        const list = recs.filter((r) => r.w === w && r.l === l).sort((a, b) => a.seed - b.seed);
+        if (list.length) buckets.push({ w, l, list });
+      });
+      return `<div class="rp-stage">
+        <div class="rp-stage-head"><strong>${esc(s.name)}</strong><span>${esc(s.desc || '3 胜晋级 · 3 负淘汰 · 赛点轮 BO3')}</span></div>
+        <div class="swiss-buckets">${buckets.map((b) => `<div class="sw-bucket ${b.w === 3 ? 'qual' : 'out'}">
+          <div class="sw-b-head"><b>${b.w}-${b.l}</b><span>${b.w === 3 ? '晋级八强' : '淘汰出局'} · ${b.list.length} 队</span></div>
+          <div class="sw-chips">${b.list.map((r) => `<div class="sw-chip">${crest(r.teamId, 22)}<span>${esc((U.TEAM_INDEX[r.teamId] || {}).name || r.teamId)}</span></div>`).join('')}</div>
+        </div>`).join('')}</div>
+        ${ms.length ? `<details class="rp-details"><summary>展开瑞士轮全部 ${ms.length} 场赛果</summary><div class="rp-swiss-rounds">${(() => {
+          const byR = {}; ms.forEach((m) => { const k = m.label && /第/.test(m.label) ? m.label.split(' · ')[0] : '瑞士轮赛果'; (byR[k] = byR[k] || []).push(m); });
+          const keys = Object.keys(byR);
+          if (!keys.length) return `<div class="rp-m-list grid">${ms.map((m) => rpMatchCard(m, S, { noCrest: true })).join('')}</div>`;
+          return keys.map((k) => `<div class="rp-sw-r"><div class="al-label">${esc(k)}</div><div class="rp-m-list grid">${byR[k].map((m) => rpMatchCard(m, S, { noCrest: true })).join('')}</div></div>`).join('');
+        })()}</div></details>` : ''}
+      </div>`;
+    }
+    // 淘汰赛 / 晋级赛：按轮次列展示（兼容 .intl-bracket 与 .intl-match 结构）
+    const byRound = [];
+    ms.forEach((m) => {
+      const rn = m.roundLabel || m.label || s.name;
+      let col = byRound.find((c) => c.name === rn);
+      if (!col) { col = { name: rn, ms: [] }; byRound.push(col); }
+      col.ms.push(m);
+    });
+    return `<div class="rp-stage">
+      <div class="rp-stage-head"><strong>${esc(s.name)}</strong><span>${esc(s.desc || '')}</span></div>
+      <div class="rp-elim-cols ${byRound.length > 3 ? 'scroll-x' : ''}">${byRound.map((col) => `<div class="rp-elim-col">
+        <div class="rp-col-head">${esc(col.name)}</div>
+        ${col.ms.map((m) => rpMatchCard(m, S)).join('')}
+      </div>`).join('')}</div>
+    </div>`;
+  }
+
+  function intlReportModal(S, gameIdx, archiveIdx) {
+    registerTeamsWithIntl(S, null);
+    const isArchive = archiveIdx != null && S.intlArchive && !!S.intlArchive[archiveIdx];
+    const ev = isArchive ? S.intlArchive[archiveIdx] : S.lastIntlEvent;
+    if (!ev) return '';
+    registerTeamsWithIntl(S, ev.teams || []);
+    const stages = (ev.stages && ev.stages.length ? ev.stages : (ev.rounds || []).map((rd) => ({ name: rd.name, kind: rd.kind || 'singleElim', matches: rd.matches || [] })));
+    const isMeChamp = ev.championId === S.clubId;
+    const trophyWord = ev.honorType === 'worlds' ? '全球总决赛' : ev.honorType === 'msc' ? '季中杯' : '季中冠军赛';
+
+    const lplLine = (ev.lplTeams || []).length ? `<div class="rp-lpl-line">LPL 出征：${ev.lplTeams.map((t) => `<span class="mk-chip">${esc(t.name)}${t.seed ? '（' + esc(t.seed) + '）' : ''}</span>`).join('')}</div>` : '';
+    const archiveBadge = isArchive ? `<span class="pill gold">历史档案 · ${ev.year}</span>` : '';
+    const userFinish = ev.userFinishText || INTL_STAGE(ev.userStage);
+    const hero = `<div class="intl-hero rp-hero">
+      <span class="kicker">${ev.year} · ${esc(trophyWord)} · ${ev.fullName && ev.fullName !== ev.name ? esc(ev.fullName) : '完整赛果复盘'}</span>
+      <h3>${isMeChamp ? `我们是冠军！${esc(ev.championName)} 登顶${trophyWord}` : `${esc(ev.championName)} 夺得冠军`}</h3>
+      <div class="tm-tags">
+        ${archiveBadge}
+        <span class="pill subtle">亚军：${esc(ev.runnerUpName || '—')}${ev.finalsScore ? `（决赛 ${esc(ev.finalsScore)}）` : ''}</span>
+        <span class="pill gold fmvp-pill" ${ev.fmvp && ev.fmvp.name ? `data-action="playerDetail" data-name="${esc(ev.fmvp.name)}" title="点击查看 FMVP 生涯档案"` : ''}>${icon('star', 13)} FMVP：${esc(ev.fmvp ? ev.fmvp.name : '—')}</span>
+        <span class="pill ${ev.userStage === 1 ? 'gold' : 'subtle'}">我方成绩：${esc(userFinish)}</span>
+        ${ev.prize ? `<span class="pill win">国际赛奖金 +${fmt(ev.prize)} 万</span>` : ''}
+      </div>
+      <p class="rp-format">${icon('info', 13)} ${esc(ev.formatText || '多阶段赛制')}</p>
+      ${lplLine}
+    </div>`;
+
+    const stageHtml = stages.map((s) => intlStageSummaryBlock(s, S)).join('');
+    const bracket = `<div class="intl-bracket rp-stages-wrap">${stageHtml}</div>`;
+
+    // 我方本届所有有详细战报的场次列表 + 默认展开最近一场逐局详情
+    const userRepMatches = [];
+    stages.forEach((s) => (s.matches || []).forEach((m) => {
+      if ((m.a === S.clubId || m.b === S.clubId) && S.matchReports && S.matchReports[m.id]) userRepMatches.push({ s, m });
+    }));
+    const detailSeries = userRepMatches.length ? S.matchReports[userRepMatches[userRepMatches.length - 1].m.id] : null;
+    const gi = U.clamp(typeof gameIdx === 'number' ? gameIdx : 0, 0, detailSeries && detailSeries.games ? detailSeries.games.length - 1 : 0);
+    const userBlock = detailSeries ? `<div class="intl-detail">
+      <div class="pd-box-head" style="margin-bottom:8px"><span>我方本届赛事完整回放（共 ${userRepMatches.length} 个系列赛）</span></div>
+      <div class="rp-user-reps">${userRepMatches.map(({ s, m }) => {
+        const opp = m.a === S.clubId ? m.b : m.a;
+        return `<button class="fchip sm ${m.id === userRepMatches[userRepMatches.length - 1].m.id ? 'active' : ''}" data-action="openMatchReport" data-id="${esc(m.id)}">${esc(s.name)} ${m.a === S.clubId ? m.homeWins + ':' + m.awayWins : m.awayWins + ':' + m.homeWins} vs ${esc((U.TEAM_INDEX[opp] || {}).name || opp)}</button>`;
+      }).join('')}</div>
+      <div id="intlDetail" style="margin-top:10px">${gameDetailHTML(detailSeries, gi, { tabAction: 'intlGameTab' })}</div>
+    </div>` : `<div class="empty-inline">${icon('info', 15)} ${ev.userParticipated ? '本届我方场次的逐局战报已不在缓存中（存档瘦身），各场比分详见上方赛果。' : '本届赛事我方未获得参赛资格。'}</div>`;
+
+    const footBtns = `<span class="foot-hint">${icon('shield', 14)} 点击上方比赛卡片「逐局回放」可重新观看比赛直播</span>
+      ${S.phase === 'offseason' && S.seasonSummary ? `<button class="btn ghost" data-action="showSeasonSummary">查看赛季总结</button>` : ''}
+      ${!isArchive ? `<button class="btn ghost" data-action="nav" data-view="intl" data-close="1">前往国际赛中心</button>` : ''}
+      <button class="btn primary" data-action="closeModal">${icon('check', 15)} 关闭战报</button>`;
+
     return shell({
-      kicker: 'INTERNATIONAL EVENT', title: `${ev.year} ${ev.name} · 完整战报`,
-      body, bodyCls: 'intl-body',
-      foot: `<button class="btn primary" data-action="closeModal">${icon('check', 15)} 收下这份荣耀</button>`
+      kicker: isArchive ? `ARCHIVE · ${ev.year}` : 'INTERNATIONAL EVENT', title: `${ev.name || ((ev.year || '') + ' ' + (ev.label || '')).trim()} · 完整战报`,
+      body: hero + bracket + userBlock, bodyCls: 'intl-body rp-body', foot: footBtns
     });
   }
+
 
   /* ------------------------------ 存档管理 ------------------------------ */
   function savesModal(slots, hasGame) {
@@ -1003,7 +1361,7 @@
 
   function helpModal() {
     const body = `<div class="help-grid">
-      <section><h4><span>01</span> 两种开局，一套体系</h4><p>「自建战队」由你命名、选色、定预算，从次级联赛（2014-2017 赛季为 LSPL，2018 赛季起为 LDL）起步，常规赛前 2 名可升级 LPL；「接手 LPL 俱乐部」则替换原经理，继承当年真实 LPL 参赛俱乐部（如 2024 赛季完整 17 队）之一的阵容与目标。LPL 参赛规模随年份还原历史：2013-2014 为 8 队、2018 为 14 队、2019 为 16 队、2020-2024 为 17 队、2025 为 16 队、2026 为 14 队；常规赛采用双循环赛制，奇数队数时每周 1 队轮空。两种模式的菜单、流程、数据展示与青训体系完全一致。董事会每赛季给出三项硬指标：常规赛排名、季后赛成绩、赛季末资金。开局可选难度：休闲 / 标准 / 硬核（影响每周收入与董事会耐心）。2015 赛季起季中冠军赛节点（随赛季周数缩放，22 周赛程为第 12 周）排名前 2 可获季中冠军赛席位；赛季末常规赛积分前 4 可获全球总决赛席位，国际赛对手采用当年真实参赛队与首发阵容，荣耀记入「荣誉室」。外援生态贴近真实 LPL：2013 年无韩援，2014 年韩援初现，2015-2016 为韩援潮（自由市场韩援候选较多），此后联赛以本土选手为绝对主体、适量引进韩援；越南外援历史上仅有 SofM 等极个别案例，欧美外援基本为零。LPL 规则首发最多同时上场 2 名外援（占外援名额者包括韩援、越援及 LMS 赛区注册选手，超过 2 人时默契受罚且换人/最优阵容会自动合规）；历史上仅 Doinb（2019 年底生效）、Scout（2021）、SofM（2021 年底）、Rookie（2021 年底）4 人获批 LPL 本土选手身份，获批后不再占用外援名额。未签约的外部 LCK 韩援候选会在跨赛季时返回原赛区。</p></section>
+      <section><h4><span>01</span> 两种开局，一套体系</h4><p>「自建战队」由你命名、选色、定预算，从次级联赛（2014-2017 赛季为 LSPL，2018 赛季起为 LDL）起步，常规赛前 2 名可升级 LPL；「接手 LPL 俱乐部」则替换原经理，继承当年真实 LPL 参赛俱乐部（如 2024 赛季完整 17 队）之一的阵容与目标。LPL 参赛规模随年份还原历史：2013-2014 为 8 队、2018 为 14 队、2019 为 16 队、2020-2024 为 17 队、2025 为 16 队、2026 为 14 队；常规赛采用双循环赛制，奇数队数时每周 1 队轮空。两种模式的菜单、流程、数据展示与青训体系完全一致。董事会每赛季给出三项硬指标：常规赛排名、季后赛成绩、赛季末资金。开局可选难度：休闲 / 标准 / 硬核（影响每周收入与董事会耐心）。2015 赛季起在常规赛第 12 周（按赛季周数比例缩放）前后按真实名额规则决出季中冠军赛席位（2015-2022 为春季/常规赛积分头名 1 席，2023 起前 2 席且 1 号种子直通正赛；2020 年特别还原为季中杯 MSC 中韩对抗赛），季后赛结束后进入全球总决赛（2013 年 2 席、2014-2019 年 3 席、2020 年起 4 席）。国际赛完整还原入围赛、小组循环、对抗赛、瑞士轮（2023 起 S 赛，3 胜晋级 / 3 负淘汰，赛点局 BO3）、无重置双败（2023 起 MSI）与 BO5 淘汰阶段，比赛挂起联赛进行，可逐场直播、快模拟单场、推进至下一战、模拟本阶段或整届模拟，并支持历届史册回看。外援生态贴近真实 LPL：2013 年无韩援，2014 年韩援初现，2015-2016 为韩援潮（自由市场韩援候选较多），此后联赛以本土选手为绝对主体、适量引进韩援；越南外援历史上仅有 SofM 等极个别案例，欧美外援基本为零。LPL 规则首发最多同时上场 2 名外援（占外援名额者包括韩援、越援及 LMS 赛区注册选手，超过 2 人时默契受罚且换人/最优阵容会自动合规）；历史上仅 Doinb（2019 年底生效）、Scout（2021）、SofM（2021 年底）、Rookie（2021 年底）4 人获批 LPL 本土选手身份，获批后不再占用外援名额。未签约的外部 LCK 韩援候选会在跨赛季时返回原赛区。</p></section>
       <section><h4><span>02</span> 每周流程</h4><p>配置阵容、战术与训练 → 点击右上角「开始比赛」→ 系统先结算训练与财务、可能触发场外事件（需要你做出选择）→ 进入 BO3 比赛模拟 → 自动进入下一周。</p></section>
       <section><h4><span>03</span> 比赛是怎么算出来的（涌现式团战引擎）</h4><p>比赛不再开局写死胜负，而是逐分钟推进的真实对局模拟：每名首发按「属性 + 状态 + 士气 + 体能 + 战术重心 + 特质（关键先生、大场面先生、独狼等）」形成前中后期战力，BP 所选英雄池与阵容标签（开团/后期/前期压制）以及战术风格克制会影响三阶段曲线与团战执行。一血、巢虫（2024 年起，更早年代为第二条峡谷先锋）与先锋、小龙与龙魂（2020 年起）/远古巨龙（2016 年起）、纳什男爵逼团与拼惩戒抢龙都会按真实刷新与争夺逻辑发生。每次团战当场结算双方减员、击杀归属与助攻，比分牌、选手 K/D/A、经济差与推塔完全同源；阵亡选手在复活时间窗口内无法参加下一轮资源争夺。手握经济、高地或远古龙压力的一方需要通过决胜团战才能真正终结比赛，守方背水一战守住高地仍可翻盘。直播中你的「临场指挥」会真实触发一场有胜负与减员的交锋并改写后续局势。</p></section>
       <section><h4><span>04</span> 状态与体能</h4><p>体能低于 70 后每点都会降低实战评分，低于 35 时训练成长减半；每场比赛消耗约 13 点体能，赛后恢复 13 点（受医疗中心加成，替补恢复更多）。定期安排「体能恢复」训练，或轮换替补。</p></section>

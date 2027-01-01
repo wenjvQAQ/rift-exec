@@ -340,7 +340,12 @@
     if (p.localStatus) return '<b class="origin-tag local-tag" title="已获批 LPL 本土选手身份，不占用外援名额">本土</b>';
     if (p.foreign || (p.nat && p.nat !== 'CN')) {
       if (p.nat === 'VN') return '<b class="origin-tag vn-tag" title="越南籍外援，占用外援名额">越援</b>';
-      if (p.nat === 'TW') return '<b class="origin-tag lms-tag" title="LMS/港澳台赛区注册，按 LPL 规则占用外援名额">LMS</b>';
+      if (p.nat === 'TW' || p.nat === 'HK' || p.nat === 'MO') return '<b class="origin-tag lms-tag" title="LMS/港澳台赛区注册，按 LPL 规则占用外援名额">LMS</b>';
+      if (p.nat === 'EU' || ['DE','DK','FR','SE','ES','HR','SI','BE','NL'].includes(p.nat)) return '<b class="origin-tag kr-tag" title="欧洲籍外援，占用外援名额">欧援</b>';
+      if (p.nat === 'NA' || p.nat === 'US' || p.nat === 'CA') return '<b class="origin-tag kr-tag" title="北美籍外援，占用外援名额">北美援</b>';
+      if (p.nat === 'BR') return '<b class="origin-tag kr-tag" title="巴西籍外援，占用外援名额">巴西援</b>';
+      if (p.nat === 'JP') return '<b class="origin-tag kr-tag" title="日本籍外援，占用外援名额">日援</b>';
+      if (p.nat && p.nat !== 'CN' && p.nat !== 'KR') return '<b class="origin-tag lms-tag" title="外援（' + p.nat + '），占用外援名额">外援</b>';
       return '<b class="origin-tag kr-tag" title="韩国籍外援，占用外援名额">韩援</b>';
     }
     return '';
@@ -348,9 +353,13 @@
 
   function originLabel(p) {
     if (!p) return '中国大陆本土';
-    if (p.localStatus) return (p.nat === 'VN' ? '越南裔' : '韩裔') + ' · 已获 LPL 本土选手身份';
+    if (p.localStatus) return (p.nat === 'VN' ? '越南裔' : p.nat === 'KR' || !p.nat ? '韩裔' : p.nat) + ' · 已获 LPL 本土选手身份';
     if (p.nat === 'VN') return '越南外援';
-    if (p.nat === 'TW') return 'LMS 赛区注册（按规则占外援名额）';
+    if (p.nat === 'TW' || p.nat === 'HK' || p.nat === 'MO') return 'LMS 赛区注册（按规则占外援名额）';
+    if (p.nat === 'EU' || ['DE','DK','FR','SE','ES','HR','SI','BE','NL'].includes(p.nat)) return '欧洲外援';
+    if (p.nat === 'NA' || p.nat === 'US' || p.nat === 'CA') return '北美外援';
+    if (p.nat === 'BR') return '巴西外援';
+    if (p.nat === 'JP') return '日本外援';
     if (p.nat === 'KR' || p.foreign) return '韩国外援';
     return '中国大陆本土';
   }

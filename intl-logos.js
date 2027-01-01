@@ -89,13 +89,43 @@
     ['LOUD', 'LOUD',               'CBLOL', 2022, null],
     ['KBM',  'KaBuM! Esports',     'CBLOL', 2014, null],
     ['FUR',  'FURIA',              'CBLOL', 2024, null],
-    ['RED',  'RED Canids',         'CBLOL', 2021, null]
+    ['RED',  'RED Canids',         'CBLOL', 2021, null],
+    // ---- 历史补充队伍 / 外卡赛区（无高清 webp 的代码自动回退矢量盾徽，不产生 404） ----
+    ['ITZ',  'INTZ e-Sports',      'CBLOL', 2014, 2020],
+    ['SUP',  'SuperMassive eSports','TCL',  2016, 2018],
+    ['ANX',  'Albus NoX Luna',     'LCL',   2016, 2016],
+    ['FB',   '1907 Fenerbahçe',    'TCL',   2017, 2019],
+    ['EVS',  'EVOS Esports',       'VCS',   2018, 2018],
+    ['H2K',  'H2k-Gaming',         'LEC',   2015, 2018],
+    ['ALL',  'Alliance',           'LEC',   2013, 2016],
+    ['CJF',  'CJ Entus Frost',     'LCK',   2012, 2015],
+    ['CJB',  'CJ Entus Blaze',     'LCK',   2012, 2015],
+    ['MVPB', 'MVP Blue',           'LCK',   2013, 2013],
+    ['BKT',  'Bangkok Titans',     'PCS',   2015, 2015],
+    ['UOL',  'Unicorns of Love',   'LCL',   2017, 2021],
+    ['PGG',  'Pentanet.GG',        'PCS',   2021, 2021],
+    ['BYG',  'Beyond Gaming',      'PCS',   2021, 2022],
+    ['GS',   'Galatasaray Esports','TCL',   2020, 2021],
+    ['CG',   'Clutch Gaming',      'LCS',   2018, 2019],
+    ['R7',   'Rainbow7',           'LLA',   2018, null],
+    ['BDS',  'Team BDS',           'LEC',   2021, null],
+    ['KC',   'Karmine Corp',       'LEC',   2024, null],
+    ['LYON', 'LYON',               'LCS',   2026, null]
   ];
+
+  // 本地实际存在 intl-logos/<CODE>-hd.webp 的队标代码（未列出的使用矢量字母盾徽）
+  const HD_CODES = {
+    '100T':1,'AAF':1,'AHQ':1,'AST':1,'BRION':1,'C9':1,'CFO':1,'CLG':1,'DFM':1,'DIG':1,'DK':1,'DRX':1,'DWG':1,'EG':1,
+    'FNC':1,'FQ':1,'FUR':1,'FW':1,'G2':1,'GAM':1,'GAM2017':1,'GEN':1,'GGS':1,'GMB':1,'GRF':1,'HLE':1,'IMT':1,'KBM':1,
+    'KDF':1,'KOO':1,'KT':1,'KZ':1,'LOUD':1,'LSB':1,'LZ':1,'MAD':1,'MADKOI':1,'MFS':1,'NJBS':1,'NJWS':1,'NRG':1,'NS':1,
+    'OG':1,'OPTC':1,'PNG':1,'PSG':1,'PVB':1,'RED':1,'ROG':1,'ROX':1,'S04':1,'SGB':1,'SK':1,'SKT':1,'SPY':1,'SSB':1,
+    'SSG':1,'SSO':1,'SSW':1,'T1':1,'TH':1,'TL':1,'TPA':1,'TSM':1,'TSW':1,'VIT':1,'XL':1
+  };
 
   const TEAMS = RAW.map(function (r) {
     return {
       code: r[0], name: r[1], region: r[2], from: r[3], to: r[4],
-      hd: 'intl-logos/' + (r[5] || r[0] + '-hd.webp')
+      hd: (r[5] || HD_CODES[r[0]]) ? ('intl-logos/' + (r[5] || r[0] + '-hd.webp')) : null
     };
   });
 

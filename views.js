@@ -15,6 +15,7 @@
     transfer: { title: '转会市场', en: 'TRANSFER MARKET' },
     tactics: { title: '训练与战术', en: 'TRAINING & TACTICS' },
     schedule: { title: '赛程与比赛', en: 'SCHEDULE' },
+    intl: { title: '国际赛事', en: 'MSI & WORLDS' },
     standings: { title: '积分榜与季后赛', en: 'STANDINGS' },
     finance: { title: '财务与设施', en: 'FINANCE & FACILITIES' },
     operations: { title: '俱乐部运营', en: 'CLUB OPERATIONS' },
@@ -34,6 +35,7 @@
   }
 
   function phaseLabel(S) {
+    if (S.intlLive) return `${S.intlLive.label} · 进行中`;
     if (S.phase === 'regular') return `常规赛 · 第 ${S.week} / ${seasonWeeks(S)} 周`;
     if (S.phase === 'playoffs') {
       const round = S.playoffs && S.playoffs.rounds[S.playoffs.round];
@@ -65,6 +67,10 @@
 
   function ctaInfo(S, busy) {
     if (busy) return { label: '结算中…', icon: 'clock', busy: true };
+    if (S.intlLive) {
+      const nx = E.getNextIntlUserMatch(S);
+      return { label: nx ? '国际赛 · 出战下一场' : '国际赛 · 推进赛程', icon: 'shield' };
+    }
     if (S.phase === 'offseason') return { label: '开启新赛季', icon: 'refresh' };
     if (S.phase === 'playoffs') {
       const round = S.playoffs.rounds[S.playoffs.round];
@@ -327,6 +333,7 @@
       { id: 'transfer', label: '转会市场', icon: 'transfer', badge: win.open ? '窗口开放' : null, badgeCls: 'open' },
       { id: 'tactics', label: '训练与战术', icon: 'tactics' },
       { id: 'schedule', label: '赛程与比赛', icon: 'calendar' },
+      { id: 'intl', label: '国际赛事', icon: 'shield', badge: S.intlLive ? '进行中' : ((S.intlArchive || []).length ? '史册' : null), badgeCls: S.intlLive ? 'open' : 'gold' },
       { id: 'standings', label: '积分榜', icon: 'standings' },
       { id: 'registry', label: '联赛名录', icon: 'book' },
       { id: 'honors', label: '荣誉室', icon: 'medal', badge: (S.honors || []).length ? `${(S.honors || []).length} 冠` : null, badgeCls: 'gold' },
@@ -917,10 +924,11 @@
         return `<div class="mk-card ${ask.status === 'locked' ? 'mk-locked' : ''} ${insight && insight.recommended ? 'mk-recommended' : ''}">
           <div class="mk-top">
             ${avatar(p, 46)}
-            <div class="mk-name"><strong>${esc(p.name)}${insight && insight.recommended ? '<span class="mk-star" title="阵容补强推荐">推荐</span>' : ''}</strong><small>${roleCell(p.role)} · ${p.age} 岁 · ${esc((D.TRAITS[p.trait] || D.TRAITS.none).name)}${U.originTag(p) ? ' · ' + U.originTag(p) : ''}</small></div>
-            <div class="mk-ovr"><b class="num o-${U.ovrTier(p.ovr)}">${p.ovr}</b><small>潜力 ${p.potential}</small></div>
+            <div class="mk-name"><strong><button class="link-btn strong" data-action="playerDetail" data-pid="${p.id}" data-name="${esc(p.name)}" title="点击查看 ${esc(p.name)} 真实生涯与荣誉">${esc(p.name)}</button>${insight && insight.recommended ? '<span class="mk-star" title="阵容补强推荐">推荐</span>' : ''}</strong><small>${roleCell(p.role)} · ${p.age} 岁 · ${esc((D.TRAITS[p.trait] || D.TRAITS.none).name)}${U.originTag(p) ? ' · ' + U.originTag(p) : ''}</small></div>
+            <div class="mk-ovr"><b class="num o-${U.ovrTier(p.ovr)}">${p.ovr}</b><small>潜力 ${p.potential}</small><button class="mini-btn" data-action="playerDetail" data-pid="${p.id}" data-name="${esc(p.name)}">生涯资料</button></div>
           </div>
           ${careerHint(p)}
+          ${marketHonorBadges(p)}
           ${insightChips ? `<div class="mk-insight">${insightChips}</div>` : ''}
           <div class="mk-form"><span class="f-${fm.cls}">${fm.arrow} ${fm.label}</span><span class="cell-sub">士气 ${Math.round(p.morale)} · 体能 ${Math.round(p.stamina)}</span></div>
           <div class="mk-tags"><span class="status-pill st-${statusCls}">${esc(ask.statusLabel)}</span><span class="mk-team">${esc(teamName)}</span>${insight ? `<span class="mk-net ${insight.netAfter < 0 ? 'bad' : ''}" title="签下后预计每周净收支">签约后周净 ${insight.netAfter >= 0 ? '+' : ''}${fmt(insight.netAfter)} 万</span>` : ''}</div>
@@ -1790,6 +1798,7 @@
   const HONOR_META = {
     lpl: { name: '联赛总冠军', icon: 'medal', cls: 'gold' },
     msi: { name: '季中冠军赛冠军', icon: 'star', cls: 'gold' },
+    msc: { name: '季中杯（MSC）冠军', icon: 'star', cls: 'gold' },
     worlds: { name: '全球总决赛冠军', icon: 'shield', cls: 'gold' }
   };
   const INTL_STAGE_LABELS = { 1: '冠军', 2: '亚军', 3: '四强', 4: '八强' };
@@ -1811,15 +1820,24 @@
       </div>`;
     }).join('') : `<div class="empty-inline">${icon('medal', 16)} 奖杯柜还是空的。夺得联赛冠军、季中冠军赛或全球总决赛冠军后，奖杯会陈列在这里。</div>`;
 
-    const intlRows = intl.map((e) => {
-      const label = e.type === 'msi' ? '季中冠军赛' : '全球总决赛';
+    const arcList = (S.intlArchive || []).map((ev, i) => ({ ev, i })).reverse();
+    const intlRows = arcList.length ? arcList.map(({ ev: e, i }) => {
+      const label = e.honorType === 'msc' || e.type === 'msc' ? '季中杯（MSC）' : e.type === 'msi' ? '季中冠军赛（MSI）' : '全球总决赛（S 赛）';
       return `<tr class="${e.userStage === 1 ? 'po-row' : ''}">
         <td class="num">${e.year}</td>
         <td>${esc(label)}</td>
-        <td><b>${esc(e.championName)}</b></td>
-        <td>${e.championId === S.clubId ? `<span class="pill gold">冠军</span>` : `<span class="pill subtle">${INTL_STAGE_LABELS[e.userStage] || '未参赛'}</span>`}</td>
+        <td><div class="tbl-player">${crest(e.championId, 22)}<b>${esc(e.championName)}</b><small class="cell-sub">FMVP ${esc(e.fmvp ? e.fmvp.name : '—')}</small></div></td>
+        <td>${e.championId === S.clubId ? `<span class="pill gold">冠军</span>` : `<span class="pill subtle">${esc(e.userFinishText || INTL_STAGE_LABELS[e.userStage] || '未参赛')}</span>`}</td>
+        <td><button class="btn sm ghost" data-action="openIntlReportArchive" data-idx="${i}">完整战报</button></td>
       </tr>`;
+    }).join('') : intl.map((e) => {
+      const label = e.type === 'msc' ? '季中杯（MSC）' : e.type === 'msi' ? '季中冠军赛（MSI）' : '全球总决赛（S 赛）';
+      return `<tr><td class="num">${e.year}</td><td>${esc(label)}</td><td><b>${esc(e.championName)}</b></td><td><span class="pill subtle">${esc(e.userStageLabel || INTL_STAGE_LABELS[e.userStage] || '未参赛')}</span></td><td>—</td></tr>`;
     }).join('');
+    const L = global.RiftPlayerLore;
+    const realLpl = L && L.lplTitleRows ? L.lplTitleRows((S.year || 2026) + 1) : [];
+    const realLplHtml = realLpl.length ? `<div class="lpl-wall">${realLpl.slice().reverse().map((r) => `<div class="lw-item">${U.TEAM_INDEX[r.cid] ? crest(r.cid, 24) : `<span class="code-pill">${esc(r.code)}</span>`}<div><b>${r.year} ${esc(r.label)}</b><small>${esc(r.name)}</small></div></div>`).join('')}</div>` : '';
+    const gameChampsHtml = (S.history && S.history.length) ? `<div class="table-wrap"><table class="data-table compact"><thead><tr><th>赛季</th><th>联赛冠军</th><th>我方联赛排名</th><th>赛季评级</th></tr></thead><tbody>${S.history.slice().reverse().map((h) => { const hy = (S.year || 2024) + (h.season || 1) - (S.season || 1); return `<tr><td class="num">${hy}（S${h.season}）</td><td><div class="tbl-player">${crest(h.championId, 22)}<b>${esc(h.championName)}</b></div></td><td class="num">第 ${h.userRegRank || h.userRank || '—'} 名</td><td><span class="pill subtle sm">${esc(h.grade || '—')}</span></td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty-inline">首个赛季结束后，历届联赛冠军将陈列在这里。</div>';
 
     const achCards = achievements.map((a) => {
       const got = !!have[a.id];
@@ -1842,11 +1860,21 @@
       </section>
 
       <section class="panel">
-        <div class="panel-head"><div><span class="kicker">INTERNATIONAL HISTORY</span><h3>国际赛征程</h3></div><span class="panel-note">季中冠军赛（第 12 周）· 全球总决赛（赛季末，积分前 4 获得席位）</span></div>
+        <div class="panel-head"><div><span class="kicker">INTERNATIONAL HISTORY</span><h3>国际赛史册（完整阶段战报）</h3></div><span class="panel-note">MSI（年中窗口，按年份席位规则）· S 赛（季后赛后，按年份 2–4 席）</span></div>
         ${intl.length ? `<div class="table-wrap"><table class="data-table">
-          <thead><tr><th>年份</th><th>赛事</th><th>冠军</th><th>我方名次</th></tr></thead>
+          <thead><tr><th>年份</th><th>赛事</th><th>冠军与 FMVP</th><th>我方成绩</th><th>操作</th></tr></thead>
           <tbody>${intlRows}</tbody>
         </table></div>` : `<div class="empty-inline">${icon('star', 16)} 尚未踏上国际赛舞台：联赛排名前 2（年中）或前 4（赛季末）即可获得参赛资格。</div>`}
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><div><span class="kicker">SILVER DRAGON CUP</span><h3>LPL 历届联赛冠军墙（真实史实）</h3></div><span class="panel-note">含 2013 首届 OMG / PE 与 2025 赛段制冠军</span></div>
+        ${realLplHtml}
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><div><span class="kicker">CLUB LEAGUE DYNASTY</span><h3>本存档历届联赛冠军</h3></div><span class="panel-note">已产生 ${(S.history || []).length} 个联赛冠军</span></div>
+        ${gameChampsHtml}
       </section>
 
       ${(() => {
@@ -1978,8 +2006,401 @@
     </div>`;
   }
 
+
+  function marketHonorBadges(p) {
+    const L = global.RiftPlayerLore;
+    const list = L ? L.honorsFor(p.name, 2027).concat((p.honors || []).filter((h) => h.inGame)) : (p.honors || []);
+    let w = 0, m = 0, l = 0, f = 0;
+    const seen = {};
+    list.forEach((h) => {
+      const k = h.type === 'award' ? h.year + h.title : h.year + h.type;
+      if (seen[k]) return; seen[k] = 1;
+      if (h.type === 'worlds') w++; else if (h.type === 'msi' || h.type === 'msc') m++; else if (h.type === 'league') l++; else if (/FMVP/i.test(h.title)) f++;
+    });
+    const chips = [];
+    if (w) chips.push(`<span class="hon-chip hc-w">S 冠 ×${w}</span>`);
+    if (m) chips.push(`<span class="hon-chip hc-m">MSI ×${m}</span>`);
+    if (l) chips.push(`<span class="hon-chip hc-l">联赛冠 ×${l}</span>`);
+    if (f) chips.push(`<span class="hon-chip hc-f">FMVP ×${f}</span>`);
+    return chips.length ? `<div class="mk-honors">${chips.join('')}</div>` : '';
+  }
+
+  /* ======================================================================
+     国际赛中心（MSI / 季中杯 / 全球总决赛 · 全程可交互）
+     ====================================================================== */
+  function intlTeamName(S, ev, id) {
+    if (!id) return '待定';
+    const t = U.TEAM_INDEX[id] || ((ev && ev.teams) || []).find((x) => x.id === id) || ((S && S.teams) || []).find((x) => x.id === id);
+    return t ? (t.name || t.code || id) : id;
+  }
+
+  function slotHintText(src, stage) {
+    if (!src) return '待定';
+    if (src.type === 'slotWinner') return `第 ${src.slot + 1} 场胜者`;
+    if (src.type === 'slotLoser') return `第 ${src.slot + 1} 场败者`;
+    if (src.type === 'seed' && stage.seedIds) return `种子位 ${src.idx + 1}`;
+    return '待定（待前置赛果）';
+  }
+
+  function intlMatchCard(S, ev, m, stage) {
+    const u = S.clubId;
+    const isUserMatch = m.a === u || m.b === u;
+    const ready = !m.played && m.a && m.b;
+    const repOk = S.matchReports && m.id && S.matchReports[m.id];
+    const nameA = m.a ? intlTeamName(S, ev, m.a) : slotHintText(m.srcA, stage);
+    const nameB = m.b ? intlTeamName(S, ev, m.b) : slotHintText(m.srcB, stage);
+    const bo = m.bestOf === 1 ? 'BO1' : m.bestOf === 3 ? 'BO3' : 'BO5';
+    const subLabel = m.roundLabel && m.label && m.label !== m.roundLabel ? m.label : (m.label || m.roundLabel || '');
+    let actions = '';
+    if (ready) {
+      const btns = [];
+      if (isUserMatch) btns.push(`<button class="btn sm primary" data-action="intlLiveMatch" data-id="${esc(m.id)}">${icon('play', 13)} 直播</button>`);
+      btns.push(`<button class="btn sm ghost" data-action="intlQuickSimMatch" data-id="${esc(m.id)}">快模拟</button>`);
+      actions = `<div class="ei-m-actions">${btns.join('')}</div>`;
+    } else if (m.played && repOk) {
+      actions = `<div class="ei-m-actions"><button class="mini-btn accent" data-action="openMatchReport" data-id="${esc(m.id)}">逐局回放</button></div>`;
+    }
+    return `<div class="ei-mcard ${isUserMatch ? 'user-match' : ''} ${m.isChampionshipFinal ? 'final-card' : ''} ${m.played ? 'played' : ''}">
+      ${subLabel ? `<div class="ei-m-top"><span>${esc(subLabel)}</span><b class="bo-tag">${bo}</b></div>` : `<div class="ei-m-top"><span>${m.played ? '已结束' : '待进行'}</span><b class="bo-tag">${bo}</b></div>`}
+      <div class="ei-team-row ${m.winnerId && m.winnerId === m.a ? 'win' : ''} ${m.winnerId && m.winnerId !== m.a ? 'lose' : ''}">
+        ${m.a ? crest(m.a, 22) : ''}<span class="ei-tname">${esc(nameA)}</span><b class="num">${m.played ? m.homeWins : ''}</b>
+      </div>
+      <div class="ei-team-row ${m.winnerId && m.winnerId === m.b ? 'win' : ''} ${m.winnerId && m.winnerId !== m.b ? 'lose' : ''}">
+        ${m.b ? crest(m.b, 22) : ''}<span class="ei-tname">${esc(nameB)}</span><b class="num">${m.played ? m.awayWins : ''}</b>
+      </div>
+      <div class="ei-m-foot">
+        <small>${m.played ? (m.mvp ? `MVP：${esc(m.mvp.name)}` : '比赛结束') : (m.eliminates ? '淘汰场次' : '积分/出线场次')}</small>
+        ${actions}
+      </div>
+    </div>`;
+  }
+
+  function renderIntlLiveStageBody(S, ev, st, ui, forOverview) {
+    const ms = st.matches || [];
+    const played = ms.filter((m) => m.played);
+    const unplayed = ms.filter((m) => !m.played);
+    const readyUnplayed = unplayed.filter((m) => m.a && m.b);
+    const statusTag = st.status === 'done' ? '<span class="pill win sm">阶段已结束</span>' : st.status === 'active' ? '<span class="pill gold sm">进行中</span>' : '<span class="pill subtle sm">未开始</span>';
+    const head = `<div class="ei-stage-head">
+      <div><span class="kicker">${esc(st.key || '').toUpperCase()}</span><h3>${esc(st.name)} ${statusTag}</h3><p>${esc(st.desc || '')}${st.desc && /BO[135]/.test(st.desc) ? '' : ` · BO${st.bestOf === 1 ? 1 : st.bestOf === 3 ? 3 : 5}`}</p></div>
+      <div class="ei-stage-meta"><span>已赛 <b>${played.length}</b> / ${st.kind === 'swiss' || st.kind === 'roundRobin' || st.kind === 'doubleElim' ? ms.length : (ms.length || '—')} 场</span>${(st.qualifiers && st.qualifiers.length) ? `<span>晋级席位：<b>${st.qualifiers.length}</b></span>` : ''}</div>
+    </div>`;
+
+    if (st.status === 'pending' && !played.length) {
+      const kindLabel = st.kind === 'singleElim' ? `单败淘汰赛（BO${st.bestOf || 5}）` : st.kind === 'doubleElim' ? `双败淘汰赛（BO${st.bestOf || 5}）` : st.kind === 'swiss' ? '瑞士轮（3 胜晋级 / 3 负淘汰）' : '小组循环赛';
+      const rndInfo = st.roundLabels && st.roundLabels.length ? `赛制轮次：${st.roundLabels.join(' → ')}。` : '';
+      return head + `<div class="panel pd-box ei-pending-box" style="padding:26px 22px;text-align:center">
+        <div style="font-size:15px;font-weight:700;color:var(--txt);margin-bottom:8px">${esc(st.name)} 尚未开战</div>
+        <p class="muted" style="margin:0 auto 14px;max-width:580px;line-height:1.75">本阶段为 ${esc(kindLabel)}。${esc(rndInfo)}完成前置阶段后，晋级队伍与完整对阵将自动生成；点击下方按钮可推进当前进行中阶段。</p>
+        <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap">
+          <button class="btn primary sm" data-action="intlSimStage">模拟当前阶段</button>
+          <button class="btn ghost sm" data-action="intlAdvanceAI">推进至下一战</button>
+        </div>
+      </div>`;
+    }
+
+    if (st.kind === 'roundRobin') {
+      const gs = st.groupStandings || [];
+      const names = st.groupNames && st.groupNames.length ? st.groupNames : gs.map((_, i) => `小组 ${String.fromCharCode(65 + i)}`);
+      const groupsHtml = gs.map((rows, gi) => {
+        const gn = names[gi] || `小组 ${gi + 1}`;
+        const gms = ms.filter((m) => (m.groupIdx === gi) || (m.groupName && m.groupName === gn));
+        const sortedMs = gms.slice().sort((a, b) => (a.roundIdx || 0) - (b.roundIdx || 0));
+        return `<div class="ei-group-block">
+          <div class="panel pd-box ei-stand-box">
+            <div class="pd-box-head"><span>${esc(gn)} · 积分榜</span><small>前 ${(st.advancePerGroup && st.advancePerGroup[gi]) || st.advancePerGroup || 2} 名出线</small></div>
+            <div class="table-wrap"><table class="data-table compact"><thead><tr><th>#</th><th>战队</th><th>胜-负</th><th>小分</th><th>净胜</th></tr></thead><tbody>
+              ${(rows || []).map((r) => `<tr class="${r.qualified ? 'q-row' : ''} ${r.teamId === S.clubId ? 'me-row' : ''}"><td class="num"><b>${r.place || ''}</b></td><td><div class="tbl-player">${crest(r.teamId, 20)}<span class="strong">${esc(intlTeamName(S, ev, r.teamId))}</span></div></td><td class="num">${r.w}-${r.l}</td><td class="num">${r.gf}:${r.ga}</td><td class="num ${r.gd >= 0 ? 'pos' : 'neg'}">${r.gd > 0 ? '+' : ''}${r.gd}</td></tr>`).join('')}
+            </tbody></table></div>
+          </div>
+          ${forOverview ? '' : `<div class="ei-m-list-wrap"><div class="al-label" style="margin:10px 0 6px">${esc(gn)} 赛程赛果（${sortedMs.length} 场）</div><div class="ei-m-grid">${sortedMs.map((m) => intlMatchCard(S, ev, m, st)).join('')}</div></div>`}
+        </div>`;
+      }).join('');
+      return head + `<div class="ei-groups-stack">${groupsHtml}</div>`;
+    }
+
+    if (st.kind === 'swiss') {
+      const recs = st.records || {};
+      const list = (st.seedIds || Object.keys(recs)).map((id) => Object.assign({ teamId: id }, recs[id] || { w: 0, l: 0, seed: 99 })).sort((a, b) => (b.w - a.w) || (a.l - b.l) || (a.seed - b.seed));
+      const qCount = list.filter((r) => r.w >= 3).length;
+      const curR = st.currentRound || 1;
+      const curMs = ms.filter((m) => m.swissRound === curR || (!m.swissRound && curR === 1));
+      const prevMs = ms.filter((m) => m.swissRound && m.swissRound < curR);
+      return head + `<div class="ei-swiss-summary">当前第 <b>${curR}</b> / ${st.maxRounds || 5} 轮 · 已晋级 <b>${qCount}</b> / 8 队${st.qualifiers && st.qualifiers.length === 8 ? ' · 八强已全部产生！' : ''} · 任一方 2 胜或 2 负进入赛点 BO3，其余 BO1</div>
+        ${curMs.length && st.status !== 'done' ? `<div class="al-label" style="margin:10px 0 8px">第 ${curR} 轮对阵</div><div class="ei-m-grid cols-4">${curMs.map((m) => intlMatchCard(S, ev, m, st)).join('')}</div>` : ''}
+        <div class="panel pd-box" style="margin-top:12px">
+          <div class="pd-box-head"><span>瑞士轮实时战绩榜</span><small>同战绩按种子顺位排列（引擎自动回避重复交手）</small></div>
+          <div class="table-wrap"><table class="data-table compact"><thead><tr><th>#</th><th>战队</th><th>战绩</th><th>小分</th><th>状态</th></tr></thead><tbody>
+            ${list.map((r, i) => `<tr class="${r.w >= 3 ? 'q-row' : ''} ${r.teamId === S.clubId ? 'me-row' : ''}"><td class="num">${i + 1}</td><td><div class="tbl-player">${crest(r.teamId, 20)}<span class="strong">${esc(intlTeamName(S, ev, r.teamId))}</span></div></td><td class="num"><b>${r.w} - ${r.l}</b></td><td class="num">${r.gf || 0}:${r.ga || 0}</td><td>${r.w >= 3 ? '<span class="pill win sm">晋级八强</span>' : r.l >= 3 ? '<span class="pill loss sm">3 负淘汰</span>' : '<span class="pill subtle sm">存活</span>'}</td></tr>`).join('')}
+          </tbody></table></div>
+        </div>
+        ${forOverview || !prevMs.length ? '' : `<details class="rp-details" style="margin-top:10px"><summary>查看前 ${curR - 1} 轮已结束的 ${prevMs.length} 场比赛</summary><div class="ei-m-grid cols-4" style="margin-top:8px">${prevMs.map((m) => intlMatchCard(S, ev, m, st)).join('')}</div></details>`}`;
+    }
+
+    if (st.kind === 'qualifyMatches') {
+      return head + `${(st.directQualifiers && st.directQualifiers.length) ? `<div class="ei-direct-q"><span class="al-label">已直通正赛队伍：</span>${st.directQualifiers.map((id) => `<span class="mk-chip good">${crest(id, 18)} ${esc(intlTeamName(S, ev, id))}</span>`).join('')}</div>` : ''}<div class="ei-m-grid">${ms.map((m) => intlMatchCard(S, ev, m, st)).join('')}</div>`;
+    }
+
+    // singleElim / doubleElim：按轮次分组卡片列
+    const groups = [];
+    ms.forEach((m) => {
+      const rn = m.roundLabel || m.label || st.name;
+      let g = groups.find((x) => x.name === rn);
+      if (!g) { g = { name: rn, ms: [] }; groups.push(g); }
+      g.ms.push(m);
+    });
+    return head + `<div class="ei-elim-grid">${groups.map((g) => `<div class="ei-elim-col">
+      <div class="ei-col-title"><span>${esc(g.name)}</span><small>${g.ms.filter((m) => m.played).length}/${g.ms.length}</small></div>
+      ${g.ms.map((m) => intlMatchCard(S, ev, m, st)).join('')}
+    </div>`).join('')}</div>`;
+  }
+
+  function intlOverviewPanel(S, ev, st, ui) {
+    const nx = E.getNextIntlUserMatch(S);
+    const nextUpcoming = E.getNextUserMatchAnywhere ? E.getNextUserMatchAnywhere(S) : null;
+    const elim = E.intlUserEliminated(S);
+    let nextHtml = '';
+    if (nx && nx.match) {
+      const m = nx.match;
+      const oppId = m.a === S.clubId ? m.b : m.a;
+      const bo = m.bestOf;
+      let pv = null, prob = null, tip = '';
+      try {
+        pv = E.getMatchPreview(S, m.a, m.b, bo, { isPlayoff: true });
+        prob = m.a === S.clubId ? pv.pSeries : pv.pSeriesB;
+        const oppCtx = m.a === S.clubId ? pv.ctxB : pv.ctxA;
+        tip = E.tacticalTip(oppCtx.tactics.style, oppCtx.tactics.focus, S.tactics.style);
+      } catch (e) { /* noop */ }
+      const oppPlayers = D.ROLES.map((r) => {
+        const ros = (ev.rosters && ev.rosters[oppId]) || [];
+        const line = E.getBestLineup ? E.getBestLineup(S, oppId) : null;
+        const pid = line && line[r];
+        const pl = ros.find((p) => p.id === pid) || ros.find((p) => p.role === r) || ros[0];
+        return pl ? { p: pl, r } : null;
+      }).filter(Boolean);
+      nextHtml = `<div class="panel pd-box ei-next-card">
+        <div class="pd-box-head"><span>${icon('target', 16)} 我方下一战 · ${esc(nx.stage.name)}${m.label ? ' · ' + esc(m.label) : ''}</span><span class="pill gold">BO${bo}</span></div>
+        <div class="ei-vs-row">
+          <div class="ei-vs-team">${crest(S.clubId, 56)}<strong>${esc(U.TEAM_INDEX[S.clubId].name)}</strong><small>我方出战</small></div>
+          <div class="ei-vs-mid"><b>${prob != null ? Math.round(prob * 100) + '%' : 'VS'}</b><span>赛前模拟胜率（BO${bo}）</span></div>
+          <div class="ei-vs-team right"><div><strong>${esc(intlTeamName(S, ev, oppId))}</strong><small>${esc((U.TEAM_INDEX[oppId] || {}).region || '海外赛区')} · 对手</small></div>${crest(oppId, 56)}</div>
+        </div>
+        ${pv ? `<div class="duel-phases" style="margin:10px 0">${[['early', '前期'], ['mid', '中期'], ['late', '后期']].map(([k, lb]) => {
+          const a = pv.ctxA.phases[k], b = pv.ctxB.phases[k];
+          const aw = U.clamp(Math.round((a - 55) / 40 * 100), 8, 100), bw = U.clamp(Math.round((b - 55) / 40 * 100), 8, 100);
+          return `<div class="dp-row"><span class="dp-label">${lb}</span><div class="dp-bars"><div class="dp-bar user"><i style="width:${aw}%"></i><b>${a.toFixed(1)}</b></div><div class="dp-bar opp"><i style="width:${bw}%"></i><b>${b.toFixed(1)}</b></div></div></div>`;
+        }).join('')}</div>` : ''}
+        <div class="ei-opp-starters"><div class="al-label" style="margin-bottom:6px">对手预计首发（点击看生涯）</div><div class="ei-starter-grid">${oppPlayers.map(({ p, r }) => `<button class="ei-p-chip" data-action="playerDetail" data-pid="${esc(p.id)}" data-name="${esc(p.name)}">${roleBadge(r, { short: true })}${avatar(p, 32)}<div><strong>${esc(p.name)}</strong><small>OVR ${p.ovr} · ${esc((p.champs || [])[0] || '')}</small></div></button>`).join('')}</div></div>
+        ${tip ? `<p class="tip-sub" style="margin-top:10px">${icon('info', 13)} 教练组建议：${esc(tip)}</p>` : ''}
+        <div class="ei-card-btns">
+          <button class="btn primary" data-action="intlLiveMatch" data-id="${esc(m.id)}">${icon('play', 15)} 进入直播</button>
+          <button class="btn ghost" data-action="intlQuickMatch" data-id="${esc(m.id)}">${icon('bolt', 15)} 快模拟本场</button>
+          <button class="btn ghost" data-action="scoutOpponent" data-team="${esc(oppId)}">完整赛前情报</button>
+          <button class="btn ghost" data-action="nav" data-view="tactics">调整战术</button>
+        </div>
+      </div>`;
+    } else if (nextUpcoming) {
+      const ns = nextUpcoming.stage;
+      nextHtml = `<div class="pd-box ei-next-card"><div class="pd-box-head"><span>${icon('clock', 15)} 我方尚未登场</span><span class="pill subtle">直通后续阶段</span></div><p style="padding:10px 0;color:var(--txt-2);line-height:1.6">我方种子排位直通后续阶段，当前正在进行的「<b>${esc(st.name)}</b>」阶段无需我方出战。我方预计将在「<b>${esc(ns.name)}</b>」亮相 —— 你可以先推进其他赛区的比赛，或调整我方阵容与战术备战。</p>
+      <div class="ei-card-btns"><button class="btn primary" data-action="intlAdvanceAI">${icon('play', 15)} 推进赛程（至下一战/阶段末）</button><button class="btn ghost" data-action="nav" data-view="roster">调整阵容</button><button class="btn ghost" data-action="nav" data-view="tactics">调整战术</button></div></div>`;
+    } else if (ev.userParticipated && elim) {
+      nextHtml = `<div class="pd-box ei-next-card"><div class="pd-box-head"><span>本届征程小结</span><span class="pill subtle">已结束我方赛程</span></div><p style="padding:10px 0;color:var(--txt-2)">我方在本阶段已无法继续晋级或被淘汰出局。你可以继续观看剩余国际赛强强对话，也可以选择「模拟本阶段」或「整届模拟」快速完成本届赛事并领取奖金与荣誉结算。</p>
+      <div class="ei-card-btns"><button class="btn ghost" data-action="intlAdvanceAI">推进至阶段结束</button><button class="btn primary" data-action="intlSimStage">模拟本阶段</button><button class="btn primary" data-action="intlSimAll">整届模拟</button></div></div>`;
+    } else {
+      nextHtml = `<div class="pd-box ei-next-card"><p style="padding:8px 0;color:var(--txt-2)">本阶段比赛即将全部完成，请点击「推进赛程」或「模拟本阶段」进入下一阶段。</p><div class="ei-card-btns"><button class="btn primary" data-action="intlAdvanceAI">推进赛程</button><button class="btn ghost" data-action="intlSimStage">模拟本阶段</button></div></div>`;
+    }
+
+    // 最近战况 + 最近我方战绩
+    const allPlayed = [];
+    ev.stages.forEach((s) => (s.matches || []).forEach((m) => { if (m.played) allPlayed.push({ s, m }); }));
+    const recent = allPlayed.slice(-8).reverse();
+    const lastUser = ev.lastUserResult;
+    const leftStats = `<div class="pd-box">
+      <div class="pd-box-head"><span>最新赛果速览</span><small>全赛事最新 ${recent.length} 场</small></div>
+      <div class="ei-recent-list">${recent.length ? recent.map(({ s, m }) => `<div class="ei-rec-row ${m.a === S.clubId || m.b === S.clubId ? 'me' : ''}">
+        <span class="ei-rec-st">${esc(s.name)}</span>
+        <span class="ei-rec-t">${crest(m.a, 18)}${esc(intlTeamName(S, ev, m.a))}</span>
+        <b class="ei-rec-score">${m.homeWins} : ${m.awayWins}</b>
+        <span class="ei-rec-t right">${esc(intlTeamName(S, ev, m.b))}${crest(m.b, 18)}</span>
+      </div>`).join('') : '<div class="empty-inline">本届首场对决尚未开打，快去开启直播或推进赛程！</div>'}</div>
+      ${lastUser ? `<div class="ei-last-user"><span>我方上一场（${esc(lastUser.stageName || '')}）</span><b class="${lastUser.won ? 'pos' : 'neg'}">${lastUser.won ? '胜' : '负'} ${esc(lastUser.scoreText)} vs ${esc(lastUser.oppName)}</b>${S.matchReports && S.matchReports[lastUser.matchId] ? `<button class="mini-btn accent" data-action="openMatchReport" data-id="${esc(lastUser.matchId)}">回放</button>` : ''}</div>` : ''}
+    </div>`;
+    return `<div class="ei-overview-grid">${nextHtml}<div class="ei-ov-side">${leftStats}
+      <div class="pd-box"><div class="pd-box-head"><span>当前阶段：${esc(st.name)}</span><small>第 ${ev.stageIdx + 1} / ${ev.stages.length} 阶段</small></div><p class="modal-note" style="margin:0">${icon('shield', 14)} ${esc(st.desc || ev.formatText)}</p><button class="btn ghost sm wide" style="margin-top:8px" data-action="intlTab" data-tab="bracket">查看完整赛程与积分榜</button></div>
+    </div></div>`;
+  }
+
+  function intlTeamsPanel(S, ev) {
+    const ids = [];
+    (ev.teams || []).forEach((t) => { if (!ids.includes(t.id)) ids.push(t.id); });
+    (ev.lplTeamIds || []).forEach((id) => { if (!ids.includes(id)) ids.push(id); });
+    (ev.participatingLeagueIds || []).forEach((id) => { if (!ids.includes(id)) ids.push(id); });
+    const cards = ids.map((tid) => {
+      const t = U.TEAM_INDEX[tid] || (ev.teams || []).find((x) => x.id === tid) || {};
+      const line = E.getBestLineup(S, tid);
+      const ros = E.getRoster(S, tid) || (ev.rosters && ev.rosters[tid]) || [];
+      const plist = D.ROLES.map((r) => {
+        const pid = line && line[r];
+        const p = ros.find((x) => x.id === pid) || ros.find((x) => x.role === r);
+        return p ? `<div class="itp-p" data-action="playerDetail" data-pid="${esc(p.id)}" data-name="${esc(p.name)}" title="查看 ${esc(p.name)} 生涯与荣誉">${roleBadge(r, { short: true })}<span class="itp-name">${esc(p.name)}${U.originTag(p) ? U.originTag(p) : ''}</span><b class="num">${p.ovr}</b></div>` : '';
+      }).join('');
+      return `<div class="pd-box intl-team-card ${tid === S.clubId ? 'me' : ''}">
+        <div class="itp-head">${crest(tid, 38)}<div><strong>${esc(t.name || intlTeamName(S, ev, tid))}</strong><small>${esc(t.region || ((ev.lplTeamIds || []).includes(tid) ? 'LPL' : '国际赛区'))}</small></div>${ev.lplSeeds && ev.lplSeeds[tid] ? `<span class="pill gold sm">${esc(ev.lplSeeds[tid])}</span>` : `<span class="pill subtle sm">${esc(t.code || t.region || '参赛队')}</span>`}</div>
+        <div class="itp-list">${plist}</div>
+        <div class="itp-foot"><button class="btn sm ghost" data-action="openTeam" data-team="${esc(tid)}">战队情报</button><button class="btn sm ghost" data-action="scoutOpponent" data-team="${esc(tid)}">对手侦察</button></div>
+      </div>`;
+    }).join('');
+    return `<div class="intl-teams-grid">${cards}</div>`;
+  }
+
+  function intlStatsPanel(S, ev) {
+    const ps = ev.playerStats || {};
+    const list = Object.keys(ps).map((k) => ps[k]).filter((x) => x && x.games > 0);
+    const teamOf = (pid) => {
+      for (const tid of Object.keys(ev.rosters || {})) {
+        if ((ev.rosters[tid] || []).some((p) => p.id === pid)) return intlTeamName(S, ev, tid);
+      }
+      const ros = E.getUserRoster(S); const me = ros.find((p) => p.id === pid);
+      return me ? U.TEAM_INDEX[S.clubId].name : '—';
+    };
+    const byKda = list.slice().sort((a, b) => (b.games - a.games) || ((b.ratingSum / b.games) - (a.ratingSum / a.games))).slice(0, 30);
+    const rows = byKda.map((x, i) => `<tr>
+      <td class="num"><b>${i + 1}</b></td>
+      <td><button class="link-btn strong" data-action="playerDetail" data-pid="${esc(x.playerId || '')}" data-name="${esc(x.name)}">${esc(x.name)}</button></td>
+      <td>${x.role ? roleBadge(x.role, { short: true }) : ''}</td>
+      <td class="muted">${esc(teamOf(x.playerId))}</td>
+      <td class="num">${x.games} 场</td><td class="num">${x.wins} 胜</td>
+      <td class="num">${x.kills}/${x.deaths}/${x.assists}</td>
+      <td class="num"><b>${x.deaths ? ((x.kills + x.assists) / x.deaths).toFixed(2) : (x.kills + x.assists).toFixed(2)}</b></td>
+      <td class="num"><span class="rating-badge r-${x.ratingSum / x.games >= 7.5 ? 'great' : x.ratingSum / x.games >= 6.5 ? 'good' : 'mid'}">${(x.ratingSum / x.games).toFixed(2)}</span></td>
+      <td class="num">${x.mvps || 0}</td>
+    </tr>`).join('');
+    return `<div class="panel pd-box">
+      <div class="pd-box-head"><span>国际赛个人数据榜</span><small>按出场与场均评分综合展示前 30 名（独立于联赛数据）</small></div>
+      ${byKda.length ? `<div class="table-wrap"><table class="data-table compact"><thead><tr><th>#</th><th>选手</th><th>位置</th><th>战队</th><th>出场</th><th>胜场</th><th>K / D / A</th><th>KDA</th><th>场均评分</th><th>MVP</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty-inline">${icon('trend', 16)} 比赛开始后，所有上场选手的国际赛 K/D/A、评分与 MVP 数据将实时统计在这里。</div>`}
+    </div>`;
+  }
+
+  function intlHistoryArchiveHtml(S, compact) {
+    const arc = (S.intlArchive || []);
+    if (!arc.length) return '';
+    const items = arc.map((ev, i) => ({ ev, i })).reverse();
+    const cards = items.map(({ ev, i }) => `<div class="arch-card">
+      <div class="arch-top"><span class="arch-year">${ev.year}</span><span class="pill ${ev.championId === S.clubId ? 'gold' : 'subtle'}">${esc(ev.name || (ev.honorType === 'worlds' ? '全球总决赛' : '季中冠军赛'))}</span></div>
+      <div class="arch-champ">${crest(ev.championId, 36)}<div><strong>${esc(ev.championName)}</strong><small>决赛 ${esc(ev.finalsScore || '—')} vs ${esc(ev.runnerUpName || '—')}</small></div></div>
+      <div class="arch-meta">${ev.fmvp ? `<span>FMVP：<b class="link-btn" data-action="playerDetail" data-name="${esc(ev.fmvp.name)}">${esc(ev.fmvp.name)}</b></span>` : ''}${ev.userParticipated ? `<span class="muted">我方：${esc(ev.userFinishText || '')}</span>` : `<span class="muted">我方未参赛</span>`}</div>
+      <button class="btn sm ghost wide" data-action="openIntlReportArchive" data-idx="${i}">查看完整阶段战报</button>
+    </div>`);
+    return `<div class="intl-archive-grid ${compact ? 'sm' : ''}">${cards.join('')}</div>`;
+  }
+
+  function intlLobbyView(S, ui) {
+    const year = S.year || 2024;
+    const isLpl = (S.leagueTier || 'lpl') === 'lpl';
+    const standings = E.getStandings(S);
+    const weeks = E.getSeasonWeeks(S) || 22;
+    const msiWeek = Math.round(weeks * 12 / 22);
+    const msiEligibleYear = year >= 2015;
+    const msiRuleText = year === 2020 ? '2020 年史实 MSI 停办，特别篇还原为「季中杯 MSC」：LPL 积分前 4 对阵 LCK 4 支劲旅，中韩对抗 BO1 小组循环 + BO5 淘汰。'
+      : year < 2023 ? `MSI 名额：联赛（春季赛）积分第 1 名代表 LPL 出征（${year <= 2019 ? '直通正赛/入围直通' : '进入分组循环赛'}）。` : 'MSI 名额：联赛积分前 2 名代表 LPL 出征（第 1 名直通正赛双败阶段，第 2 名从入围赛打起）。';
+    const worldsSeats = year <= 2013 ? 2 : year <= 2019 ? 3 : 4;
+    const topRows = standings.slice(0, Math.max(6, year >= 2023 ? 6 : 4)).map((r, i) => `<tr class="${i < (year >= 2023 ? 2 : 1) && msiEligibleYear ? 'q-row' : ''} ${r.teamId === S.clubId ? 'me-row' : ''}">
+      <td class="num"><b>${r.rank}</b></td><td><div class="tbl-player">${crest(r.teamId, 22)}<strong>${esc(intlTeamName(S, null, r.teamId))}</strong></div></td><td class="num">${r.wins} 胜 ${r.losses} 负</td><td class="num">${r.gameDiff > 0 ? '+' : ''}${r.gameDiff}</td><td>${msiEligibleYear && i < (year >= 2023 ? 2 : 1) ? `<span class="pill gold sm">${year >= 2023 ? (i === 0 ? 'MSI 1号种子直通' : 'MSI 2号种子') : 'MSI 出征资格线'}</span>` : `<span class="muted">—</span>`}</td>
+    </tr>`).join('');
+
+    return `<div class="view intl-view intl-lobby">
+      <div class="intl-lobby-hero">
+        <div class="ilh-main">
+          <span class="kicker">INTERNATIONAL STAGE · ${year}</span>
+          <h2>国际赛事中心 · MSI 与全球总决赛</h2>
+          <p>告别一键瞬间出结果的草率国际赛。这里还原各年份真实赛制演进：入围赛循环、小组赛单循环、瑞士轮 3 胜晋级 3 负淘汰、无重置双败 BO5 与单败淘汰 BO5 —— 每一场都能进直播指挥、看数据、查对手生涯。</p>
+          <div class="ilh-pills"><span class="pill gold">MSI 窗口：约第 ${msiWeek} 周</span><span class="pill subtle">S 赛窗口：季后赛结束后</span><span class="pill subtle">历史档案最多保留 24 届</span></div>
+        </div>
+        <div class="ilh-flags"><div>${icon('shield', 34)}</div><strong>${year} 国际赛历</strong><small>${msiEligibleYear ? (year === 2020 ? 'MSC 特别篇' : 'MSI + S 赛') : '早期联赛 · S 赛为主'}</small></div>
+      </div>
+
+      <div class="ei-lobby-grid">
+        <section class="panel">
+          <div class="panel-head"><div><span class="kicker">MSI QUALIFICATION</span><h3>季中赛资格争夺形势</h3></div><span class="panel-note">${msiEligibleYear ? `预计第 ${msiWeek} 周开赛` : `${year} 年 MSI 尚未创立（首届 2015 年）`}</span></div>
+          ${isLpl ? `<p class="lobby-rule">${esc(msiRuleText)}</p>
+          <div class="table-wrap"><table class="data-table compact"><thead><tr><th>名次</th><th>俱乐部</th><th>战绩</th><th>小分</th><th>资格状态</th></tr></thead><tbody>${topRows}</tbody></table></div>` : `<p class="lobby-rule">当前身处次级联赛（LSPL / LDL），LPL 顶级联赛队伍代表赛区出征 MSI 与 S 赛；升级至 LPL 后即可争夺国际赛席位。</p>`}
+        </section>
+        <section class="panel">
+          <div class="panel-head"><div><span class="kicker">WORLDS QUALIFICATION</span><h3>全球总决赛席位规则</h3></div><span class="panel-note">今年 LPL 拥有 <b>${worldsSeats}</b> 个正赛名额</span></div>
+          <div class="lobby-rules-list">
+            <div class="lr-item"><b>席位数演进</b><p>2013 年 2 席 → 2014–2019 年 3 席 → 2020 年起 4 席（第 4 种子按当年规则参加入围赛或直接进瑞士轮）。</p></div>
+            <div class="lr-item"><b>出征顺位</b><p>季后赛冠军与亚军分列前两位，随后按季后赛淘汰轮次（同轮参考常规赛排名）及常规赛积分顺位依次递补。${year >= 2020 ? '前 3 种子直通正赛/瑞士轮，第 4 种子按当年赛制参加入围赛。' : '各队直接晋级主赛事小组。'}</p></div>
+            <div class="lr-item"><b>赛制演进</b><p>${year < 2023 ? `当年 S 赛：入围赛（按年份配额）→ 4 组小组赛 BO1 前二出线 → 8 队单败淘汰 BO5。` : `当年 S 赛：入围赛决出 2 席 → 16 队瑞士轮（3 胜晋级 / 3 负淘汰，赛点 BO3）→ 8 队单败淘汰 BO5。`}</p></div>
+          </div>
+        </section>
+      </div>
+
+      ${S.lastIntlEvent ? `<section class="panel last-intl-panel">
+        <div class="panel-head"><div><span class="kicker">LATEST RESULT</span><h3>最近一届国际赛战报</h3></div><button class="btn primary sm" data-action="openIntlReport">查看完整战报</button></div>
+        <div class="last-intl-banner">${crest(S.lastIntlEvent.championId, 48)}<div><strong>${esc(S.lastIntlEvent.name)} 冠军：${esc(S.lastIntlEvent.championName)}</strong><span>决赛 ${esc(S.lastIntlEvent.finalsScore || '—')} 击败 ${esc(S.lastIntlEvent.runnerUpName || '')}${S.lastIntlEvent.fmvp ? ' · FMVP ' + esc(S.lastIntlEvent.fmvp.name) : ''}${S.lastIntlEvent.userFinishText ? ' · 我方：' + esc(S.lastIntlEvent.userFinishText) : ''}</span></div><button class="btn ghost" data-action="nav" data-view="honors">前往荣誉室</button></div>
+      </section>` : ''}
+
+      ${(S.intlArchive || []).length ? `<section class="panel">
+        <div class="panel-head"><div><span class="kicker">HALL OF HISTORY</span><h3>历届国际赛史册</h3></div><span class="panel-note">共收录 ${S.intlArchive.length} 届完整阶段战报，点击随时回看</span></div>
+        ${intlHistoryArchiveHtml(S)}
+      </section>` : `<section class="panel"><div class="empty-inline">${icon('medal', 16)} 首届国际赛结束后，历届 MSI 与 S 赛的完整对阵、小组积分、FMVP 都会收录在史册中。</div></section>`}
+    </div>`;
+  }
+
+  function intlView(S, ui) {
+    const ev = S.intlLive;
+    if (!ev) return intlLobbyView(S, ui);
+    const activeIdx = ev.stageIdx || 0;
+    const viewIdx = (ui.intlStageViewIdx != null && ui.intlStageViewIdx >= 0 && ui.intlStageViewIdx < ev.stages.length) ? ui.intlStageViewIdx : activeIdx;
+    const st = ev.stages[viewIdx] || ev.stages[activeIdx];
+    const tab = ui.intlTab || 'overview';
+    const lplTeams = (ev.lplTeamIds || []).map((id) => `<span class="ei-seed-chip" title="${esc(ev.lplSeeds[id] || '')}">${crest(id, 24)}<b>${esc(intlTeamName(S, ev, id))}</b><small>${esc(ev.lplSeeds[id] || '')}</small></span>`).join('');
+    const steps = ev.stages.map((s, i) => `<button class="ei-step ${i === activeIdx ? 'active' : ''} ${s.status === 'done' ? 'done' : ''}" data-action="intlStageView" data-idx="${i}" title="点击查看 ${esc(s.name)} 赛程与对阵"><span class="ei-step-n">${s.status === 'done' ? '✓' : i + 1}</span><span class="ei-step-name">${esc(s.name)}</span></button>`).join('<span class="ei-step-sep">›</span>');
+
+    const nx = E.getNextIntlUserMatch(S);
+    const elim = E.intlUserEliminated(S);
+    const tabsHtml = `<div class="seg-tabs ei-tabs">
+      <button class="seg-tab ${tab === 'overview' ? 'active' : ''}" data-action="intlTab" data-tab="overview">${icon('dashboard', 15)} 总览与下一战</button>
+      <button class="seg-tab ${tab === 'bracket' ? 'active' : ''}" data-action="intlTab" data-tab="bracket">${icon('medal', 15)} 赛程与对阵</button>
+      <button class="seg-tab ${tab === 'teams' ? 'active' : ''}" data-action="intlTab" data-tab="teams">${icon('roster', 15)} 参赛队伍</button>
+      <button class="seg-tab ${tab === 'stats' ? 'active' : ''}" data-action="intlTab" data-tab="stats">${icon('trend', 15)} 赛事数据榜</button>
+    </div>`;
+
+    let body = '';
+    if (tab === 'overview') body = intlOverviewPanel(S, ev, ev.stages[activeIdx], ui);
+    else if (tab === 'bracket') {
+      const viewChips = ev.stages.map((s, i) => `<button class="fchip sm ${i === viewIdx ? 'active' : ''}" data-action="intlStageView" data-idx="${i}">${esc(s.name)}${s.status === 'done' ? ' ✓' : i === activeIdx ? ' ●' : ''}</button>`).join('');
+      body = `<div class="pd-box" style="margin-bottom:12px"><div class="ei-stage-chips">${viewChips}</div></div>${renderIntlLiveStageBody(S, ev, st, ui, false)}`;
+    } else if (tab === 'teams') body = intlTeamsPanel(S, ev);
+    else body = intlStatsPanel(S, ev);
+
+    return `<div class="view intl-view intl-live-view">
+      <div class="intl-hero-v2">
+        <div class="ih-top">
+          <div class="ih-title"><span class="kicker">${ev.year} · ${ev.honorType === 'worlds' ? 'WORLD CHAMPIONSHIP' : ev.honorType === 'msc' ? 'MID-SEASON CUP' : 'MID-SEASON INVITATIONAL'}</span><h2>${esc(ev.label)}</h2><p>${esc(ev.formatText || '')}</p></div>
+          <span class="pill gold">阶段 ${activeIdx + 1} / ${ev.stages.length}</span>
+        </div>
+        <div class="ih-lpl-row"><span class="ih-lpl-label">LPL 出征军团</span><div class="ih-seeds">${lplTeams || '<span class="muted">本届我方联赛未获席位</span>'}</div></div>
+        <div class="ei-pipeline">${steps}</div>
+      </div>
+
+      <div class="intl-control-bar">
+        <div class="icb-status">${nx && nx.match ? `<span class="pill open">轮到我方出战 · ${esc(E.getActiveIntlStage(S).name)}</span>` : !ev.userParticipated ? `<span class="pill subtle">我方未获本届参赛资格 · 可推进观赛</span>` : elim ? `<span class="pill subtle">我方本届征程已结束</span>` : `<span class="pill subtle">其他赛区交锋中</span>`}</div>
+        <div class="icb-btns">
+          ${nx && nx.match ? `<button class="btn primary" data-action="intlLiveMatch" data-id="${esc(nx.match.id)}">${icon('play', 15)} 直播下一场</button><button class="btn ghost" data-action="intlQuickMatch">快模拟本场</button>` : ''}
+          <button class="btn ghost" data-action="intlAdvanceAI">${icon('arrowUp', 15)} 推进至下一战</button>
+          <button class="btn ghost" data-action="intlSimStage">${icon('refresh', 15)} 模拟本阶段</button>
+          <button class="btn ghost" data-action="intlSimAll">${icon('clock', 15)} 整届模拟</button>
+        </div>
+      </div>
+      ${tabsHtml}
+      <div class="ei-tab-content">${body}</div>
+    </div>`;
+  }
+
   function renderView(S, ui) {
     switch (ui.view) {
+      case 'intl': return intlView(S, ui);
       case 'roster': return rosterView(S, ui);
       case 'transfer': return transferView(S, ui);
       case 'tactics': return tacticsView(S, ui);
@@ -2008,7 +2429,7 @@
 
   global.RiftViews = {
     startScreen, shell, renderView, dashboardView, rosterView, transferView, tacticsView, scheduleView, operationsView,
-    standingsView, financeView, academyView, objectivesView, registryView, previewForUser, ctaInfo, getUserStanding, phaseLabel,
+    standingsView, financeView, academyView, objectivesView, registryView, intlView, previewForUser, ctaInfo, getUserStanding, phaseLabel,
     userNextPlayoffSeries, userStillAlive, formChip, valTone, seriesCard, teamShort, allTransferTargets, liveObjectives,
     ATTR_ORDER
   };

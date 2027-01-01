@@ -245,7 +245,7 @@
     const s = { worlds: 0, msi: 0, league: 0, fmvp: 0, awards: 0 };
     hs.forEach((h) => {
       if (h.type === 'worlds') s.worlds++;
-      else if (h.type === 'msi' || h.type === 'msc') s.msi++;
+      else if (h.type === 'msi' || h.type === 'msc' || h.type === 'firststand') s.msi++;
       else if (h.type === 'league') s.league++;
       else if (/FMVP/i.test(h.title)) s.fmvp++;
       else s.awards++;
@@ -257,12 +257,12 @@
     const s = honorSummaryOf(hs);
     const tile = (num, label, cls) => `<div class="hw-tile ${num ? '' : 'zero'} ${cls || ''}"><b>${num}</b><span>${label}</span></div>`;
     const chips = hs.length ? hs.map((h) => {
-      const meta = h.type === 'worlds' ? ['S 冠', 'w'] : h.type === 'msi' || h.type === 'msc' ? [/季中杯|MSC/i.test(h.title) ? 'MSC' : 'MSI', 'm'] : h.type === 'league' ? ['联赛冠军', 'l'] : /FMVP/i.test(h.title) ? ['FMVP', 'f'] : ['荣誉', 'a'];
+      const meta = h.type === 'worlds' ? ['S 冠', 'w'] : h.type === 'firststand' ? ['先锋冠', 'm'] : h.type === 'msi' || h.type === 'msc' ? [/季中杯|MSC/i.test(h.title) ? 'MSC' : 'MSI', 'm'] : h.type === 'league' ? ['联赛冠军', 'l'] : /FMVP/i.test(h.title) ? ['FMVP', 'f'] : ['荣誉', 'a'];
       return `<span class="hw-chip hw-${meta[1]}" title="${esc((h.team || '') + ' · ' + h.title)}"><i>${meta[0]}</i>${esc(h.title)}</span>`;
     }).join('') : `<div class="empty-inline">${icon('medal', 14)} 暂无正式冠军荣誉记录，未来仍有机会书写传奇。</div>`;
     return `<div class="honor-wall">
       <div class="hw-tiles">
-        ${tile(s.worlds, 'S 赛世界冠军', 'worlds')}${tile(s.msi, 'MSI / 季中杯冠军', 'msi')}${tile(s.league, '联赛冠军', 'league')}${tile(s.fmvp, 'FMVP', 'fmvp')}${tile(s.awards, '其他成绩荣誉', 'award')}
+        ${tile(s.worlds, 'S 赛世界冠军', 'worlds')}${tile(s.msi, 'MSI / 先锋赛冠军', 'msi')}${tile(s.league, '联赛冠军', 'league')}${tile(s.fmvp, 'FMVP', 'fmvp')}${tile(s.awards, '其他成绩荣誉', 'award')}
       </div>
       <div class="hw-chips">${chips}</div>
     </div>`;
@@ -933,7 +933,7 @@
         </div>
         <div class="sum-champ">${crest(sum.championId, 58)}<div><small>总冠军</small><strong>${esc(champ ? champ.name : '—')}</strong><span>总决赛 ${esc(sum.finalsScore)} · vs ${esc((U.TEAM_INDEX[sum.runnerUpId] || {}).name || '—')}</span></div></div>
       </div>
-      ${S.balancePatch && (sum.patchId === S.balancePatch.id || (!sum.patchId && S.balancePatch.honorType === 'worlds' && S.balancePatch.year === (S.year || 0))) ? riotPatchBannerHtml(S, S.balancePatch) : ''}
+      ${(() => { const plist = E.getBalancePatchList ? E.getBalancePatchList(S) : (S.balancePatch ? [S.balancePatch] : []); const sp = (sum.patchId && plist.find((x) => x.id === sum.patchId)) || (!sum.patchId && S.balancePatch && S.balancePatch.honorType === 'worlds' && S.balancePatch.year === (S.year || 0) ? S.balancePatch : null); return sp ? riotPatchBannerHtml(S, sp) : ''; })()}
       ${sum.intl ? `<div class="promo-banner" style="background:var(--gold-soft);border:1px solid var(--gold-line);margin-bottom:12px">${icon('shield', 20)}<div><strong>国际赛成绩 · ${esc(sum.intl.userFinishText || '')}</strong><span>${esc(sum.intl.name || '')}${sum.intl.fmvp ? ' · FMVP ' + esc(sum.intl.fmvp.name || sum.intl.fmvp) : ''}</span></div></div>` : ''}
       ${sum.promotionEligible ? `<div class="promo-banner gold">${icon('arrowUp', 20)}<div><strong>升级资格已达成！</strong><span>常规赛第 ${sum.userRegRank} 名，${esc(team.name)} 将在开启新赛季后升入 ${D.LEAGUES.lpl.fullName}，获得 900 万升级奖金、粉丝热度 +18 与董事会信心 +12。</span></div></div>` : ''}
       <div class="sum-grid">
@@ -1164,7 +1164,7 @@
     registerTeamsWithIntl(S, ev.teams || []);
     const stages = (ev.stages && ev.stages.length ? ev.stages : (ev.rounds || []).map((rd) => ({ name: rd.name, kind: rd.kind || 'singleElim', matches: rd.matches || [] })));
     const isMeChamp = ev.championId === S.clubId;
-    const trophyWord = ev.honorType === 'worlds' ? '全球总决赛' : ev.honorType === 'msc' ? '季中杯' : '季中冠军赛';
+    const trophyWord = (ev.honorType || ev.type) === 'worlds' ? '全球总决赛' : (ev.honorType || ev.type) === 'firststand' ? '全球先锋赛' : (ev.honorType || ev.type) === 'msc' ? '季中杯' : '季中冠军赛';
 
     const lplLine = (ev.lplTeams || []).length ? `<div class="rp-lpl-line">LPL 出征：${ev.lplTeams.map((t) => `<span class="mk-chip">${esc(t.name)}${t.seed ? '（' + esc(t.seed) + '）' : ''}</span>`).join('')}</div>` : '';
     const archiveBadge = isArchive ? `<span class="pill gold">历史档案 · ${ev.year}</span>` : '';
@@ -1204,8 +1204,7 @@
 
     const patchList = E.getBalancePatchList ? E.getBalancePatchList(S) : (S.balancePatch ? [S.balancePatch] : []);
     const evPatch = (ev.patchId && patchList.find((x) => x.id === ev.patchId))
-      || patchList.find((x) => x.year === ev.year && (x.honorType || x.type) === (ev.honorType || ev.type))
-      || (!isArchive && S.balancePatch) || null;
+      || patchList.find((x) => x.year === ev.year && (x.honorType || x.type) === (ev.honorType || ev.type)) || null;
     const footBtns = `<span class="foot-hint">${icon('shield', 14)} 点击上方比赛卡片「逐局回放」可重新观看比赛直播</span>
       ${evPatch ? `<button class="btn ghost" data-action="openRiotPatch" data-id="${esc(evPatch.id)}">${icon('flame', 14)} 拳头削弱蓝贴 v${esc(evPatch.patchNo)}</button>` : ''}
       ${S.phase === 'offseason' && S.seasonSummary ? `<button class="btn ghost" data-action="showSeasonSummary">查看赛季总结</button>` : ''}
@@ -1412,7 +1411,7 @@
       return patchObj.champId === st.clubId || (E.getPatchImpactForTeam && E.getPatchImpactForTeam(st, st.clubId) && E.getPatchImpactForTeam(st, st.clubId).isTarget);
     }
 
-    const fullBase = p.honorType === 'worlds' ? 2.1 : p.honorType === 'msc' ? 1.8 : 2.0;
+    const fullBase = p.baseNerf != null ? p.baseNerf : (p.honorType === 'worlds' ? 1.8 : (p.honorType === 'firststand' ? 1.4 : 1.6));
     const curBase = fullBase * ratio;
     const curStyle = p.teamStyle !== 'balanced' ? 1.0 * ratio : 0;
 
@@ -1443,14 +1442,15 @@
 
     const impactHtml = isCurrent ? (active ? `
       <div class="rp-num-grid">
-        <div class="rp-ng-item"><small>团队版本惩罚（每位置）</small><b>−${curBase.toFixed(2)}</b><span>三阶段实战分同步下调</span></div>
-        <div class="rp-ng-item"><small>体系针对惩罚（沿用夺冠风格）</small><b>−${curStyle.toFixed(2)}</b><span>${p.teamStyle !== 'balanced' ? `切换其它战术风格可免疫` : '均衡体系无额外针对'}</span></div>
-        <div class="rp-ng-item"><small>招牌英雄池命中惩罚</small><b>−0.6 ~ −1.2</b><span>按当前英雄池前 3 英雄命中数计算</span></div>
+        <div class="rp-ng-item"><small>冠军研究针对（仅被削冠军）</small><b>−${curBase.toFixed(2)}</b><span>夺冠队额外承受的全位置惩罚</span></div>
+        <div class="rp-ng-item"><small>夺冠体系针对（仅被削冠军）</small><b>−${curStyle.toFixed(2)}</b><span>${p.teamStyle !== 'balanced' ? `沿用夺冠风格时生效，换战术可免` : '夺冠风格为均衡，无额外体系针对'}</span></div>
+        <div class="rp-ng-item"><small>被削英雄本体削弱（全局生效）</small><b>−0 ~ 3.60</b><span>按被削英雄在各队英雄池内排位权重计算</span></div>
       </div>
-      ${myImp && myImp.isTarget ? `<div class="rp-self-alert">${icon('alert', 16)}<div><b>我方实战校验：</b>当前战术下我方平均三阶段实战分 <b>−${myImp.avgDrop.toFixed(2)}</b>${curStyle > 0 ? `（换用非「${esc(p.styleLabel)}」风格可降至 −${(myImp.avgDrop - myImp.styleDrop).toFixed(2)}）` : ''}，赛前预测与实际比赛模拟均已同步兑现。</div></div>`
-        : `<div class="rp-self-ok">${icon('shield', 16)}<div><b>我方安全：</b>该补丁只针对 ${esc(p.champName)}${myImp && myImp.isTarget ? '' : '，不会削弱我方俱乐部'}。${active ? '若联赛遭遇正处于版本阵痛期的对手，正是抢分良机！' : ''}</div></div>`}
+      ${myImp && myImp.isTarget ? `<div class="rp-self-alert">${icon('alert', 16)}<div><b>我方为被削主角：</b>当前战术下我方平均三阶段实战分 <b>−${myImp.avgDrop.toFixed(2)}</b>（其中英雄池本体削弱 −${myImp.champAvgDrop.toFixed(2)}）${curStyle > 0 ? `；换用非「${esc(p.styleLabel)}」风格可降至约 −${(myImp.avgDrop - myImp.styleDrop).toFixed(2)}` : ''}。赛前预测与实际比赛模拟均已同步兑现。</div></div>`
+        : (myImp && myImp.avgDrop > 0.005 ? `<div class="rp-self-ok">${icon('info', 16)}<div><b>我方非被削主角，但有轻度版本波及：</b>我方部分选手英雄池命中了 ${myImp.champHitCount} 个被削英雄，当前平均三阶段实战分 <b>−${myImp.avgDrop.toFixed(2)}</b>（被削冠军对手则承受 −${fullBase.toFixed(2)}~−4.5 的更重针对）。BP 阶段减少选用这些被削英雄即可规避大部分影响。</div></div>`
+          : `<div class="rp-self-ok">${icon('shield', 16)}<div><b>我方完全安全：</b>我方首发五人英雄池未命中本版本被削英雄，不受实战削弱；${esc(p.champName)} 正吃重针对，联赛交锋正是抢分良机！</div></div>`)}
       ` : `<div class="rp-self-ok">${icon('info', 15)}<div>补丁已发布但尚未进入生效窗口：休赛期不消耗影响周期，进入 <b>${p.effectiveYear} 赛季</b>后自动以满威力生效并按周消退。</div></div>`)
-      : `<div class="rp-self-ok">${icon('book', 15)}<div>本蓝贴已归档（满威力参考：基础团队 −${fullBase.toFixed(1)} + 招牌英雄 −0.6~1.2${p.teamStyle !== 'balanced' ? ' + 体系针对 −1.0' : ''} 实战分/位置，随联赛周数线性消退）。最新生效补丁请查看列表中带圆点标记的蓝贴。</div></div>`;
+      : `<div class="rp-self-ok">${icon('book', 15)}<div>本蓝贴已归档（满威力参考：被削英雄全局池削弱最高 −3.6/位置${p.teamStyle !== 'balanced' ? ` + 被削冠军专属研究针对 −${fullBase.toFixed(1)} 与体系针对 −1.0` : ''}，随联赛周数线性消退）。最新生效补丁请查看列表中带圆点标记的蓝贴。</div></div>`;
 
     const bootcampBtn = (isCurrent && isMine && p.weeksLeft > 0)
       ? (p.bootcampUsed
@@ -1484,12 +1484,12 @@
         <div class="rp-analysis">${(p.analysis || []).map((t) => `<p>${esc(t)}</p>`).join('')}</div>
       </div>
 
-      <div class="pd-box-head" style="margin:14px 0 8px"><span>冠军招牌英雄削弱明细（共 ${p.nerfedChamps.length} 名英雄）</span><small>以下数值将转化为实战削弱效果</small></div>
+      <div class="pd-box-head" style="margin:14px 0 8px"><span>冠军招牌英雄削弱明细（共 ${p.nerfedChamps.length} 名英雄）</span><small>英雄本体全服削弱 · 冠军池核心命中吃重刀</small></div>
       <div class="rp-champ-grid">${champsHtml}</div>
 
       <div class="rp-box" style="margin-top:14px">
         <div class="pd-box-head"><span>战术体系调整与当前实战影响</span><small>被针对风格：${esc(p.styleLabel)}（夺冠时主战术）</small></div>
-        <p class="rp-style-desc">${icon('info', 14)}<span>若夺冠队伍继续使用「<b>${esc(p.styleLabel)}</b>」体系，将承受额外体系针对惩罚；我方若不幸中招，<b>前往「训练与战术」切换其它战术风格</b>即可立即规避这部分体系针对惩罚。所有削弱均直接作用于比赛三阶段实战评分，赛前胜率预览、WASM 实战模拟与模拟实验室完全同步。</span></p>
+        <p class="rp-style-desc">${icon('info', 14)}<span><b>双层削弱机制：</b>① <b>英雄本体削弱（全局）</b>：上述 5 名被削英雄在版本期间对所有队伍同步变弱，BP 优先级与实际选出收益均下调；任何选手英雄池越靠前含有它们，对应位置实战评分扣得越多。② <b>冠军专属针对</b>：仅被削冠军 ${esc(p.champName)} 额外承受「冠军研究针对」，继续使用「<b>${esc(p.styleLabel)}</b>」体系时再吃体系针对。<b>应对方式</b>：前往「训练与战术」切换战术风格、调整首发/英雄池避开被削英雄，或在下方进行版本适应特训。</span></p>
         ${impactHtml}
       </div>
     </div>`;
@@ -1508,7 +1508,7 @@
 
   function helpModal() {
     const body = `<div class="help-grid">
-      <section><h4><span>01</span> 两种开局，一套体系</h4><p>「自建战队」由你命名、选色、定预算，从次级联赛（2014-2017 赛季为 LSPL，2018 赛季起为 LDL）起步，常规赛前 2 名可升级 LPL；「接手 LPL 俱乐部」则替换原经理，继承当年真实 LPL 参赛俱乐部（如 2024 赛季完整 17 队）之一的阵容与目标。LPL 参赛规模随年份还原历史：2013-2014 为 8 队、2018 为 14 队、2019 为 16 队、2020-2024 为 17 队、2025 为 16 队、2026 为 14 队；常规赛采用双循环赛制，奇数队数时每周 1 队轮空。两种模式的菜单、流程、数据展示与青训体系完全一致。董事会每赛季给出三项硬指标：常规赛排名、季后赛成绩、赛季末资金。开局可选难度：休闲 / 标准 / 硬核（影响每周收入与董事会耐心）。2015 赛季起在常规赛第 12 周（按赛季周数比例缩放）前后按真实名额规则决出季中冠军赛席位（2015-2022 为春季/常规赛积分头名 1 席，2023 起前 2 席且 1 号种子直通正赛；2020 年特别还原为季中杯 MSC 中韩对抗赛），季后赛结束后进入全球总决赛（2013 年 2 席、2014-2019 年 3 席、2020 年起 4 席）。国际赛完整还原入围赛、小组循环、对抗赛、瑞士轮（2023 起 S 赛，3 胜晋级 / 3 负淘汰，赛点局 BO3）、无重置双败（2023 起 MSI）与 BO5 淘汰阶段，比赛挂起联赛进行，可逐场直播、快模拟单场、推进至下一战、模拟本阶段或整届模拟，并支持历届史册回看。外援生态贴近真实 LPL：2013 年无韩援，2014 年韩援初现，2015-2016 为韩援潮（自由市场韩援候选较多），此后联赛以本土选手为绝对主体、适量引进韩援；越南外援历史上仅有 SofM 等极个别案例，欧美外援基本为零。LPL 规则首发最多同时上场 2 名外援（占外援名额者包括韩援、越援及 LMS 赛区注册选手，超过 2 人时默契受罚且换人/最优阵容会自动合规）；历史上仅 Doinb（2019 年底生效）、Scout（2021）、SofM（2021 年底）、Rookie（2021 年底）4 人获批 LPL 本土选手身份，获批后不再占用外援名额。未签约的外部 LCK 韩援候选会在跨赛季时返回原赛区。</p></section>
+      <section><h4><span>01</span> 两种开局，一套体系</h4><p>「自建战队」由你命名、选色、定预算，从次级联赛（2014-2017 赛季为 LSPL，2018 赛季起为 LDL）起步，常规赛前 2 名可升级 LPL；「接手 LPL 俱乐部」则替换原经理，继承当年真实 LPL 参赛俱乐部（如 2024 赛季完整 17 队）之一的阵容与目标。LPL 参赛规模随年份还原历史：2013-2014 为 8 队、2018 为 14 队、2019 为 16 队、2020-2024 为 17 队、2025 为 16 队、2026 为 14 队；常规赛采用双循环赛制，奇数队数时每周 1 队轮空。两种模式的菜单、流程、数据展示与青训体系完全一致。董事会每赛季给出三项硬指标：常规赛排名、季后赛成绩、赛季末资金。开局可选难度：休闲 / 标准 / 硬核（影响每周收入与董事会耐心）。2015 赛季起在常规赛第 12 周（按赛季周数比例缩放）前后按真实名额规则决出季中冠军赛席位（2015-2022 为春季/常规赛积分头名 1 席，2023 起前 2 席且 1 号种子直通正赛；2020 年特别还原为季中杯 MSC 中韩对抗赛），季后赛结束后进入全球总决赛（2013 年 2 席、2014-2019 年 3 席、2020 年起 4 席）。国际赛完整还原入围赛、小组循环、对抗赛、瑞士轮（2023 起 S 赛，3 胜晋级 / 3 负淘汰，赛点局 BO3）、无重置双败（2023 起 MSI）与 BO5 淘汰阶段，比赛挂起联赛进行，可逐场直播、快模拟单场、推进至下一战、模拟本阶段或整届模拟，并支持历届史册回看。外援生态贴近真实 LPL：2013 年无韩援，2014 年韩援初现，2015-2016 为韩援潮（自由市场韩援候选较多），此后联赛以本土选手为绝对主体、适量引进韩援；越南外援历史上仅有 SofM 等极个别案例，欧美外援基本为零。LPL 规则首发最多同时上场 2 名外援（占外援名额者包括韩援、越援及 LMS 赛区注册选手，超过 2 人时默契受罚且换人/最优阵容会自动合规）；历史上仅 Doinb（2019 年底生效）、Scout（2021）、SofM（2021 年底）、Rookie（2021 年底）4 人获批 LPL 本土选手身份，获批后不再占用外援名额。2025 赛季起新增每年 3 月窗口（常规赛早期）的全球先锋赛（First Stand）：2025 年由联赛积分第 1 名出战 5 队 BO3 单循环 + 交叉半决赛 BO5，2026 年起由联赛前 2 名出战 8 队两组 GSL 双败 BO5 + 交叉半决赛 BO5。未签约的外部 LCK 韩援候选会在跨赛季时返回原赛区。</p></section>
       <section><h4><span>02</span> 每周流程</h4><p>配置阵容、战术与训练 → 点击右上角「开始比赛」→ 系统先结算训练与财务、可能触发场外事件（需要你做出选择）→ 进入 BO3 比赛模拟 → 自动进入下一周。</p></section>
       <section><h4><span>03</span> 比赛是怎么算出来的（涌现式团战引擎）</h4><p>比赛不再开局写死胜负，而是逐分钟推进的真实对局模拟：每名首发按「属性 + 状态 + 士气 + 体能 + 战术重心 + 特质（关键先生、大场面先生、独狼等）」形成前中后期战力，BP 所选英雄池与阵容标签（开团/后期/前期压制）以及战术风格克制会影响三阶段曲线与团战执行。一血、巢虫（2024 年起，更早年代为第二条峡谷先锋）与先锋、小龙与龙魂（2020 年起）/远古巨龙（2016 年起）、纳什男爵逼团与拼惩戒抢龙都会按真实刷新与争夺逻辑发生。每次团战当场结算双方减员、击杀归属与助攻，比分牌、选手 K/D/A、经济差与推塔完全同源；阵亡选手在复活时间窗口内无法参加下一轮资源争夺。手握经济、高地或远古龙压力的一方需要通过决胜团战才能真正终结比赛，守方背水一战守住高地仍可翻盘。直播中你的「临场指挥」会真实触发一场有胜负与减员的交锋并改写后续局势。</p></section>
       <section><h4><span>04</span> 状态与体能</h4><p>体能低于 70 后每点都会降低实战评分，低于 35 时训练成长减半；每场比赛消耗约 13 点体能，赛后恢复 13 点（受医疗中心加成，替补恢复更多）。定期安排「体能恢复」训练，或轮换替补。</p></section>
@@ -1522,7 +1522,7 @@
       <section><h4><span>12</span> 退役与生涯规划</h4><p>退役完全由选手个人因素模拟：年龄曲线、相对生涯巅峰的下滑幅度、个人特质（劳模/训练狂延长生涯，玻璃人更易受困伤病）、累计伤停、士气与出场时间、合同年续约前景、征战年限与冠军荣誉。你可以在选手详情中查看「退役倾向」与具体原因，也可主动「商议提前退役」（放弃剩余薪资、免买断费，生涯档案收入「荣誉室 · 退役名人堂」）。生涯末期的老将也可能在赛季中主动表达退役想法，由你决定尊重退役、真诚挽留还是按合同留人。退役后选手按特质与领导力转型教练、解说、主播或青训导师。</p></section>
       <section><h4><span>13</span> 音效、语音解说与自定义语音包</h4><p>右上角「设置」可开启三类声音：① <strong>WebAudio 合成音效</strong>（纯代码生成，无需下载音频文件，GitHub Pages 与本地 file:// 均可用）；② <strong>TTS 语音解说</strong>（调用浏览器本地 speechSynthesis，支持切换普通话、粤语、英语等系统声音，可调语速/音调/音量；解说自动跳过低优先级节点避免落后于直播）；③ <strong>自定义语音包</strong>（为「一血、团战、大龙、龙魂远古龙、五杀、临场指挥、胜利、落败」8 个场景上传你自己的解说录音，优先于 TTS 播放）。录音只保存在你浏览器的 IndexedDB 本地库中，不上传任何服务器；你也可以直接把喜欢的英文/粤语/日语解说片段导入对应槽位。比赛直播顶栏有「音效」「解说」快捷开关，关闭比赛弹窗、跳过动画或进入结算页会自动停止所有声音。</p></section>
       <section><h4><span>14</span> Rust WASM 原生引擎与实战推演实验室</h4><p>正式比赛默认由使用 <strong>Rust 编写并编译为 WebAssembly（WASM）</strong>的原生模拟内核驱动：逐分钟对线经济、双向减员团战解算、小龙/龙魂/远古龙、虚空巢虫与先锋、大龙逼团与高地决胜团都在原生内核中以纯数值方式高速推进，再由界面层组装中文战报、BP 英雄与战术地图帧。WASM 二进制已内联在页面脚本中，因此双击本地文件（file://）或部署到 GitHub Pages 都能直接运行；若浏览器不支持 WebAssembly 或运行异常，会自动无缝回退到内置 JavaScript 引擎。战术页右上角或「赛前情报」弹窗中的<strong>「实战推演实验室」</strong>可利用原生批量蒙特卡洛能力，在几百毫秒内对比 5 套战术风格针对指定对手的数千个系列赛胜率、大比分与时长分布，并支持一键采用推荐战术。</p></section>
-      <section><h4><span>15</span> 国际赛与拳头「冠军削弱」蓝贴</h4><p>从首届 MSI 起的每届季中冠军赛、季中杯（MSC）与全球总决赛落幕时，拳头平衡团队都会发布一份定制削弱蓝贴：点名冠军 5 名选手的招牌英雄与夺冠战术风格（如 18 年 IG 夺冠后削剑魔/卡莎、特定版本风格）。同一时间只生效最新一份主补丁。削弱会真实扣减被削队伍的比赛三阶段实战评分（赛前胜率预测、WASM 模拟与实战推演同步下降），随联赛周数线性消退；S 赛蓝贴在发布后的休赛期蓄力，于新赛季第 1 周满威力生效。若我方夺冠被削：① 前往「训练与战术」切换非被针对的战术风格，可立即免疫体系针对惩罚；② 在蓝贴或大厅点击「版本适应特训」（250 万资金，每份蓝贴限一次）可将剩余影响周期压缩至 45% 并提升全队士气。国际赛大厅与「荣誉室」可随时回看历届蓝贴。</p></section>
+      <section><h4><span>15</span> 三大国际赛与拳头「冠军定制削弱」蓝贴</h4><p>只有全球先锋赛（First Stand，2025 年起）、季中冠军赛（MSI）与全球总决赛（S 赛）三大国际赛冠军夺冠后，拳头平衡团队才会发布定制削弱蓝贴（2020 MSC 季中杯等特殊赛事不触发）。同一时间只生效最新一份主补丁，旧蓝贴自动归档。蓝贴包含双层机制：① 英雄本体削弱（全服生效）：点名冠军五人首发最招牌的 5 个英雄直接削弱本体数值——所有队伍只要选手英雄池里带有这些英雄，都会按其在池内的排位权重承受实战惩罚，BP 中选出被削英雄时阵容收益也同步下降，同时各队在 BP 阶段会优先避开这些版本陷阱英雄；② 被削冠军专属针对：冠军队因五人本命被点名吃满英雄削弱，还额外承受「冠军研究针对」，若继续使用夺冠战术风格（非均衡）再吃「夺冠体系针对」。惩罚随联赛周数线性消退；S 赛蓝贴在休赛期蓄力，新赛季第 1 周满威力生效。若我方夺冠被削：① 前往「训练与战术」切换非被针对战术，立即免疫体系针对；② 启用不含被削英雄的替补/轮换调整英雄池；③ 在蓝贴或大厅点击「版本适应特训」（250 万资金，每份蓝贴限一次）将剩余影响周期压缩至 45% 并提升全队士气。国际赛大厅与「荣誉室」可随时回看历届蓝贴。</p></section>
     </div>`;
     return shell({ kicker: 'HOW TO PLAY', title: '玩法说明', body, bodyCls: 'help-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 明白了</button>` });
   }

@@ -1,10 +1,10 @@
-/* 2013–2026 国际赛（MSI / 全球总决赛 / 2020 MSC 季中杯）非 LPL 真实首发阵容
+/* 2013–2026 国际赛（MSI / 全球总决赛 / 2025 起全球先锋赛 First Stand / 2020 MSC 季中杯）非 LPL 真实首发阵容
  * 数据来源：LPL 官方赛事公告（lpl.qq.com）、维基百科/Leaguepedia 当年国际赛名单交叉核对
  * 原则：
  *  1) 每条五人组均为该俱乐部当年真实队友组合，绝不跨队拼凑选手 ID（例如不会把 LPL 的 Bin 放进 T1）；
  *  2) 已剔除 LPL 队伍：LPL 出征队由引擎按游戏内当年联赛成绩从 state.teams 中动态选取（保证玩家与 AI 强队都能真实出征）；
  *  3) tier: 1=正赛种子/豪门 2=正赛常规/入围赛晋级热门 3=入围赛外卡或当年同赛区真实联赛劲旅（用于补足世界线改变后的签表池）
- *  4) region: LCK / LEC / LCS / PCS(LMS) / VCS / CBLOL / TCL / LLA / LJL / LCL
+ *  4) region: LCK / LEC / LCS / LTA / PCS(LMS) / LCP / VCS / CBLOL / TCL / LLA / LJL / LCL
  * 每条记录：[队标代码, 当年队名, 赛区, TOP, JGL, MID, ADC, SUP, tier(可选，默认1)]
  */
 (function (global) {
@@ -333,6 +333,13 @@
       ]
     },
     2025: {
+      firststand: [
+        // 2025 首届全球先锋赛（3.10–3.16 首尔 LoL Park，版本 25.5）非 LPL 四支赛区代表队真实五人；LPL 代表 TES 由引擎按联赛头名动态出征
+        ['HLE', 'Hanwha Life Esports', 'LCK', 'Zeus', 'Peanut', 'Zeka', 'Viper', 'Delight', 1],
+        ['KC', 'Karmine Corp', 'LEC', 'Canna', 'Yike', 'Vladi', 'Caliste', 'Targamas', 1],
+        ['TL', 'Team Liquid', 'LTA', 'Impact', 'UmTi', 'APA', 'Yeon', 'CoreJJ', 1],
+        ['CFO', 'CTBC Flying Oyster', 'LCP', 'Rest', 'JunJia', 'HongQ', 'Doggo', 'Kaiwing', 1]
+      ],
       msi: [
         ['GEN', 'Gen.G', 'LCK', 'Kiin', 'Canyon', 'Chovy', 'Ruler', 'Duro', 1],
         ['T1', 'T1', 'LCK', 'Doran', 'Oner', 'Faker', 'Gumayusi', 'Keria', 1],
@@ -366,6 +373,15 @@
       ]
     },
     2026: {
+      firststand: [
+        // 2026 第二届全球先锋赛（3.16–3.22 巴西圣保罗）非 LPL 六支代表队真实五人；LPL 两席（BLG/JDG）由引擎按联赛前二动态出征
+        ['GEN', 'Gen.G', 'LCK', 'Kiin', 'Canyon', 'Chovy', 'Ruler', 'Duro', 1],
+        ['BFX', 'BNK FearX', 'LCK', 'Clear', 'Raptor', 'VicLa', 'Diable', 'Kellin', 1],
+        ['G2', 'G2 Esports', 'LEC', 'BrokenBlade', 'SkewMond', 'Caps', 'Hans Sama', 'Labrov', 1],
+        ['LYON', 'LYON', 'LCS', 'Dhokla', 'Inspired', 'Saint', 'Berserker', 'Isles', 1],
+        ['LOUD', 'LOUD', 'CBLOL', 'xyno', 'YoungJae', 'Envy', 'Bull', 'RedBert', 1],
+        ['TSW', 'Team Secret Whales', 'LCP', 'Pun', 'Hizto', 'Dire', 'Eddie', 'Bie', 1]
+      ],
       msi: [
         ['T1', 'T1', 'LCK', 'Doran', 'Oner', 'Faker', 'Peyz', 'Keria', 1],
         ['HLE', 'Hanwha Life Esports', 'LCK', 'Zeus', 'Kanavi', 'Zeka', 'Gumayusi', 'Delight', 1],

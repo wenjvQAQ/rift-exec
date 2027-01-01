@@ -221,7 +221,7 @@
     autosave(); render();
     if (finRes && finRes.event) {
       ui.intlGameIdx = 0; ui.intlReportArchiveIdx = null;
-      openModal(M.intlReportModal(S, 0), { size: 'xl', cls: 'intl-report-modal' });
+      openModal(M.intlReportModal(S, 0), { size: 'xl', cls: 'intl-report-modal', patchId: reportPatchIdOf(S.lastIntlEvent) });
       return true;
     }
     return false;
@@ -305,6 +305,14 @@
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }, ms || 2800);
   }
 
+  function reportPatchIdOf(ev) {
+    if (!ev || !S) return null;
+    const list = E.getBalancePatchList ? E.getBalancePatchList(S) : (S.balancePatch ? [S.balancePatch] : []);
+    const hit = (ev.patchId && list.find((x) => x.id === ev.patchId))
+      || list.find((x) => x.year === ev.year && (x.honorType || x.type) === (ev.honorType || ev.type));
+    return hit ? hit.id : null;
+  }
+
   function openModal(innerHtml, opts) {
     opts = opts || {};
     closeModal(true);
@@ -319,22 +327,26 @@
   }
   function closeModal(force) {
     if (!force && ui.modalOpts && ui.modalOpts.locked) return;
-    const closingCls = ui.modalOpts && ui.modalOpts.cls;
+    const closingPatchId = ui.modalOpts && ui.modalOpts.patchId;
     clearLiveTimer();
     if (window.RiftMap) window.RiftMap.destroy();
     modalRoot.innerHTML = '';
     document.body.classList.remove('modal-open');
     ui.modalOpts = null;
     ui.liveData = null;
-    // 玩家主动关闭国际赛战报 / 赛季总结后，自动弹出一次该届拳头冠军削弱蓝贴（不抢占新弹窗、不递归）
-    if (!force && S && S.balancePatch && (closingCls === 'intl-report-modal' || closingCls === 'summary-modal')) {
-      const pid = S.balancePatch.id;
+    // 玩家主动关闭「带蓝贴的」三大赛战报 / 赛季总结后，精准自动弹出该届蓝贴一次（MSC 等无蓝贴赛事不弹、不抢占新弹窗）
+    if (!force && S && closingPatchId) {
+      const pid = closingPatchId;
       ui.patchAutoShown = ui.patchAutoShown || {};
-      if (!ui.patchAutoShown[pid]) {
+      const listNow = E.getBalancePatchList ? E.getBalancePatchList(S) : (S.balancePatch ? [S.balancePatch] : []);
+      const existsNow = listNow.some((x) => x.id === pid);
+      if (existsNow && !ui.patchAutoShown[pid]) {
         setTimeout(() => {
-          if (!S || !S.balancePatch || S.balancePatch.id !== pid || ui.patchAutoShown[pid]) return;
+          if (!S || ui.patchAutoShown[pid]) return;
           if (modalRoot.querySelector('.modal-overlay')) return;
           if (!M || typeof M.riotPatchModal !== 'function') return;
+          const listLater = E.getBalancePatchList ? E.getBalancePatchList(S) : [];
+          if (!listLater.some((x) => x.id === pid)) return;
           const html = M.riotPatchModal(S, pid);
           if (!html) return;
           ui.patchAutoShown[pid] = true;
@@ -564,7 +576,7 @@
               openModal(M.regularEndModal(S, res), { size: 'lg', locked: !res.qualified });
             } else if (res && res.intlEvent) {
               ui.intlGameIdx = 0; ui.intlReportArchiveIdx = null;
-              openModal(M.intlReportModal(S, 0), { size: 'xl', cls: 'intl-report-modal' });
+              openModal(M.intlReportModal(S, 0), { size: 'xl', cls: 'intl-report-modal', patchId: reportPatchIdOf(S.lastIntlEvent) });
             } else if (res && res.weeklyReport) {
               const mt = res.weeklyReport.match;
               toast(mt.win ? `第 ${week} 周：战胜 ${mt.opponentName}（${mt.score}）` : `第 ${week} 周：不敌 ${mt.opponentName}（${mt.score}）`, mt.win ? 'success' : 'info');
@@ -616,7 +628,7 @@
       openModal(M.regularEndModal(S, res), { size: 'lg', locked: !res.qualified });
     } else if (res && res.intlEvent) {
       ui.intlGameIdx = 0; ui.intlReportArchiveIdx = null;
-      openModal(M.intlReportModal(S, 0), { size: 'xl', cls: 'intl-report-modal' });
+      openModal(M.intlReportModal(S, 0), { size: 'xl', cls: 'intl-report-modal', patchId: reportPatchIdOf(S.lastIntlEvent) });
     } else {
       toast(`第 ${week} 周轮空：全队完成休整，其他场次赛果已更新`, 'info');
     }
@@ -655,7 +667,7 @@
                 toast(`【${S.intlLive.label}】开幕！${S.intlLive.userParticipated ? 'LPL 军团已就位，前往赛事中心逐场指挥' : '前往国际赛中心观战与推进'}`, 'success', 4400);
               } else if (res.seasonEnded) {
                 ui.standingsTab = 'bracket';
-                openModal(M.seasonSummaryModal(S), { size: 'xl', cls: 'summary-modal' });
+                openModal(M.seasonSummaryModal(S), { size: 'xl', cls: 'summary-modal', patchId: (S.seasonSummary && S.seasonSummary.patchId) || null });
               } else if (res.waitingForUser) {
                 openModal(M.roundReadyModal(S, res), { size: 'md' });
               }
@@ -675,7 +687,7 @@
         if (res && (res.waitingForIntl || S.intlLive)) {
           toast(`【${S.intlLive.label}】国际赛阶段开启，可在国际赛中心推进赛程`, 'success', 4000);
         } else if (res.seasonEnded) {
-          openModal(M.seasonSummaryModal(S), { size: 'xl', cls: 'summary-modal' });
+          openModal(M.seasonSummaryModal(S), { size: 'xl', cls: 'summary-modal', patchId: (S.seasonSummary && S.seasonSummary.patchId) || null });
         } else if (res.waitingForUser) {
           openModal(M.roundReadyModal(S, res), { size: 'md' });
         } else {
@@ -695,7 +707,7 @@
       E.finishSeasonQuickly(S, Math.random);
       ui.busy = false; ui.view = 'dashboard'; ui.standingsTab = 'bracket';
       registerAllTeams(); autosave(); render(); scrollTop();
-      if (S.phase === 'offseason' && S.seasonSummary) openModal(M.seasonSummaryModal(S), { size: 'xl', cls: 'summary-modal' });
+      if (S.phase === 'offseason' && S.seasonSummary) openModal(M.seasonSummaryModal(S), { size: 'xl', cls: 'summary-modal', patchId: (S.seasonSummary && S.seasonSummary.patchId) || null });
       else if (S.intlLive) { ui.view = 'intl'; render(); toast('国际赛仍在进行，可继续模拟。', 'info'); }
     } catch (err) {
       console.error(err);
@@ -1185,17 +1197,17 @@
     openIntlReport() {
       if (S && !S.lastIntlEvent) { toast('本届或历届国际赛战报暂未生成。', 'info'); return; }
       ui.intlGameIdx = 0; ui.intlReportArchiveIdx = null;
-      openModal(M.intlReportModal(S, 0), { size: 'xl', cls: 'intl-report-modal' });
+      openModal(M.intlReportModal(S, 0), { size: 'xl', cls: 'intl-report-modal', patchId: reportPatchIdOf(S.lastIntlEvent) });
     },
     openIntlReportArchive(el) {
       const idx = Number(el.dataset.idx) || 0;
       if (!S || !S.intlArchive || !S.intlArchive[idx]) { toast('未找到该届历史战报档案。', 'error'); return; }
       ui.intlGameIdx = 0; ui.intlReportArchiveIdx = idx;
-      openModal(M.intlReportModal(S, 0, idx), { size: 'xl', cls: 'intl-report-modal' });
+      openModal(M.intlReportModal(S, 0, idx), { size: 'xl', cls: 'intl-report-modal', patchId: null });
     },
     intlGameTab(el) {
       ui.intlGameIdx = Number(el.dataset.idx) || 0;
-      openModal(M.intlReportModal(S, ui.intlGameIdx, ui.intlReportArchiveIdx == null ? null : ui.intlReportArchiveIdx), { size: 'xl', cls: 'intl-report-modal' });
+      openModal(M.intlReportModal(S, ui.intlGameIdx, ui.intlReportArchiveIdx == null ? null : ui.intlReportArchiveIdx), { size: 'xl', cls: 'intl-report-modal', patchId: (ui.intlReportArchiveIdx == null ? reportPatchIdOf(S.lastIntlEvent) : null) });
     },
     intlTab(el) { ui.intlTab = el.dataset.tab || 'overview'; render(); },
     intlStageView(el) {
@@ -1669,7 +1681,7 @@
 
     showSeasonSummary() {
       if (!S.seasonSummary) { toast('暂无赛季总结。', 'info'); return; }
-      openModal(M.seasonSummaryModal(S), { size: 'xl', cls: 'summary-modal' });
+      openModal(M.seasonSummaryModal(S), { size: 'xl', cls: 'summary-modal', patchId: (S.seasonSummary && S.seasonSummary.patchId) || null });
     },
     chooseEvent(el) { chooseEventHandler(Number(el.dataset.index)); },
     eventContinue() { eventContinueHandler(); },

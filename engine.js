@@ -665,6 +665,8 @@
     LEC: [[2013, 78.5], [2016, 80], [2019, 82], [2022, 80], [2026, 78.5]],
     LCS: [[2013, 80], [2016, 79.5], [2019, 79], [2022, 77], [2026, 75.5]],
     PCS: [[2013, 74], [2018, 75], [2024, 73], [2026, 72]],
+    LTA: [[2025, 76], [2026, 75.2]],
+    LCP: [[2025, 73.2], [2026, 72.5]],
     CBLOL: [[2013, 68], [2026, 66.5]]
   };
   const INTL_SLOT_REGIONS = ['LCK', 'LCK', 'LCK', 'LEC', 'LEC', 'LCS', 'PCS'];
@@ -701,7 +703,7 @@
 
   // ===================== 多阶段国际赛引擎（MSI / Worlds / 2020 MSC） =====================
   // 状态挂载于 state.intlLive（可完整 JSON 序列化），不修改 S.phase 枚举，也不污染 state.teams 积分榜。
-  const INTL_HONOR_LABEL = { msi: '季中冠军赛', msc: '季中杯（MSC）', worlds: '全球总决赛' };
+  const INTL_HONOR_LABEL = { msi: '季中冠军赛', msc: '季中杯（MSC）', firststand: '全球先锋赛', worlds: '全球总决赛' };
 
   function lore() { return global.RiftPlayerLore || null; }
 
@@ -709,7 +711,8 @@
     switch (region) {
       case 'LCK': return 'KR';
       case 'LEC': return 'EU';
-      case 'LCS': return 'NA';
+      case 'LCS': case 'LTA': return 'NA';
+      case 'LCP': return 'TW';
       case 'VCS': return 'VN';
       case 'PCS': return 'TW';
       case 'LJL': return 'JP';
@@ -1201,11 +1204,17 @@
         }
       }
     } else if (stage.kind === 'singleElim') {
-      if (!stage.matches.length) {
+      if (stage.isGslGroupStage) {
+        // GSL 小组赛槽位在 createIntlTournament 中一次性构建（含 slotWinner/slotLoser 依赖），此处仅同步可解析槽位
+        syncElimSlots(stage);
+      } else if (!stage.matches.length) {
         let pairs = [];
         const q = prev ? prev.qualifiers.slice() : [];
         const qg = prev ? prev.qualifierGroups || [] : [];
-        if (stage.pairMode === 'seeded4') {
+        if (stage.pairMode === 'groupCross4' && qg.length >= 2) {
+          // 先锋赛 2026+：各组第 1 对另组第 2（A1 vs B2、B1 vs A2）
+          pairs = [[qg[0][0], qg[1][1]], [qg[1][0], qg[0][1]]].filter((p) => p[0] && p[1]);
+        } else if (stage.pairMode === 'seeded4') {
           pairs = [[q[0], q[3]], [q[1], q[2]]].filter((p) => p[0] && p[1]);
         } else if (stage.pairMode === 'groupCross8' && qg.length >= 4) {
           pairs = [[qg[0][0], qg[1][1]], [qg[2][0], qg[3][1]], [qg[1][0], qg[0][1]], [qg[3][0], qg[2][1]]].filter((p) => p[0] && p[1]);
@@ -1281,7 +1290,19 @@
     } else if (stage.kind === 'swiss') {
       computeSwissQualifiers(stage);
     } else if (stage.kind === 'singleElim' || stage.kind === 'doubleElim') {
-      stage.qualifiers = stage.matches.map((m) => m.winnerId).filter(Boolean);
+      if (stage.isGslGroupStage) {
+        const gnCount = (stage.groupNames || ['A 组', 'B 组']).length;
+        stage.qualifierGroups = [];
+        for (let gi = 0; gi < gnCount; gi++) {
+          const gms = stage.matches.filter((m) => m.groupIdx === gi);
+          const up = gms.find((m) => m.gslRole === 'upper');
+          const dc = gms.find((m) => m.gslRole === 'decider');
+          stage.qualifierGroups.push([up && up.winnerId, dc && dc.winnerId].filter(Boolean));
+        }
+        stage.qualifiers = stage.qualifierGroups.flat();
+      } else {
+        stage.qualifiers = stage.matches.map((m) => m.winnerId).filter(Boolean);
+      }
     }
     stage.status = 'done';
     if (idx + 1 < ev.stages.length) initStage(state, ev, idx + 1);
@@ -1475,6 +1496,11 @@
     if (!last) return { userStage: 5, userFinishText: '未能出战' };
     const stName = lastStage.name + ' ' + (last.roundLabel || last.label || '');
     if (/半决赛|胜者组半决赛|败者组半决赛/.test(stName)) return { userStage: 3, userFinishText: '四强（半决赛止步）' };
+    if (lastStage.isGslGroupStage) {
+      if (last.gslRole === 'decider') return { userStage: 4, userFinishText: '并列第 5（出线决胜战止步）' };
+      if (last.gslRole === 'lower') return { userStage: 5, userFinishText: '小组赛止步（并列第 7）' };
+      return { userStage: 5, userFinishText: '小组赛（GSL）止步' };
+    }
     if (lastStage.kind === 'doubleElim' && /败者组第二轮|胜者组半决赛|败者组第一轮/.test(stName)) return { userStage: 4, userFinishText: '八强（双败淘汰止步）' };
     if (/八强|1\/4/.test(stName)) return { userStage: 4, userFinishText: '八强' };
     if (lastStage.kind === 'swiss') {
@@ -1496,8 +1522,9 @@
     opts = opts || {};
     const year = state.year || ERA_YEAR;
     if (type === 'msi' && year < 2015) return null;
+    if (type === 'firststand' && year < 2025) return null;
     const rng = opts.rng || Math.random;
-    const seedRng = seededRng(year * 7919 + (type === 'msi' ? 311 : 977) + (state.season || 1) * 17);
+    const seedRng = seededRng(year * 7919 + (type === 'msi' ? 311 : (type === 'firststand' ? 547 : 977)) + (state.season || 1) * 17);
     const IR = global.RiftIntlRosters;
     if (!IR) return null;
 
@@ -1505,7 +1532,8 @@
     // 非 LPL 原始真实参赛名单（禁止跨赛事拼凑，保持史实准确）
     let poolType = type;
     if (type === 'msi' && year === 2020) poolType = 'msc';
-    const rawPool = (IR.rawForYear(year, poolType) || []).slice();
+    let rawPool = (IR.rawForYear(year, poolType) || []).slice();
+    if (type === 'firststand' && !rawPool.length && year >= 2027) rawPool = (IR.rawForYear(2026, 'firststand') || []).slice();
     const sel = makeIntlPoolSelector(rawPool, year, state, seedRng);
 
     const ev = {
@@ -1569,6 +1597,82 @@
       lplFinishOrder = [champ, runner].concat(semiLosers, qfLosers, rest).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i);
       // 次级联赛时 lplFinishOrder 是次级队，不可用作 LPL 种子
       if (!isLplLeague) lplFinishOrder = [];
+    }
+
+    if (type === 'firststand') {
+      // 全球先锋赛（First Stand）：2025 首届 5 队 BO3 单循环；2026 起 8 队两组 GSL 双败 BO5 + 交叉半决赛 BO5
+      const seatsLpl = year >= 2026 ? 2 : 1;
+      const proxyLplTop = !isLplLeague ? buildLeagueTeams(year, seedRng).map((x) => x.id) : [];
+      const lplIds = [];
+      for (let i = 0; i < seatsLpl; i++) {
+        const id = isLplLeague ? standingsOrder[i] : proxyLplTop[i];
+        const seedLabel = year >= 2026 ? (i === 0 ? 'LPL 第一赛段头名 · 1号种子' : 'LPL 第一赛段前二 · 2号种子') : 'LPL 第一赛段优胜 · 出征代表';
+        const t = addLplEntrant(id, seedLabel, i + 1);
+        if (t) lplIds.push(t.id);
+      }
+      const nonLplTarget = year >= 2026 ? 6 : 4;
+      let extEntries = sel.takeCount(nonLplTarget);
+      if (extEntries.length < nonLplTarget) {
+        // 海外精确参赛池若因与玩家现役阵容重名而缺员，从同年 MSI 非 LPL 真实名单去重补足
+        const L = lore();
+        const canonLow = (n) => String(L && L.canon ? L.canon(n) : n).toLowerCase();
+        const usedP = new Set();
+        extEntries.forEach((e) => ROLES.forEach((r) => { if (e.roster && e.roster[r]) usedP.add(canonLow(e.roster[r])); }));
+        const extra = (IR.poolForYear(year, 'msi') || []).filter((e) => {
+          if (!e || extEntries.some((x) => x.code === e.code)) return false;
+          const ns = ROLES.map((r) => e.roster && e.roster[r]).filter(Boolean).map(canonLow);
+          if (ns.length !== 5 || new Set(ns).size !== 5 || ns.some((k) => usedP.has(k))) return false;
+          ns.forEach((k) => usedP.add(k));
+          return true;
+        });
+        extEntries = extEntries.concat(extra.slice(0, nonLplTarget - extEntries.length));
+      }
+      const extTeams = makeExternalFromEntries(extEntries);
+      const allIds = lplIds.concat(extTeams.map((t) => t.id));
+      ev.label = `${year} 全球先锋赛（FST）`;
+      ev.fullName = `${year} 英雄联盟全球先锋赛（First Stand）`;
+      if (year < 2026 || allIds.length < 8) {
+        ev.formatText = `${allIds.length} 队 BO3 单循环（第 5 名淘汰）· 前四名交叉半决赛 BO5（1v4 / 2v3）· 总决赛 BO5 · 无畏征召`;
+        ev.stages.push(makeRRStage('group', '循环赛阶段', [allIds], ['先锋赛循环赛'], Math.min(4, Math.max(1, allIds.length - 1)), 3, '五大赛区代表队 BO3 单循环，第 5 名淘汰，前四名晋级半决赛'));
+        ev.stages.push(makeElimStage('knockout', '淘汰赛', ['半决赛', '总决赛'], 5, 'seeded4', '循环赛第 1 对第 4、第 2 对第 3 交叉半决赛（BO5）→ 总决赛（BO5）'));
+      } else {
+        const groupIds = [allIds.slice(0, 8)];
+        const A = [allIds[0], allIds[3], allIds[4], allIds[7]];
+        const B = [allIds[1], allIds[2], allIds[5], allIds[6]];
+        groupIds[0] = A; groupIds.push(B);
+        const st0 = {
+          key: 'groups', name: '小组赛（GSL 双败）', kind: 'singleElim', bestOf: 5,
+          roundLabels: ['首轮对阵', '胜部出线战 / 败部生死战', '出线决胜战'], pairMode: 'gslGroups', isGslGroupStage: true,
+          groupNames: ['A 组', 'B 组'], desc: '8 队分两组 GSL 双败淘汰（全部 BO5），每组前两名出线进入半决赛',
+          status: 'pending', matches: [], qualifiers: [], qualifierGroups: []
+        };
+        groupIds.forEach((g, gi) => {
+          const base = gi * 5;
+          const gn = st0.groupNames[gi];
+          const T = (idx) => ({ type: 'team', id: g[idx] });
+          const W = (sl) => ({ type: 'slotWinner', slot: sl });
+          const Lo = (sl) => ({ type: 'slotLoser', slot: sl });
+          const defs = [
+            { role: 'open1', ri: 0, rl: '首轮对阵', srcA: T(0), srcB: T(3), elim: false, sub: '首轮 M1' },
+            { role: 'open2', ri: 0, rl: '首轮对阵', srcA: T(1), srcB: T(2), elim: false, sub: '首轮 M2' },
+            { role: 'upper', ri: 1, rl: '胜部出线战', srcA: W(base), srcB: W(base + 1), elim: false, sub: '胜部出线战' },
+            { role: 'lower', ri: 1, rl: '败部生死战', srcA: Lo(base), srcB: Lo(base + 1), elim: true, sub: '败部生死战' },
+            { role: 'decider', ri: 2, rl: '出线决胜战', srcA: Lo(base + 2), srcB: W(base + 3), elim: true, sub: '出线决胜战' }
+          ];
+          defs.forEach((d, i) => {
+            const a0 = d.srcA.type === 'team' ? d.srcA.id : null;
+            const b0 = d.srcB.type === 'team' ? d.srcB.id : null;
+            st0.matches.push(newMatchObj(`${st0.key}_g${gi}_${i}`, a0, b0, 5, {
+              slot: base + i, groupIdx: gi, groupName: gn, roundIdx: d.ri, roundLabel: d.rl,
+              label: `${gn} · ${d.sub}`, srcA: d.srcA, srcB: d.srcB, eliminates: d.elim, gslRole: d.role
+            }));
+          });
+        });
+        ev.formatText = '8 队分两组 GSL 双败 BO5（每组前 2 出线）→ A1 对 B2、B1 对 A2 交叉半决赛 BO5 → 总决赛 BO5';
+        ev.stages.push(st0);
+        ev.stages.push(makeElimStage('knockout', '淘汰赛', ['半决赛', '总决赛'], 5, 'groupCross4', '各组第 1 交叉对另组第 2：A1 vs B2、B1 vs A2（BO5）→ 总决赛（BO5）'));
+      }
+      return ev;
     }
 
     if (type === 'msi' && year !== 2020) {
@@ -2021,6 +2125,8 @@
       return major + '.' + (18 + (h % 4));
     }
     const major = year <= 2024 ? year - 2010 : year - 2000;
+    if (honorType === 'firststand') return major + '.' + (6 + (h % 3));
+    if (year >= 2025 && honorType === 'msi') return major + '.' + (14 + (h % 4));
     return major + '.' + (7 + (h % 6));
   }
 
@@ -2133,7 +2239,7 @@
 
     const year = event.year || state.year || 2024;
     const isWorlds = hType === 'worlds';
-    const weeksTotal = isWorlds ? 26 : hType === 'msc' ? 16 : 22;
+    const weeksTotal = isWorlds ? 26 : (hType === 'firststand' ? 20 : 22);
     const seedNum = (year * 131) + String(champCode).split('').reduce((s, ch) => s + ch.charCodeAt(0), 0);
     const patchNo = patchVersionNo(year, hType, seedNum);
     const id = 'bp_' + year + '_' + hType + '_' + String(champId).replace(/[^a-zA-Z0-9_]/g, '') + '_' + Math.floor(rng() * 1e6).toString(36);
@@ -2143,7 +2249,7 @@
     const analysis = [
       '在刚刚落幕的' + event.name + '中，' + champNameOf(event, champCode) + ' 凭借「' + styleLabel + '」体系几乎统治了整个赛场。对手即便在前中期取得经济领先，也很难在中期团战中找到稳定的反制窗口。',
       fmvpName ? '尤其是 ' + fmvpName + (event.fmvp.role ? '（' + (ROLE_META[event.fmvp.role] ? ROLE_META[event.fmvp.role].name : event.fmvp.role) + '）' : '') + ' 在决赛中打出的压制级表现，让我们意识到部分英雄的极限上限需要被重新审视。' : '决赛中几位核心选手的英雄池深度，让对手在 BP 阶段就陷入了被动。',
-      '本次更新，我们下调了这支冠军队伍五名代表选手最招牌英雄的基础数值，并对「' + styleLabel + '」的核心运转效率进行了针对。我们的目标不是让他们就此沉沦，而是让比赛重新变得有悬念。',
+      '本次更新，我们直接下调了这支冠军队伍五名代表选手最招牌英雄的自身基础数值——这些英雄对赛场上的每一支队伍一视同仁地变弱。同时，我们额外针对 ' + champNameOf(event, champCode) + ' 依赖的「' + styleLabel + '」夺冠打法与团队协同进行了定向调整。我们的目标不是让他们就此沉沦，而是让比赛重新变得有悬念。',
       '请相信，我们并不是针对 ' + champNameOf(event, champCode) + '——毕竟，谁夺冠我们就削谁，这对所有队伍都是公平的。（拳头式平衡哲学）'
     ];
 
@@ -2170,6 +2276,8 @@
       nerfedChamps,
       analysis,
       bootcampUsed: false,
+      baseNerf: isWorlds ? 1.8 : (hType === 'firststand' ? 1.4 : 1.6),
+      styleNerf: 0.9,
       disclaimer: '游戏内趣味平衡机制（非官方历史补丁数值）'
     };
   }
@@ -2190,6 +2298,23 @@
     return patch;
   }
 
+  const CHAMP_POOL_INDEX_W = [1.5, 1.0, 0.65, 0.4];
+
+  function nerfedChampMapOf(patch) {
+    const m = {};
+    ((patch && patch.nerfedChamps) || []).forEach((n) => { if (n && n.name) m[n.name] = true; });
+    return m;
+  }
+
+  // 英雄池被削权重：越靠前的招牌英雄被点名，实战损失越大；深池冷门英雄受影响很小
+  function champPoolNerfWeight(pool, nerfedMap) {
+    let w = 0;
+    (pool || []).forEach((c, idx) => {
+      if (nerfedMap && nerfedMap[c]) w += (idx < CHAMP_POOL_INDEX_W.length ? CHAMP_POOL_INDEX_W[idx] : 0.25);
+    });
+    return w;
+  }
+
   function computePatchPenalty(state, patch, info) {
     info = info || {};
     const teamId = info.teamId;
@@ -2198,38 +2323,44 @@
     const isTarget = !!(patch && (teamId === patch.champId || (patch.champCode && tCode && tCode === patch.champCode)));
     const active = isBalancePatchActive(state, patch);
     const ratio = active ? clamp((patch.weeksLeft || 0) / (patch.weeksTotal || 1), 0, 1) : 0;
-    const nerfedSet = {};
-    ((patch && patch.nerfedChamps) || []).forEach((n) => { nerfedSet[n.name] = true; });
 
-    const baseDrop = (patch && patch.honorType === 'worlds' ? 2.1 : patch && patch.honorType === 'msc' ? 1.8 : 2.0) * ratio;
+    const nerfedMap = nerfedChampMapOf(patch);
+    const fullBase = (patch && patch.baseNerf != null) ? patch.baseNerf : (patch && patch.honorType === 'worlds' ? 1.8 : (patch && patch.honorType === 'firststand' ? 1.4 : 1.6));
+    const fullStyle = (patch && patch.styleNerf != null) ? patch.styleNerf : 0.9;
+    const baseDrop = isTarget ? fullBase * ratio : 0;
     const styleId = (info.tactics && info.tactics.style) || 'balanced';
-    const styleDrop = (isTarget && patch && patch.teamStyle && patch.teamStyle !== 'balanced' && styleId === patch.teamStyle) ? 1.0 * ratio : 0;
+    const styleDrop = (isTarget && patch && patch.teamStyle && patch.teamStyle !== 'balanced' && styleId === patch.teamStyle) ? fullStyle * ratio : 0;
 
     const roleDrops = {}, champDrops = {}, roleHits = {};
-    let sumDrop = 0, champHitCount = 0;
+    let sumDrop = 0, sumChampDrop = 0, champHitCount = 0;
     ROLES.forEach((r) => {
       const p = info.players && info.players[r];
       const pool = (p && Array.isArray(p.champs)) ? p.champs : [];
-      const hits = pool.slice(0, 3).filter((c) => nerfedSet[c]);
-      const cDrop = hits.length ? Math.min(1.2, 0.6 * hits.length) * ratio : 0;
+      // 全局英雄削弱：只要选手英雄池里有被削英雄就会承受该位置惩罚（任何队伍一视同仁）
+      const hits = pool.filter((c) => nerfedMap[c]);
+      const cDrop = Math.min(3.6, 1.65 * champPoolNerfWeight(pool, nerfedMap)) * ratio;
       champDrops[r] = cDrop;
       roleHits[r] = hits;
       champHitCount += hits.length;
-      const d = isTarget ? (baseDrop + cDrop + styleDrop) : 0;
+      sumChampDrop += cDrop;
+      // 被削冠军专属额外惩罚：冠军研究针对（基础）+ 夺冠战术体系针对（换战术可免）
+      const d = cDrop + (isTarget ? (baseDrop + styleDrop) : 0);
       roleDrops[r] = d;
       sumDrop += d;
     });
 
     return {
-      active: active && isTarget,
+      active: active && (isTarget || sumDrop > 0),
+      globalActive: active,
       isTarget,
-      patchApplies: isTarget,
+      patchApplies: active,
       ratio,
       weeksLeft: (patch && patch.weeksLeft) || 0,
       weeksTotal: (patch && patch.weeksTotal) || 0,
       baseDrop: isTarget ? baseDrop : 0,
       styleDrop: isTarget ? styleDrop : 0,
       champDrops,
+      champAvgDrop: sumChampDrop / ROLES.length,
       roleDrops,
       roleHits,
       avgDrop: sumDrop / ROLES.length,
@@ -2240,24 +2371,31 @@
   function applyBalancePatchToContext(state, teamId, ctx) {
     const patch = state && state.balancePatch;
     if (!patch || !ctx || !ctx.phaseRole || !ctx.phases) return ctx;
+    const active = isBalancePatchActive(state, patch);
+    if (active) {
+      // 挂到 ctx 上供 BP 期望与逐局 BP 计算被削英雄全局变弱（pickChampPair / compPhaseDelta / expectedCompPhaseDelta 共用）
+      ctx.nerfedChampSet = nerfedChampMapOf(patch);
+      ctx.nerfedChampRatio = clamp((patch.weeksLeft || 0) / (patch.weeksTotal || 1), 0, 1);
+    }
     const pen = computePatchPenalty(state, patch, {
       teamId,
       team: ctx.team,
       players: ctx.players,
       tactics: ctx.tactics
     });
-    if (!pen.isTarget || pen.avgDrop <= 0) {
-      ctx.patchEffect = { active: false, isTarget: pen.isTarget, ratio: pen.ratio, totalDrop: 0, weeksLeft: pen.weeksLeft, weeksTotal: pen.weeksTotal };
+    if (!pen.globalActive || pen.avgDrop <= 0) {
+      ctx.patchEffect = { active: false, isTarget: pen.isTarget, ratio: pen.ratio, totalDrop: 0, champAvgDrop: 0, weeksLeft: pen.weeksLeft, weeksTotal: pen.weeksTotal };
       return ctx;
     }
     ROLES.forEach((r) => {
       const d = pen.roleDrops[r] || 0;
+      if (d <= 0) return;
       ['early', 'mid', 'late'].forEach((ph) => {
         if (ctx.phaseRole[ph] && ctx.phaseRole[ph][r] != null) ctx.phaseRole[ph][r] -= d;
       });
       if (ctx.eff && ctx.eff[r] != null) ctx.eff[r] -= d * 0.4;
     });
-    // 依据 phaseRole 的扣减量同步修正团队三阶段分（线性加权，保留原有团队加成），保证预览 / WASM / JS 模拟一致
+    // 依据 roleDrops 的扣减量同步修正团队三阶段分（线性加权，保留原有团队加成），保证预览 / WASM / JS 模拟一致
     ['early', 'mid', 'late'].forEach((ph) => {
       let dSum = 0;
       ROLES.forEach((r) => { dSum += (pen.roleDrops[r] || 0) * PHASE_WEIGHTS[ph][r]; });
@@ -2265,14 +2403,15 @@
     });
     ctx.patchEffect = {
       active: true,
-      isTarget: true,
+      isTarget: pen.isTarget,
       patchNo: patch.patchNo,
       patchId: patch.id,
       ratio: pen.ratio,
       totalDrop: pen.avgDrop,
+      champAvgDrop: pen.champAvgDrop,
       baseDrop: pen.baseDrop,
       styleDrop: pen.styleDrop,
-      styleAvoided: !!(patch.teamStyle && patch.teamStyle !== 'balanced' && ctx.tactics && ctx.tactics.style !== patch.teamStyle),
+      styleAvoided: !!(pen.isTarget && patch.teamStyle && patch.teamStyle !== 'balanced' && ctx.tactics && ctx.tactics.style !== patch.teamStyle),
       champDrops: pen.champDrops,
       roleDrops: pen.roleDrops,
       roleHits: pen.roleHits,
@@ -2389,6 +2528,7 @@
       const prizeTables = {
         worlds: { 1: 3200, 2: 1400, 3: 750, 4: 420, 5: 200 },
         msi: { 1: 1600, 2: 700, 3: 360, 4: 180, 5: 90 },
+        firststand: { 1: 1200, 2: 900, 3: 690, 4: 450, 5: 300 },
         msc: { 1: 1000, 2: 500, 3: 280, 4: 160, 5: 80 }
       };
       const table = prizeTables[hType] || prizeTables.msi;
@@ -2396,7 +2536,7 @@
       state.cash = Math.round(state.cash + prize);
       event.prize = prize;
       if (userStage === 1) {
-        addHonor(state, ev.year, hType, hType === 'worlds' ? '全球总决赛冠军' : (hType === 'msc' ? '季中杯（MSC）冠军' : '季中冠军赛冠军'), `${ev.label} · FMVP ${ev.fmvp ? ev.fmvp.name : '—'}`);
+        addHonor(state, ev.year, hType, hType === 'worlds' ? '全球总决赛冠军' : (hType === 'msc' ? '季中杯（MSC）冠军' : (hType === 'firststand' ? '全球先锋赛冠军' : '季中冠军赛冠军')), `${ev.label} · FMVP ${ev.fmvp ? ev.fmvp.name : '—'}`);
         state.fanbase = clamp(state.fanbase + 12, 0, 100);
         state.boardConfidence = clamp(state.boardConfidence + 8, 3, 100);
       } else if (userStage === 2) {
@@ -2436,8 +2576,8 @@
       });
     }
 
-    // 拳头特色：每次国际大赛落幕即发布针对冠军的定制削弱蓝贴（同一时间仅最新一份主补丁生效）
-    const patch = createChampionNerfPatch(state, event, ev, rng);
+    // 拳头特色：仅先锋赛、MSI、S 赛三大国际赛冠军夺冠后发布定制削弱蓝贴（MSC 季中杯不触发；同一时间仅最新一份主补丁生效）
+    const patch = (hType === 'firststand' || hType === 'msi' || hType === 'worlds') ? createChampionNerfPatch(state, event, ev, rng) : null;
     if (patch) {
       if (state.balancePatch) {
         state.balancePatchHistory = state.balancePatchHistory || [];
@@ -3543,6 +3683,8 @@
       tactics, style, tempo, focus, fit, synergy,
       rawRoleEff, eff, phases, phaseRole, patchEffect: ctxTmp.patchEffect || null,
       avgOvr: mean(starters.map((p) => p.ovr)),
+      nerfedChampSet: ctxTmp.nerfedChampSet || null,
+      nerfedChampRatio: ctxTmp.nerfedChampRatio || 0,
       avgEff: mean(starters.map((p) => baseEffAtRole(p, p.role))),
       overallPower: 0.30 * phases.early + 0.35 * phases.mid + 0.35 * phases.late,
       varianceFactor,
@@ -3662,26 +3804,36 @@
 
   function compPhaseDelta(ctx, picksSide) {
     const st = ctx.style.id;
+    const ns = ctx.nerfedChampSet || null, nr = ctx.nerfedChampRatio || 0;
     return compDeltaFromTags(ROLES.map((r) => {
       const p = ctx.players[r];
       const c = picksSide[r];
-      return { tag: champTag(c), sig: p && p.champs && p.champs[0] === c ? 0.28 : 0 };
+      const baseSig = p && p.champs && p.champs[0] === c ? 0.28 : 0;
+      // 被削英雄本体变弱：BP 中拿出被削英雄时熟练度/强度红利同步下调
+      return { tag: champTag(c), sig: baseSig - (ns && ns[c] ? 2.4 * nr : 0) };
     }), st);
   }
 
   // 期望阵容修正：按选手英雄池均值计算 BP 期望贡献（批量蒙特卡洛与赛前预估使用，消除单一批次只抽一套英雄导致的偏置）
   function expectedCompPhaseDelta(ctx) {
     const st = ctx.style.id;
+    const ns = ctx.nerfedChampSet || null, nr = ctx.nerfedChampRatio || 0;
     return compDeltaFromTags(ROLES.map((r) => {
       const p = ctx.players[r];
       const pool = (p && p.champs && p.champs.length) ? p.champs : CHAMPIONS[r];
-      const n = pool.length || 1;
-      const sum = { tf: 0, engage: 0, early: 0, scale: 0 };
-      pool.forEach((c) => {
+      // BP 权重：被削英雄优先级下调（权重 0.3），模拟队伍在 BP 阶段主动避开版本陷阱英雄
+      let wSum = 0;
+      const sum = { tf: 0, engage: 0, early: 0, scale: 0, sig: 0 };
+      pool.forEach((c, idx) => {
         const t = champTag(c);
-        sum.tf += t.tf; sum.engage += t.engage; sum.early += t.early; sum.scale += t.scale;
+        const w = (ns && ns[c] && nr > 0) ? 0.3 : 1;
+        const sig = (idx === 0 ? 0.28 : 0) - (ns && ns[c] ? 2.4 * nr : 0);
+        wSum += w;
+        sum.tf += t.tf * w; sum.engage += t.engage * w; sum.early += t.early * w; sum.scale += t.scale * w;
+        sum.sig += sig * w;
       });
-      return { tag: { tf: sum.tf / n, engage: sum.engage / n, early: sum.early / n, scale: sum.scale / n }, sig: 0.28 / n };
+      const n = wSum || 1;
+      return { tag: { tf: sum.tf / n, engage: sum.engage / n, early: sum.early / n, scale: sum.scale / n }, sig: sum.sig / n };
     }), st);
   }
 
@@ -3879,15 +4031,23 @@
     };
   }
 
+  function preferNonNerfedPool(pool, ctx, rng) {
+    if (ctx && ctx.nerfedChampSet) {
+      const clean = pool.filter((c) => !ctx.nerfedChampSet[c]);
+      if (clean.length && rng() < 0.78) return clean;
+    }
+    return pool;
+  }
+
   function pickChampPair(ctxA, ctxB, rng) {
     const picks = { A: {}, B: {} };
     const usedA = new Set(), usedB = new Set();
     ROLES.forEach((r) => {
       const pa = ctxA.players[r], pb = ctxB.players[r];
-      const poolA = ((pa && pa.champs && pa.champs.length) ? pa.champs : CHAMPIONS[r]).filter((c) => !usedA.has(c));
+      const poolA = preferNonNerfedPool(((pa && pa.champs && pa.champs.length) ? pa.champs : CHAMPIONS[r]).filter((c) => !usedA.has(c)), ctxA, rng);
       const chA = poolA.length ? poolA[Math.floor(rng() * poolA.length)] : pickChamp(pa, r, rng, null);
       usedA.add(chA); picks.A[r] = chA;
-      const poolB = ((pb && pb.champs && pb.champs.length) ? pb.champs : CHAMPIONS[r]).filter((c) => !usedB.has(c) && !(c === chA && rng() < 0.82));
+      const poolB = preferNonNerfedPool(((pb && pb.champs && pb.champs.length) ? pb.champs : CHAMPIONS[r]).filter((c) => !usedB.has(c) && !(c === chA && rng() < 0.82)), ctxB, rng);
       const chB = poolB.length ? poolB[Math.floor(rng() * poolB.length)] : CHAMPIONS[r].filter((c) => c !== chA)[0];
       usedB.add(chB); picks.B[r] = chB;
     });
@@ -6459,6 +6619,13 @@
       qualified = state.playoffs.seeds.includes(state.clubId);
       seed = qualified ? state.playoffs.seeds.indexOf(state.clubId) + 1 : null;
       addNews(state, 'league', `常规赛收官！${teamName(state.playoffs.seeds[0])} 夺得常规赛头名，季后赛六强全部产生。`);
+    } else if (state.year >= 2025 && !state.intlFirstStandDone && !state.intlLive && state.week === Math.max(3, Math.round(totalWeeks * 3.5 / SEASON_WEEKS))) {
+      // 全球先锋赛（First Stand，2025 年起）：现实 3 月中旬窗口（常规赛早期）挂起联赛推进
+      state.intlFirstStandDone = true;
+      if (state.leagueTier !== 'secondary') {
+        const live = startIntlTournament(state, 'firststand', { rng: rng || Math.random });
+        intlLiveStarted = !!live;
+      }
     } else if (state.year >= 2015 && !state.intlMsiDone && !state.intlLive && state.week === Math.round(totalWeeks * 12 / SEASON_WEEKS)) {
       // 季中冠军赛：常规赛约 54% 进度处开启多阶段国际赛；挂起常规赛推进，玩家在国际赛中心逐场或整届打完再继续
       state.intlMsiDone = true;
@@ -7438,6 +7605,7 @@
       applyOriginsToAll(state);
     }
     state.intlMsiDone = false;
+    state.intlFirstStandDone = false;
     state.intlWorldsDone = false;
     TEAMS.forEach((t) => {
       if (t.id === user) return;

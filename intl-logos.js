@@ -110,7 +110,8 @@
     ['R7',   'Rainbow7',           'LLA',   2018, null],
     ['BDS',  'Team BDS',           'LEC',   2021, null],
     ['KC',   'Karmine Corp',       'LEC',   2024, null],
-    ['LYON', 'LYON',               'LCS',   2026, null]
+    ['LYON', 'LYON',               'LCS',   2026, null],
+    ['BFX',  'BNK FearX',          'LCK',   2025, null]
   ];
 
   // 本地实际存在 intl-logos/<CODE>-hd.webp 的队标代码（未列出的使用矢量字母盾徽）
@@ -119,7 +120,7 @@
     'FNC':1,'FQ':1,'FUR':1,'FW':1,'G2':1,'GAM':1,'GAM2017':1,'GEN':1,'GGS':1,'GMB':1,'GRF':1,'HLE':1,'IMT':1,'KBM':1,
     'KDF':1,'KOO':1,'KT':1,'KZ':1,'LOUD':1,'LSB':1,'LZ':1,'MAD':1,'MADKOI':1,'MFS':1,'NJBS':1,'NJWS':1,'NRG':1,'NS':1,
     'OG':1,'OPTC':1,'PNG':1,'PSG':1,'PVB':1,'RED':1,'ROG':1,'ROX':1,'S04':1,'SGB':1,'SK':1,'SKT':1,'SPY':1,'SSB':1,
-    'SSG':1,'SSO':1,'SSW':1,'T1':1,'TH':1,'TL':1,'TPA':1,'TSM':1,'TSW':1,'VIT':1,'XL':1
+    'SSG':1,'SSO':1,'SSW':1,'T1':1,'TH':1,'TL':1,'TPA':1,'TSM':1,'TSW':1,'VIT':1,'XL':1,'KC':1,'LYON':1,'BFX':1
   };
 
   const TEAMS = RAW.map(function (r) {

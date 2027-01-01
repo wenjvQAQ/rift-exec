@@ -15,7 +15,7 @@
     transfer: { title: '转会市场', en: 'TRANSFER MARKET' },
     tactics: { title: '训练与战术', en: 'TRAINING & TACTICS' },
     schedule: { title: '赛程与比赛', en: 'SCHEDULE' },
-    intl: { title: '国际赛事', en: 'MSI & WORLDS' },
+    intl: { title: '国际赛事', en: 'FST · MSI · WORLDS' },
     standings: { title: '积分榜与季后赛', en: 'STANDINGS' },
     finance: { title: '财务与设施', en: 'FINANCE & FACILITIES' },
     operations: { title: '俱乐部运营', en: 'CLUB OPERATIONS' },
@@ -1813,6 +1813,7 @@
      ====================================================================== */
   const HONOR_META = {
     lpl: { name: '联赛总冠军', icon: 'medal', cls: 'gold' },
+    firststand: { name: '全球先锋赛冠军', icon: 'star', cls: 'gold' },
     msi: { name: '季中冠军赛冠军', icon: 'star', cls: 'gold' },
     msc: { name: '季中杯（MSC）冠军', icon: 'star', cls: 'gold' },
     worlds: { name: '全球总决赛冠军', icon: 'shield', cls: 'gold' }
@@ -1838,7 +1839,7 @@
 
     const arcList = (S.intlArchive || []).map((ev, i) => ({ ev, i })).reverse();
     const intlRows = arcList.length ? arcList.map(({ ev: e, i }) => {
-      const label = e.honorType === 'msc' || e.type === 'msc' ? '季中杯（MSC）' : e.type === 'msi' ? '季中冠军赛（MSI）' : '全球总决赛（S 赛）';
+      const label = (e.honorType === 'firststand' || e.type === 'firststand') ? '全球先锋赛（FST）' : e.honorType === 'msc' || e.type === 'msc' ? '季中杯（MSC）' : (e.type === 'msi' || e.honorType === 'msi') ? '季中冠军赛（MSI）' : '全球总决赛（S 赛）';
       return `<tr class="${e.userStage === 1 ? 'po-row' : ''}">
         <td class="num">${e.year}</td>
         <td>${esc(label)}</td>
@@ -1847,7 +1848,7 @@
         <td><button class="btn sm ghost" data-action="openIntlReportArchive" data-idx="${i}">完整战报</button></td>
       </tr>`;
     }).join('') : intl.map((e) => {
-      const label = e.type === 'msc' ? '季中杯（MSC）' : e.type === 'msi' ? '季中冠军赛（MSI）' : '全球总决赛（S 赛）';
+      const label = e.type === 'firststand' ? '全球先锋赛（FST）' : e.type === 'msc' ? '季中杯（MSC）' : e.type === 'msi' ? '季中冠军赛（MSI）' : '全球总决赛（S 赛）';
       return `<tr><td class="num">${e.year}</td><td>${esc(label)}</td><td><b>${esc(e.championName)}</b></td><td><span class="pill subtle">${esc(e.userStageLabel || INTL_STAGE_LABELS[e.userStage] || '未参赛')}</span></td><td>—</td></tr>`;
     }).join('');
     const L = global.RiftPlayerLore;
@@ -1876,7 +1877,7 @@
       </section>
 
       <section class="panel">
-        <div class="panel-head"><div><span class="kicker">INTERNATIONAL HISTORY</span><h3>国际赛史册（完整阶段战报）</h3></div><span class="panel-note">MSI（年中窗口，按年份席位规则）· S 赛（季后赛后，按年份 2–4 席）</span></div>
+        <div class="panel-head"><div><span class="kicker">INTERNATIONAL HISTORY</span><h3>国际赛史册（完整阶段战报）</h3></div><span class="panel-note">先锋赛（2025 起，3 月窗口）· MSI（年中窗口）· S 赛（季后赛后）</span></div>
         ${intl.length ? `<div class="table-wrap"><table class="data-table">
           <thead><tr><th>年份</th><th>赛事</th><th>冠军与 FMVP</th><th>我方成绩</th><th>操作</th></tr></thead>
           <tbody>${intlRows}</tbody>
@@ -1884,10 +1885,10 @@
       </section>
 
       <section class="panel">
-        <div class="panel-head"><div><span class="kicker">RIOT NERF BLUE POSTS</span><h3>历届拳头冠军削弱蓝贴</h3></div><span class="panel-note">谁夺冠削谁 · 蓝贴含英雄明细与体系针对说明</span></div>
+        <div class="panel-head"><div><span class="kicker">RIOT NERF BLUE POSTS</span><h3>历届拳头冠军削弱蓝贴</h3></div><span class="panel-note">仅先锋赛 / MSI / S 赛冠军触发 · 全局英雄削弱 + 冠军专属针对</span></div>
         ${(() => {
           const pl = E.getBalancePatchList ? E.getBalancePatchList(S) : [];
-          if (!pl.length) return `<div class="empty-inline">${icon('flame', 16)} 首届国际大赛落幕后，拳头的冠军定制削弱蓝贴将在此归档，随时可查。</div>`;
+          if (!pl.length) return `<div class="empty-inline">${icon('flame', 16)} 首届先锋赛、MSI 或 S 赛落幕后，拳头的冠军定制削弱蓝贴将在此归档，随时可查。</div>`;
           const rows = pl.map((p) => {
             const active = E.isBalancePatchActive(S, p);
             const isCur = S.balancePatch && S.balancePatch.id === p.id;
@@ -2047,16 +2048,17 @@
   function marketHonorBadges(p) {
     const L = global.RiftPlayerLore;
     const list = L ? L.honorsFor(p.name, 2027).concat((p.honors || []).filter((h) => h.inGame)) : (p.honors || []);
-    let w = 0, m = 0, l = 0, f = 0;
+    let w = 0, m = 0, l = 0, f = 0, fsN = 0;
     const seen = {};
     list.forEach((h) => {
       const k = h.type === 'award' ? h.year + h.title : h.year + h.type;
       if (seen[k]) return; seen[k] = 1;
-      if (h.type === 'worlds') w++; else if (h.type === 'msi' || h.type === 'msc') m++; else if (h.type === 'league') l++; else if (/FMVP/i.test(h.title)) f++;
+      if (h.type === 'worlds') w++; else if (h.type === 'firststand') fsN++; else if (h.type === 'msi' || h.type === 'msc') m++; else if (h.type === 'league') l++; else if (/FMVP/i.test(h.title)) f++;
     });
     const chips = [];
     if (w) chips.push(`<span class="hon-chip hc-w">S 冠 ×${w}</span>`);
     if (m) chips.push(`<span class="hon-chip hc-m">MSI ×${m}</span>`);
+    if (fsN) chips.push(`<span class="hon-chip hc-m">先锋冠 ×${fsN}</span>`);
     if (l) chips.push(`<span class="hon-chip hc-l">联赛冠 ×${l}</span>`);
     if (f) chips.push(`<span class="hon-chip hc-f">FMVP ×${f}</span>`);
     return chips.length ? `<div class="mk-honors">${chips.join('')}</div>` : '';
@@ -2124,7 +2126,7 @@
     </div>`;
 
     if (st.status === 'pending' && !played.length) {
-      const kindLabel = st.kind === 'singleElim' ? `单败淘汰赛（BO${st.bestOf || 5}）` : st.kind === 'doubleElim' ? `双败淘汰赛（BO${st.bestOf || 5}）` : st.kind === 'swiss' ? '瑞士轮（3 胜晋级 / 3 负淘汰）' : '小组循环赛';
+      const kindLabel = st.isGslGroupStage ? `GSL 双败小组赛（每组前 2 出线，全部 BO${st.bestOf || 5}）` : st.kind === 'singleElim' ? `单败淘汰赛（BO${st.bestOf || 5}）` : st.kind === 'doubleElim' ? `双败淘汰赛（BO${st.bestOf || 5}）` : st.kind === 'swiss' ? '瑞士轮（3 胜晋级 / 3 负淘汰）' : '小组循环赛';
       const rndInfo = st.roundLabels && st.roundLabels.length ? `赛制轮次：${st.roundLabels.join(' → ')}。` : '';
       return head + `<div class="panel pd-box ei-pending-box" style="padding:26px 22px;text-align:center">
         <div style="font-size:15px;font-weight:700;color:var(--txt);margin-bottom:8px">${esc(st.name)} 尚未开战</div>
@@ -2323,7 +2325,7 @@
     if (!arc.length) return '';
     const items = arc.map((ev, i) => ({ ev, i })).reverse();
     const cards = items.map(({ ev, i }) => `<div class="arch-card">
-      <div class="arch-top"><span class="arch-year">${ev.year}</span><span class="pill ${ev.championId === S.clubId ? 'gold' : 'subtle'}">${esc(ev.name || (ev.honorType === 'worlds' ? '全球总决赛' : '季中冠军赛'))}</span></div>
+      <div class="arch-top"><span class="arch-year">${ev.year}</span><span class="pill ${ev.championId === S.clubId ? 'gold' : 'subtle'}">${esc(ev.name || (ev.honorType === 'worlds' ? '全球总决赛' : (ev.honorType === 'firststand' ? '全球先锋赛' : '季中冠军赛')))}</span></div>
       <div class="arch-champ">${crest(ev.championId, 36)}<div><strong>${esc(ev.championName)}</strong><small>决赛 ${esc(ev.finalsScore || '—')} vs ${esc(ev.runnerUpName || '—')}</small></div></div>
       <div class="arch-meta">${ev.fmvp ? `<span>FMVP：<b class="link-btn" data-action="playerDetail" data-name="${esc(ev.fmvp.name)}">${esc(ev.fmvp.name)}</b></span>` : ''}${ev.userParticipated ? `<span class="muted">我方：${esc(ev.userFinishText || '')}</span>` : `<span class="muted">我方未参赛</span>`}</div>
       <button class="btn sm ghost wide" data-action="openIntlReportArchive" data-idx="${i}">查看完整阶段战报</button>
@@ -2348,7 +2350,7 @@
     if (!patch) {
       return `<section class="panel rp-lobby-panel">
         <div class="panel-head"><div><span class="kicker">RIOT BALANCE PATCH</span><h3>拳头平衡补丁 · 谁夺冠就削谁</h3></div><span class="panel-note">特色规则</span></div>
-        <div class="rp-lobby-empty">${icon('flame', 22)}<div><strong>冠军定制削弱机制已就绪</strong><p>自首届国际大赛起，每次 MSI / 季中杯 / S 赛落幕，拳头都会针对冠军招牌英雄与夺冠体系发布平衡蓝贴，真实影响后续比赛的队伍强度。</p></div></div>
+        <div class="rp-lobby-empty">${icon('flame', 22)}<div><strong>三大赛冠军定制削弱机制已就绪</strong><p>全球先锋赛（First Stand）、MSI 与 S 赛冠军夺冠后，拳头都会发布平衡蓝贴：被削招牌英雄全局变弱，被削冠军还额外承受研究与夺冠体系针对（MSC 等特殊赛不触发）。</p></div></div>
       </section>`;
     }
     ensurePatchCrestView(S, patch);
@@ -2363,10 +2365,12 @@
         : `<span class="pill subtle">影响已完全消退</span>`);
     const chips = (patch.nerfedChamps || []).map((n) => `<span class="rp-lobby-chip" title="冠军使用者：${esc(n.playerName)}"><i>${esc((D.ROLE_META[n.role] || {}).short || n.role)}</i>${esc(n.name)}</span>`).join('');
     const foot = (isMine && myImp && myImp.isTarget)
-      ? `<div class="rp-lobby-self warn">${icon('alert', 16)}<div><b>我方正处于版本削弱中心！</b>当前战术下平均三阶段实战分 −${myImp.avgDrop.toFixed(2)}。${myImp.styleDrop > 0 ? `换用非「${esc(patch.styleLabel)}」战术可再免 −${myImp.styleDrop.toFixed(2)} 体系惩罚。` : '切换战术风格可规避体系针对惩罚。'}</div>
+      ? `<div class="rp-lobby-self warn">${icon('alert', 16)}<div><b>我方正处于版本削弱中心！</b>当前战术下平均三阶段实战分 −${myImp.avgDrop.toFixed(2)}。${myImp.styleDrop > 0 ? `换用非「${esc(patch.styleLabel)}」战术可再免 −${myImp.styleDrop.toFixed(2)} 体系惩罚。` : (patch.teamStyle !== 'balanced' ? '切换非夺冠战术风格可免体系惩罚。' : '该冠军夺冠体系为均衡型，无额外体系惩罚。')}</div>
           ${active || patch.weeksLeft > 0 ? (patch.bootcampUsed ? '<button class="btn sm ghost" disabled>版本特训已完成</button>' : `<button class="btn sm primary" data-action="patchBootcamp" data-id="${esc(patch.id)}">${icon('bolt', 13)} 版本特训（${E.PATCH_BOOTCAMP_COST || 250} 万）</button>`) : ''}
         </div>`
-      : `<div class="rp-lobby-self ok">${icon('shield', 16)}<div><b>我方未受本次冠军削弱影响。</b> ${active ? `被削冠军对手当前平均实战分下降，正是联赛抢分或国际赛复仇的好机会。` : '冠军削弱仅针对夺冠队伍，其余俱乐部不受影响。'}</div></div>`;
+      : (active && myImp && myImp.avgDrop > 0.005
+        ? `<div class="rp-lobby-self ok">${icon('info', 16)}<div><b>我方非被削主角，仅受轻微英雄池波及。</b>我方部分选手池内命中被削英雄，当前平均三阶段实战分 −${myImp.avgDrop.toFixed(2)}（被削冠军承受重得多的专属针对）。BP 少拿被削英雄即可规避。</div></div>`
+        : `<div class="rp-lobby-self ok">${icon('shield', 16)}<div><b>我方完全未受本次削弱影响。</b> 我方首发英雄池未命中被削英雄${active ? `；被削冠军对手正处版本阵痛期，正是联赛抢分好机会。` : '。'}</div></div>`);
 
     return `<section class="panel rp-lobby-panel ${isMine ? 'is-mine' : ''}">
       <div class="panel-head"><div><span class="kicker">RIOT BALANCE PATCH · v${esc(patch.patchNo)}</span><h3>当前版本环境 · 拳头对冠军的定制削弱</h3></div>
@@ -2378,7 +2382,7 @@
           <div class="rp-lobby-title"><strong>${esc(patch.champName)}</strong><span>${esc(patch.eventName && String(patch.eventName).indexOf(String(patch.year)) === 0 ? patch.eventName : patch.year + ' ' + patch.eventName)} 冠军 · 被削核心体系：${esc(patch.styleLabel)}</span></div>
           <div class="rp-lobby-pills">${status}${isMine ? '<span class="pill gold">我方冠军</span>' : ''}</div>
         </div>
-        <div class="rp-lobby-chips"><small>遭削招牌英雄：</small>${chips}</div>
+        <div class="rp-lobby-chips"><small>遭削英雄（全服削弱）：</small>${chips}</div>
         ${foot}
       </div>
     </section>`;
@@ -2390,6 +2394,7 @@
     const standings = E.getStandings(S);
     const weeks = E.getSeasonWeeks(S) || 22;
     const msiWeek = Math.round(weeks * 12 / 22);
+    const fstWeek = Math.max(3, Math.round(weeks * 3.5 / 22));
     const msiEligibleYear = year >= 2015;
     const msiRuleText = year === 2020 ? '2020 年史实 MSI 停办，特别篇还原为「季中杯 MSC」：LPL 积分前 4 对阵 LCK 4 支劲旅，中韩对抗 BO1 小组循环 + BO5 淘汰。'
       : year < 2023 ? `MSI 名额：联赛（春季赛）积分第 1 名代表 LPL 出征（${year <= 2019 ? '直通正赛/入围直通' : '进入分组循环赛'}）。` : 'MSI 名额：联赛积分前 2 名代表 LPL 出征（第 1 名直通正赛双败阶段，第 2 名从入围赛打起）。';
@@ -2402,12 +2407,17 @@
       <div class="intl-lobby-hero">
         <div class="ilh-main">
           <span class="kicker">INTERNATIONAL STAGE · ${year}</span>
-          <h2>国际赛事中心 · MSI 与全球总决赛</h2>
+          <h2>${year >= 2025 ? '国际赛事中心 · 先锋赛 / MSI / S 赛' : '国际赛事中心 · MSI 与全球总决赛'}</h2>
           <p>告别一键瞬间出结果的草率国际赛。这里还原各年份真实赛制演进：入围赛循环、小组赛单循环、瑞士轮 3 胜晋级 3 负淘汰、无重置双败 BO5 与单败淘汰 BO5 —— 每一场都能进直播指挥、看数据、查对手生涯。</p>
-          <div class="ilh-pills"><span class="pill gold">MSI 窗口：约第 ${msiWeek} 周</span><span class="pill subtle">S 赛窗口：季后赛结束后</span><span class="pill subtle">历史档案最多保留 24 届</span></div>
+          <div class="ilh-pills">${year >= 2025 ? `<span class="pill open">先锋赛窗口：约第 ${fstWeek} 周</span>` : ''}<span class="pill gold">MSI 窗口：约第 ${msiWeek} 周</span><span class="pill subtle">S 赛窗口：季后赛结束后</span><span class="pill subtle">历史档案最多保留 24 届</span></div>
         </div>
-        <div class="ilh-flags"><div>${icon('shield', 34)}</div><strong>${year} 国际赛历</strong><small>${msiEligibleYear ? (year === 2020 ? 'MSC 特别篇' : 'MSI + S 赛') : '早期联赛 · S 赛为主'}</small></div>
+        <div class="ilh-flags"><div>${icon('shield', 34)}</div><strong>${year} 国际赛历</strong><small>${year >= 2025 ? '先锋赛 + MSI + S 赛' : (msiEligibleYear ? (year === 2020 ? 'MSC 特别篇' : 'MSI + S 赛') : '早期联赛 · S 赛为主')}</small></div>
       </div>
+
+      ${year >= 2025 ? `<section class="panel" style="margin-bottom:12px">
+        <div class="panel-head"><div><span class="kicker">FIRST STAND · 全球先锋赛</span><h3>全球先锋赛席位与赛制规则</h3></div><span class="panel-note">预计第 ${fstWeek} 周开赛（常规赛早期挂起）</span></div>
+        <p class="lobby-rule">${year === 2025 ? 'LPL 联赛积分第 1 名代表赛区出征（2025 首届共 5 支赛区队：LPL / LCK / LEC / LTA / LCP 各 1 席）。赛制：5 队 BO3 单循环（第 5 名淘汰）→ 前四名交叉半决赛 BO5（1v4 / 2v3）→ 总决赛 BO5。' : 'LPL 联赛积分前 2 名代表赛区出征（2026 年起 8 支代表队、全部比赛 BO5）。赛制：两组 GSL 双败小组赛（每组 4 队 5 场 BO5，每组前 2 出线）→ A1 对 B2、B1 对 A2 交叉半决赛 BO5 → 总决赛 BO5。'}</p>
+      </section>` : ''}
 
       <div class="ei-lobby-grid">
         <section class="panel">
@@ -2469,7 +2479,7 @@
     return `<div class="view intl-view intl-live-view">
       <div class="intl-hero-v2">
         <div class="ih-top">
-          <div class="ih-title"><span class="kicker">${ev.year} · ${ev.honorType === 'worlds' ? 'WORLD CHAMPIONSHIP' : ev.honorType === 'msc' ? 'MID-SEASON CUP' : 'MID-SEASON INVITATIONAL'}</span><h2>${esc(ev.label)}</h2><p>${esc(ev.formatText || '')}</p></div>
+          <div class="ih-title"><span class="kicker">${ev.year} · ${(ev.honorType || ev.type) === 'worlds' ? 'WORLD CHAMPIONSHIP' : (ev.honorType || ev.type) === 'firststand' ? 'FIRST STAND' : (ev.honorType || ev.type) === 'msc' ? 'MID-SEASON CUP' : 'MID-SEASON INVITATIONAL'}</span><h2>${esc(ev.label)}</h2><p>${esc(ev.formatText || '')}</p></div>
           <span class="pill gold">阶段 ${activeIdx + 1} / ${ev.stages.length}</span>
         </div>
         <div class="ih-lpl-row"><span class="ih-lpl-label">LPL 出征军团</span><div class="ih-seeds">${lplTeams || '<span class="muted">本届我方联赛未获席位</span>'}</div></div>

@@ -263,6 +263,11 @@
         saveInfo: store.slots.auto ? store.slots.auto.meta : null
       });
       document.body.className = 'mode-start';
+      const rail = app.querySelector('.crest-rail');
+      const railSel = rail && rail.querySelector('.rail-item.selected');
+      if (rail && railSel) {
+        rail.scrollLeft = Math.max(0, railSel.offsetLeft - rail.clientWidth / 2 + railSel.clientWidth / 2);
+      }
       return;
     }
     registerAllTeams();
@@ -1539,7 +1544,7 @@
       toast('已恢复默认字母盾徽', 'success');
     },
     clubDetail(el) {
-      const id = el.dataset.club;
+      const id = el.dataset.club || ui.startClub;
       if (id) ui.startClub = id;
       openModal(M.clubDetailModal(id, ui.startYear), { size: 'lg' });
     },
@@ -1652,6 +1657,16 @@
     },
     selectClub(el) {
       ui.startClub = el.dataset.club;
+      render();
+    },
+    cycleClub(el) {
+      const clubs = E.getStartClubs(ui.startYear);
+      if (!clubs.length) return;
+      let i = clubs.findIndex((t) => t.id === ui.startClub);
+      if (i < 0) i = 0;
+      const dir = Number(el.dataset.dir) >= 0 ? 1 : -1;
+      i = (i + dir + clubs.length) % clubs.length;
+      ui.startClub = clubs[i].id;
       render();
     },
     startGame() { startGame(); },
@@ -2367,6 +2382,23 @@
   /* ======================================================================
      事件绑定
      ====================================================================== */
+  document.addEventListener('keydown', (e) => {
+    if (S || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const ae = document.activeElement;
+    if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+    if (document.querySelector('.modal-overlay')) return;
+    if (!document.querySelector('.court-stage')) return;
+    const clubs = E.getStartClubs(ui.startYear);
+    if (!clubs.length) return;
+    e.preventDefault();
+    let i = clubs.findIndex((t) => t.id === ui.startClub);
+    if (i < 0) i = 0;
+    i = (i + (e.key === 'ArrowRight' ? 1 : -1) + clubs.length) % clubs.length;
+    ui.startClub = clubs[i].id;
+    render();
+  });
+
   document.addEventListener('click', (e) => {
     const actionEl = e.target.closest('[data-action]');
     if (!actionEl || actionEl.disabled) return;

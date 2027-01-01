@@ -123,23 +123,21 @@
     const customLocked = isCustom || !D.customClubAllowed(startYear);
     const t = isCustom ? customPreview : selected;
     const codeOf = (x) => x.code || x.id;
+    const CITY_CN = { Shanghai: '上海', Beijing: '北京', Chengdu: '成都', "Xi'an": '西安', Wuhan: '武汉', Hangzhou: '杭州', Chongqing: '重庆', Nanjing: '南京', Suzhou: '苏州', Shenzhen: '深圳', Guangzhou: '广州' };
+    const cityOf = (x) => CITY_CN[x.city] || x.city || '';
     const basePower = Number(t.baseOvr || 0).toFixed(1);
     const league = D.leagueForYear(isCustom ? 'secondary' : 'lpl', startYear);
 
+    const sortedPower = clubs.slice().sort((a, b) => Number(b.baseOvr || 0) - Number(a.baseOvr || 0));
     const cards = clubs.map((team) => {
       const sel = team.id === selected.id;
-      return `<button class="club-card ${sel ? 'selected' : ''}" data-action="selectClub" data-club="${team.id}" title="${esc(team.name)} · ${esc(team.city)}" style="--tc:${team.colors.primary}" aria-pressed="${sel}">
-        <span class="cc-bar"></span>
-        <span class="cc-detail" role="button" tabindex="-1" data-action="clubDetail" data-club="${team.id}" title="查看俱乐部详情">${icon('search', 13)} 详情</span>
-        <span class="cc-top">
-          ${crestBox(team.id, 42)}
-          <span class="cc-name"><strong>${esc(team.name)}</strong><small>${codeOf(team)} · ${esc(team.city)} · ${esc(team.tierLabel || '')}</small></span>
-        </span>
-        <span class="cc-meta">
-          <span class="cc-pwr"><b>${Number(team.baseOvr || 0).toFixed(1)}</b> 纸面</span>
-          <span>${icon('target', 13)} ${D.TARGET_FINISH_LABELS[team.targetFinish]}</span>
-        </span>
-      </button>`;
+      return `<div class="club-card rail-item ${sel ? 'selected' : ''}" data-action="selectClub" data-club="${team.id}" style="--tc:${team.colors.primary}" title="${esc(team.name)} · ${esc(team.city)}">
+        <button class="rail-pick" data-action="selectClub" data-club="${team.id}" aria-pressed="${sel}" aria-label="${esc(team.name)}">
+          <span class="rail-crest">${crestBox(team.id, 38)}</span>
+          <span class="cc-name"><strong>${esc(codeOf(team))}</strong><small>${esc(cityOf(team))}</small></span>
+        </button>
+        <button class="cc-detail" data-action="clubDetail" data-club="${team.id}" title="查看 ${esc(team.name)} 俱乐部详情" aria-label="查看 ${esc(team.name)} 详情">i</button>
+      </div>`;
     }).join('');
 
     const lsplNote = `LSPL 于 2014 年设立、2017 赛季后由 LDL 接替，自建俱乐部仅支持 LSPL 时代（2014-${D.LEAGUES.secondary.lsplUntil} 赛季）开局。`;
@@ -206,12 +204,54 @@
       </aside>
     </div>`;
 
-    const lplPicker = `<div class="club-picker">
+    const selIndex = Math.max(0, clubs.findIndex((x) => x.id === selected.id));
+    const selRank = Math.max(1, sortedPower.findIndex((x) => x.id === t.id) + 1);
+    const pct = Math.max(0, Math.min(100, Number(t.baseOvr || 0)));
+    const founded = t.foundedYear ? `${t.foundedYear} 建队` : '';
+    const metaBits = [codeOf(t), cityOf(t), founded].filter(Boolean).map((x) => esc(x)).join(' · ');
+    const lplPicker = `<div class="club-picker club-court">
       <div class="picker-head">
         <div><span class="kicker">CHOOSE YOUR CLUB · EPIC ROSTER</span><h2>选择接手的 LPL 俱乐部</h2></div>
         <span class="picker-hint">${startYear} 赛季名录 · ${clubs.length} 支俱乐部</span>
       </div>
-      <div class="club-grid">${cards}</div>
+      <div class="court-stage" style="--tc:${t.colors.primary};--tc2:${t.colors.secondary || '#0b1424'};--pct:${pct}">
+        <div class="court-aura"></div>
+        <div class="court-watermark" aria-hidden="true">${crest(t.id, 340)}</div>
+        <div class="court-top">
+          <span class="court-index"><i>FRANCHISE</i><b>${String(selIndex + 1).padStart(2, '0')}</b><em>/ ${String(clubs.length).padStart(2, '0')}</em></span>
+          <div class="court-nav">
+            <button class="court-arrow" data-action="cycleClub" data-dir="-1" aria-label="上一支俱乐部">${icon('chevronLeft', 16)}</button>
+            <button class="court-arrow" data-action="cycleClub" data-dir="1" aria-label="下一支俱乐部">${icon('chevronRight', 16)}</button>
+          </div>
+        </div>
+        <div class="court-main">
+          <div class="court-crest">${crestBox(t.id, 96)}</div>
+          <div class="court-title">
+            <span class="court-en">${esc(t.en || t.name)}</span>
+            <strong class="court-name">${esc(t.name)}</strong>
+            <span class="court-meta">${metaBits}</span>
+            <p class="court-motto"><i class="court-quote-mark">“</i>${esc(t.motto || '为荣耀而战')}</p>
+          </div>
+          <div class="court-power">
+            <div class="power-ring" style="--p:${pct}">
+              <div class="power-ring-in"><b>${Number(t.baseOvr || 0).toFixed(1)}</b><span>纸面战力</span></div>
+            </div>
+            <span class="court-rank">联赛第 <b>${selRank}</b></span>
+          </div>
+        </div>
+        <div class="court-facts">
+          <div><span>赛季目标</span><b>${esc(D.TARGET_FINISH_LABELS[t.targetFinish] || '—')}</b></div>
+          <div><span>启动预算</span><b>${fmt(t.cash)} 万</b></div>
+          <div><span>阵容核心</span><b>${esc((D.ROLE_META[t.starRole] || {}).name || '—')}</b></div>
+          <div><span>粉丝基数</span><b>${esc(t.fanbase != null ? t.fanbase : '—')}</b></div>
+        </div>
+        <p class="court-desc">${esc(t.desc || '')}</p>
+        <div class="court-actions">
+          <button class="btn ghost sm" data-action="clubDetail">${icon('search', 13)} 查看俱乐部档案</button>
+          <span class="court-tip">${icon('info', 13)} 已选中 · 填写经理姓名后即可正式上任</span>
+        </div>
+      </div>
+      <div class="club-grid crest-rail-wrap"><div class="crest-rail">${cards}</div></div>
     </div>`;
 
     const collage = isCustom ? 'assets/start/lpl-epic-create.webp' : 'assets/start/lpl-epic-select.webp';

@@ -337,3 +337,21 @@ body.reduce-motion .v12-ceremony-trophy { animation: none; }
 .v12-sum-honors { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
 .v12-lore-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .v12-club-lore .v12-lore-card { margin-bottom: 6px; }
+
+/* ---------- 弹窗背景模糊与开局选队模糊叠加的 GPU 绘制兼容 ---------- */
+/* 部分 Windows Chrome/Edge 在嵌套 backdrop-filter 上会出现遮罩模糊但弹窗不绘制的问题 */
+.modal-overlay {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(28, 48, 84, 0.56);
+}
+body.modal-open .club-picker,
+body.modal-open .topbar {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.modal-dialog {
+  isolation: isolate;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}

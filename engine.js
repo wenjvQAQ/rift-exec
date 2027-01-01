@@ -5661,6 +5661,20 @@
     const pool = avail.length ? avail : cands.filter((x) => !used.has(x.name));
     if (!pool.length) return (CHAMPIONS[role] || ALL_CHAMPS)[0];
     const style = (ctx && ctx.style && ctx.style.id) || 'balanced';
+    // 系列赛已登场英雄降权，避免 BO3/BO5 里每局照搬同一套阵容
+    const hist = (series && series.draftHistory) || [];
+    const usedInSeries = (name) => {
+      let n = 0;
+      hist.forEach((h) => {
+        if (!h || !h.picks) return;
+        const mine = h.picks[side] || {};
+        const foe = h.picks[foeSide] || {};
+        if (Object.keys(mine).some((r) => mine[r] === name)) n += 1;
+        else if (Object.keys(foe).some((r) => foe[r] === name)) n += 0.25;
+      });
+      return n;
+    };
+    const foeSide = side === 'A' ? 'B' : 'A';
     const score = (x) => {
       let s = 1.0 + (x.signature ? 1.35 : 0) + (x.sigRank === 0 ? 0.7 : x.sigRank === 1 ? 0.35 : 0);
       const t = x.tag || {};
@@ -5669,6 +5683,8 @@
       else if (style === 'teamfight') s += (t.tf || 1.2) * 0.45;
       else s += ((t.tf || 1.2) + (t.engage || 1.0)) * 0.25;
       if (ns && ns[x.name]) s *= Math.max(0.12, 1 - 2.2 * nr);
+      const rep = usedInSeries(x.name);
+      if (rep) s *= Math.pow(0.42, rep);
       return Math.max(0.05, s);
     };
     return weightedPick(pool, score, rng).name;
@@ -5685,9 +5701,16 @@
       arr.forEach((x) => { if (!used.has(x.name)) foeCands.push(x.name); });
     });
     const weighted = foeCands.length ? foeCands : pool;
+    const prevBans = new Set();
+    ((series && series.draftHistory) || []).forEach((h) => {
+      if (!h || !h.bans) return;
+      (h.bans.A || []).concat(h.bans.B || []).forEach((c) => prevBans.add(c));
+    });
     return weightedPick(weighted, (c) => {
       const t = champTag(c);
-      return 1 + (t.tf || 1.2) * 0.3 + (t.engage || 1.0) * 0.2 + rng() * 0.6;
+      let w = 1 + (t.tf || 1.2) * 0.3 + (t.engage || 1.0) * 0.2 + rng() * 0.6;
+      if (prevBans.has(c)) w *= 0.55;
+      return w;
     }, rng);
   }
 
@@ -5734,6 +5757,11 @@
     g.awayWinsBefore = (series.awayWinsBefore || 0);
     g.draftBans = { A: (draft.bans && draft.bans.A || []).slice(), B: (draft.bans && draft.bans.B || []).slice() };
     g.draftSource = 'interactive';
+    series.draftHistory = (series.draftHistory || []).concat([{
+      gi: gameIdx,
+      picks: { A: Object.assign({}, picks.A), B: Object.assign({}, picks.B) },
+      bans: { A: g.draftBans.A.slice(), B: g.draftBans.B.slice() }
+    }]);
     computeSeriesMomentum(g, series, state);
     resumeSeries(series, gameIdx, rng, state);
     series.homeWinsBefore = g.homeWinsBefore;

@@ -956,6 +956,14 @@
     else if (style === 'teamfight') s += (t.tf || 1.2) * 0.42;
     else s += ((t.tf || 1.2) + (t.engage || 1.0)) * 0.22;
     if (cand.nerfed) s *= 0.3;
+    // 系列赛已用英雄降权，让每局 BP 有真实变化
+    const hist = (series && series.draftHistory) || [];
+    let used = 0;
+    hist.forEach((h) => {
+      const picks = h && h.picks && h.picks[side];
+      if (picks && Object.keys(picks).some((r) => picks[r] === cand.name)) used++;
+    });
+    if (used) s *= Math.pow(0.4, used);
     void stepRole;
     return s;
   }
@@ -982,6 +990,7 @@
     const step = dr.script[dr.step];
     if (!step) { finishDraft(); return; }
     if (step.side !== dr.userSide) {
+      clearDraftTimer();
       dr.timer = setTimeout(() => {
         dr.timer = 0;
         if (!ui.liveData || ui.liveData.draft !== dr || dr.finished) return;
@@ -1102,7 +1111,8 @@
         ${tabs}
         <div class="lv2-champ-grid ${isUser ? '' : 'locked'}">${list.map((c) => {
           const score = draftCandidateScore(series, side, c, ctx, step.role);
-          return `<button class="lv2-champ-tile ${c.signature ? 'signature' : ''} ${c.nerfed ? 'nerfed' : ''}" ${isUser ? `data-action="draftChoose" data-champ="${U.esc(c.name)}"` : 'disabled'} title="${U.esc((window.RiftChampions && window.RiftChampions.info(c.name) || {}).name || c.name)} · 适配 ${score.toFixed(2)}">
+          const prevUsed = series.draftHistory && series.draftHistory.some((h) => h && h.picks && (Object.keys(h.picks.A || {}).some((r) => h.picks.A[r] === c.name) || Object.keys(h.picks.B || {}).some((r) => h.picks.B[r] === c.name)));
+          return `<button class="lv2-champ-tile ${c.signature ? 'signature' : ''} ${c.nerfed ? 'nerfed' : ''} ${prevUsed ? 'series-used' : ''}" ${isUser ? `data-action="draftChoose" data-champ="${U.esc(c.name)}"` : 'disabled'} title="${U.esc((window.RiftChampions && window.RiftChampions.info(c.name) || {}).name || c.name)} · 适配 ${score.toFixed(2)}${prevUsed ? ' · 本系列赛已用' : ''}">
             ${champIconHtml(c.name)}
             <span class="lv2-tile-name">${U.esc(c.name)}</span>
             ${c.signature ? '<i class="lv2-star">★</i>' : ''}${c.nerfed ? '<i class="lv2-nerf">削</i>' : ''}
@@ -1110,12 +1120,21 @@
         }).join('')}</div>
       </div>`;
     }
+    const hist = series.draftHistory || [];
+    const seriesUsed = new Set();
+    hist.forEach((h) => {
+      if (!h || !h.picks) return;
+      ['A', 'B'].forEach((sd) => Object.keys(h.picks[sd] || {}).forEach((r) => seriesUsed.add(h.picks[sd][r])));
+    });
+    const prev = hist.length ? hist[hist.length - 1] : null;
+    const prevStrip = prev && prev.picks ? `<div class="lv2-draft-prev"><span>上局阵容</span><b class="blue">蓝</b>${D.ROLES.map((r) => champIconHtml(prev.picks.A && prev.picks.A[r], 'lv2-champ-icon sm')).join('')}<b class="red">红</b>${D.ROLES.map((r) => champIconHtml(prev.picks.B && prev.picks.B[r], 'lv2-champ-icon sm')).join('')}<em>本局重新禁用与选角</em></div>` : '';
     stage.innerHTML = `<div class="lv2-draft-stage">
       <div class="lv2-draft-top">
         <span class="pill gold">BP 选角 · 第 ${dr.gi + 1} 局 / BO${series.bestOf}</span>
-        <span class="lv2-draft-progress">阶段 ${Math.min(dr.step + 1, dr.script.length)} / ${dr.script.length} · ${step ? (step.phase === 'ban' ? '禁用阶段' : '选角阶段') : '锁定阵容'}</span>
+        <span class="lv2-draft-progress">阶段 ${Math.min(dr.step + 1, dr.script.length)} / ${dr.script.length} · ${step ? (step.phase === 'ban' ? '禁用阶段' : '选角阶段') : '锁定阵容'}${hist.length ? ` · 系列赛已用 ${seriesUsed.size} 英雄` : ''}</span>
         <button class="btn sm ghost" data-action="draftSkip">${U.icon('chevronRight', 13)} 跳过 BP</button>
       </div>
+      ${prevStrip}
       <div class="lv2-draft-cols">
         ${draftTeamColumn(dr, 'A', home, ctxA)}
         <div class="lv2-draft-center">
@@ -1247,8 +1266,11 @@
       if (ss) ss.textContent = `大比分 ${(g.homeWinsBefore || 0) + (g.winnerSide === 'A' ? 1 : 0)} - ${(g.awayWinsBefore || 0) + (g.winnerSide === 'B' ? 1 : 0)}`;
       liveTimer = setTimeout(() => {
         if (!ui.liveData || ui.liveData.finished) return;
-        if (gi + 1 < series.games.length) playLiveGame(gi + 1);
-        else showLiveResult();
+        if (gi + 1 < series.games.length) {
+          // 每局独立 BP：上一局锁定后重新进入禁用/选角，不再沿用同一套阵容
+          if (shouldRunDraft(ui.liveData)) startLiveDraft(gi + 1);
+          else playLiveGame(gi + 1);
+        } else showLiveResult();
       }, 1500);
       return;
     }
@@ -1417,6 +1439,8 @@
 
   function showLiveResult() {
     const d = ui.liveData; if (!d) return;
+    clearDraftTimer();
+    d.draft = null;
     clearLiveTimer();
     if (window.RiftMap) window.RiftMap.destroy();
     d.finished = true; d.running = false;
@@ -1462,6 +1486,8 @@
 
   function liveSkipHandler() {
     const d = ui.liveData; if (!d || d.finished) return;
+    clearDraftTimer();
+    d.draft = null;
     if (cmdTimer) { clearTimeout(cmdTimer); cmdTimer = null; }
     d.cmdPending = false;
     d.selectedGame = d.series.games.length - 1;

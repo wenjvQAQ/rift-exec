@@ -416,3 +416,35 @@
   .modal-dialog.live-dialog .ls-live-grid { grid-template-columns: minmax(290px, 336px) minmax(0, 1fr); }
   .modal-dialog.live-dialog .ls-kills b { font-size: 27px; }
 }
+
+/* ---- 每局独立 BP：上局阵容参考与系列赛已用标记 ---- */
+.modal-dialog.live-dialog .lv2-draft-prev {
+  display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+  padding: 6px 12px; border-radius: 9px;
+  background: rgba(8, 16, 30, 0.72); border: 1px solid rgba(178, 205, 240, 0.14);
+  font-size: 11px; color: var(--muted);
+}
+.modal-dialog.live-dialog .lv2-draft-prev > span { font-weight: 700; color: #cbd9ed; margin-right: 4px; }
+.modal-dialog.live-dialog .lv2-draft-prev b { font-size: 10px; padding: 1px 5px; border-radius: 4px; }
+.modal-dialog.live-dialog .lv2-draft-prev b.blue { background: rgba(59, 146, 255, 0.2); color: #8cc2ff; margin-left: 4px; }
+.modal-dialog.live-dialog .lv2-draft-prev b.red { background: rgba(226, 82, 96, 0.2); color: #ff9aa6; margin-left: 12px; }
+.modal-dialog.live-dialog .lv2-draft-prev img.lv2-champ-icon { width: 24px; height: 24px; border-radius: 5px; }
+.modal-dialog.live-dialog .lv2-draft-prev em { margin-left: auto; font-style: normal; color: var(--gold); font-size: 10.5px; }
+.modal-dialog.live-dialog .lv2-champ-tile.series-used {
+  opacity: 0.62;
+  border-style: dashed;
+  border-color: rgba(178, 205, 240, 0.28);
+}
+.modal-dialog.live-dialog .lv2-champ-tile.series-used:not(:disabled):hover { opacity: 1; }
+
+/* BP 舞台按钮统一深色，修复浅色白底按钮对比度 */
+.modal-dialog.live-dialog .lv2-draft-stage .btn.ghost {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(176, 204, 240, 0.26);
+  color: #e6eefb;
+}
+.modal-dialog.live-dialog .lv2-draft-stage .btn.ghost:hover {
+  border-color: var(--gold);
+  color: var(--gold);
+  background: rgba(242, 198, 92, 0.12);
+}

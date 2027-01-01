@@ -16,7 +16,10 @@
     { id: 'penta', name: '五杀时刻', hint: '选手豪取五杀时触发（优先级最高）' },
     { id: 'command', name: '临场指挥', hint: '你下达临场指令并奏效时触发' },
     { id: 'victory', name: '比赛 / 系列赛胜利', hint: '本局或整场赢下系列赛时触发' },
-    { id: 'defeat', name: '遗憾落败', hint: '我方输掉系列赛时触发' }
+    { id: 'defeat', name: '遗憾落败', hint: '我方输掉系列赛时触发' },
+    { id: 'bp', name: 'BP 对位登场', hint: '每局开场 BP 对位面板展开时触发' },
+    { id: 'crowd', name: '观众声浪', hint: '主场气势高涨 / 关键人气节点触发' },
+    { id: 'pause', name: '战术暂停', hint: 'BO5 战术暂停与战术板布置时触发' }
   ];
 
   const DEFAULTS = {
@@ -241,6 +244,9 @@
     victory() { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 'triangle', i === 3 ? 0.75 : 0.22, { delay: i * 0.14, gain: 0.22 })); },
     defeat() { [440, 392, 349.23, 293.66].forEach((f, i) => tone(f, 'sine', i === 3 ? 0.7 : 0.26, { delay: i * 0.18, gain: 0.2 })); },
     start() { tone(392, 'triangle', 0.18, { gain: 0.14 }); tone(587.33, 'triangle', 0.28, { delay: 0.14, gain: 0.18 }); },
+    bp() { [330, 415.3, 493.9].forEach((f, i) => tone(f, 'triangle', 0.12, { delay: i * 0.06, gain: 0.11 })); },
+    crowd() { noiseBurst(0.7, { gain: 0.18, freq: 900 }); tone(196, 'sine', 0.45, { attack: 0.1, gain: 0.08 }); },
+    pause() { tone(520, 'square', 0.07, { gain: 0.08 }); tone(390, 'sine', 0.16, { delay: 0.09, gain: 0.12 }); },
     ui() { tone(640, 'sine', 0.05, { gain: 0.1 }); }
   };
 
@@ -385,7 +391,10 @@
       penta: '五杀！五杀！有没有五杀！他做到了，全场沸腾！',
       command: '临场指挥奏效！教练组这波调整太关键了！',
       victory: '恭喜我们的战队，赢下这场系列赛！',
-      defeat: '可惜最后一步棋差一招，调整心态我们下次再来！'
+      defeat: '可惜最后一步棋差一招，调整心态我们下次再来！',
+      bp: '双方阵容已经锁定，BP 对位尘埃落定，召唤师峡谷即将开战！',
+      crowd: '现场观众山呼海啸，主场声浪把气势推向顶点！',
+      pause: '教练组叫停比赛，战术暂停布置关键调整！'
     }[slot] || '峡谷操盘手语音解说测试，欢迎来到召唤师峡谷！';
     return Promise.resolve(speak(demo, { force: true, important: true }));
   }
@@ -398,6 +407,9 @@
     if (ev.type === 'firstblood') return 'firstblood';
     if (ev.type === 'elder' || (ev.type === 'objective' && (txt.indexOf('龙魂') >= 0 || txt.indexOf('远古') >= 0))) return 'elder';
     if (ev.type === 'baron') return 'baron';
+    if (ev.type === 'pause') return 'pause';
+    if (ev.type === 'bp') return 'bp';
+    if (ev.type === 'crowd') return 'crowd';
     if (ev.type === 'command') return ev.success === false ? null : 'command';
     if (ev.type === 'end') {
       if (ctxInfo && ctxInfo.userSide) return ev.side === ctxInfo.userSide ? 'victory' : 'defeat';
@@ -422,9 +434,13 @@
             : ev.type === 'inhibitor' || ev.type === 'tower' || ev.type === 'herald' ? 'tower'
               : ev.type === 'objective' ? 'objective'
                 : ev.type === 'fight' ? 'fight'
-                  : ev.type === 'command' ? 'command' : null;
+                  : ev.type === 'pause' ? 'pause'
+                    : ev.type === 'bp' ? 'bp'
+                      : ev.type === 'crowd' ? 'crowd'
+                        : ev.type === 'command' ? 'command' : null;
     if (sfxKind) playSfx(sfxKind);
     if (ev.type === 'end') playSfx(info.userSide && ev.side !== info.userSide ? 'defeat' : 'victory');
+    if (ev.type === 'crowd' || (ev.important && info && info.crowdPulse)) playSfx('crowd', { force: false });
 
     // 2) 自定义语音包优先（有对应槽位音频则播放本人/解说录音，不再叠机器人 TTS）
     const slot = eventToSlot(ev, info);

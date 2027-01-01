@@ -14,6 +14,8 @@
     ACADEMY_TIERS, ACADEMY_COACHES, ACADEMY_FOCUS, ACADEMY_BUDGETS, ACADEMY_SCOUTING, YOUTH,
     MAP_ZONES, LIVE_COMMANDS, LIVE_COMMAND_LIMIT,
     SPONSORS, SOCIAL_ACTIONS, SALARY_CAP_FACTOR, SALARY_CAP_WARN,
+    PLAYOFF_FORMATS, PLAYOFF_FORMAT_FALLBACKS, SPONSOR_BRAND_TIERS, SPONSOR_CLAUSES,
+    MERCH_LINES, SPONSOR_STRATEGIES, INTERVIEW_CHOICES, TACTICAL_PAUSE_OPTIONS, V12_ACHIEVEMENTS,
     YEAR_MIN, YEAR_MAX, LEAGUE_SIZE, DEFAULT_START_YEAR, handlesForYear, eraLabel,
     leaguePoolForYear, expansionClubsForYear, clubAtYear
   } = RD;
@@ -2671,7 +2673,7 @@
   function checkAchievements(state) {
     const have = state.achievements = state.achievements || {};
     const unlocked = [];
-    (RD.ACHIEVEMENTS || []).forEach((a) => {
+    (RD.ACHIEVEMENTS || []).concat(RD.V12_ACHIEVEMENTS || []).forEach((a) => {
       if (have[a.id]) return;
       let ok = false;
       try { ok = !!a.check(state); } catch (e) { ok = false; }
@@ -2692,17 +2694,139 @@
       promoted: 0, graduated: 0, signed: 0
     };
   }
-  /* ------------------------------ 1.1.1 俱乐部运营状态 ------------------------------ */
+  /* ------------------------------ 1.1.1 / v1.2 俱乐部运营状态 ------------------------------ */
+  function numOr(value, fallback) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  }
   function makeOperationsState() {
     return {
       sponsorId: 'peripheral', sponsorSatisfaction: 72, sponsorYears: 1,
       socialLastWeek: 0, socialStreak: 0, socialLog: [],
-      demand: null, demandCooldown: 0, demandHistory: []
+      demand: null, demandCooldown: 0, demandHistory: [],
+      // v1.2 商务合同 / 舆论 / 周边商品线 / 采访
+      contracts: [], publicSentiment: 50, fanMomentum: 0, sentimentLog: [],
+      merchLines: [], merchInvestedSeason: null, negotiationLog: [],
+      pendingInterview: null, interviewCooldownWeeks: 0,
+      resultStreak: 0, socialSeason: 0, negotiationKeys: {}, interviewFollowup: null
     };
   }
   function ensureOperations(state) {
-    state.operations = Object.assign(makeOperationsState(), state.operations || {});
-    return state.operations;
+    // 原位合并补默认：保持 state.operations 引用稳定，避免调用链中缓存的 op 失效
+    const base = makeOperationsState();
+    const raw = (state.operations && typeof state.operations === 'object') ? state.operations : null;
+    const op = raw || base;
+    Object.keys(base).forEach((k) => { if (op[k] === undefined) op[k] = base[k]; });
+    // 数值净化：旧档字段可能为字符串、null、NaN 或越界值
+    op.sponsorSatisfaction = clamp(round1(numOr(op.sponsorSatisfaction, 72)), 0, 100);
+    op.sponsorYears = clamp(Math.round(numOr(op.sponsorYears, 1)), 1, 5);
+    op.socialLastWeek = Math.round(numOr(op.socialLastWeek, 0));
+    op.socialStreak = clamp(Math.round(numOr(op.socialStreak, 0)), 0, 30);
+    op.demandCooldown = clamp(Math.round(numOr(op.demandCooldown, 0)), 0, 30);
+    op.publicSentiment = clamp(round1(numOr(op.publicSentiment, 50)), -100, 100);
+    op.fanMomentum = clamp(round1(numOr(op.fanMomentum, 0)), -100, 100);
+    op.interviewCooldownWeeks = clamp(Math.round(numOr(op.interviewCooldownWeeks, 0)), 0, 12);
+    op.resultStreak = clamp(Math.round(numOr(op.resultStreak, 0)), -30, 30);
+    if (op.socialSeason == null) op.socialSeason = 0;
+    const nk = (op.negotiationKeys && typeof op.negotiationKeys === 'object' && !Array.isArray(op.negotiationKeys)) ? op.negotiationKeys : {};
+    const nkWk = (state.season || 1) + ':' + (state.week || 0);
+    Object.keys(nk).forEach((k) => { if (k !== nkWk) delete nk[k]; });
+    op.negotiationKeys = nk;
+    op.interviewFollowup = (op.interviewFollowup && typeof op.interviewFollowup === 'object') ? op.interviewFollowup : null;
+    op.merchInvestedSeason = op.merchInvestedSeason == null ? null : Math.round(numOr(op.merchInvestedSeason, state.season));
+    // 数组净化与长度夹逼
+    op.socialLog = Array.isArray(op.socialLog) ? op.socialLog.slice(-16) : [];
+    op.demandHistory = Array.isArray(op.demandHistory) ? op.demandHistory.slice(-20) : [];
+    op.contracts = Array.isArray(op.contracts) ? op.contracts.filter((c) => c && typeof c === 'object') : [];
+    op.sentimentLog = Array.isArray(op.sentimentLog) ? op.sentimentLog.slice(-20) : [];
+    op.negotiationLog = Array.isArray(op.negotiationLog) ? op.negotiationLog.slice(-12) : [];
+    op.merchLines = Array.isArray(op.merchLines)
+      ? op.merchLines.filter((l) => l && typeof l === 'object' && (l.season == null || l.season === state.season)).slice(0, 2)
+      : [];
+    op.pendingInterview = (op.pendingInterview && typeof op.pendingInterview === 'object') ? op.pendingInterview : null;
+    state.operations = op;
+    return op;
+  }
+  // 赛季切换时重置商品线投入标记，并清理过期合同（同一赛季内重复调用不清除已投商品线）
+  function ensureSeasonBusinessState(state) {
+    const op = ensureOperations(state);
+    if (op.merchInvestedSeason != null && op.merchInvestedSeason !== state.season) {
+      op.merchInvestedSeason = null;
+      op.merchLines = [];
+    }
+    (op.contracts || []).forEach((c) => {
+      if (c && c.status === 'active' && c.seasonEnd != null && c.seasonEnd < state.season) c.status = 'expired';
+    });
+    return op;
+  }
+  function getActiveContracts(state) {
+    const op = state.operations || {};
+    const season = state.season || 1;
+    return (Array.isArray(op.contracts) ? op.contracts : []).filter((c) =>
+      c && c.status === 'active'
+      && (c.seasonStart == null || c.seasonStart <= season)
+      && (c.seasonEnd == null || c.seasonEnd >= season)
+    ).slice(0, 2);
+  }
+  // 赛制声明式查询：仅已双源核实的年份启用配置，其余统一回退 1.1.x 六强单败规则
+  function formatForYear(year) {
+    const cfg = PLAYOFF_FORMATS && PLAYOFF_FORMATS[Number(year)];
+    if (cfg && cfg.verified === true) return cfg;
+    return (PLAYOFF_FORMAT_FALLBACKS && PLAYOFF_FORMAT_FALLBACKS.legacy6) || null;
+  }
+  // 舆论系数：publicSentiment=50 时为 1.0015，硬夹逼 [0.88, 1.12]
+  function getSentimentFactor(state) {
+    const op = ensureOperations(state);
+    return clamp(0.85 + op.publicSentiment / 330, 0.88, 1.12);
+  }
+  function getActiveMerchLines(state) {
+    const op = ensureOperations(state);
+    return (op.merchLines || []).filter((l) => l && (l.season == null || l.season === state.season)).slice(0, 2);
+  }
+  function getMerchWeekly(state) {
+    const bonuses = getFacilityBonuses(state);
+    const dif = (RD.DIFFICULTIES || []).find((d) => d.id === state.difficulty) || (RD.DIFFICULTIES || [{}])[1] || {};
+    const bizFactor = (1 + bonuses.businessIncome) * (dif.income || 1);
+    const lines = getActiveMerchLines(state);
+    const weeklyBase = Math.min(14, sum(lines.map((l) => numOr(l.weeklyBase, 0))));
+    const popularStarters = ROLES.filter((r) => {
+      const p = (state.rosters[state.clubId] || []).find((x) => x.id === (state.lineup && state.lineup[r]));
+      return p && p.trait === 'popular';
+    }).length;
+    const sentimentFactor = getSentimentFactor(state);
+    const total = Math.round((state.fanbase * 0.45 + weeklyBase) * bizFactor * (1 + popularStarters * 0.04) * sentimentFactor);
+    return { lines, weeklyBase, total, sentimentFactor, popularStarters };
+  }
+  function adjustSentiment(state, delta, reason, rng) {
+    const op = ensureOperations(state);
+    const d = clamp(round1(numOr(delta, 0)), -50, 50);
+    const before = op.publicSentiment;
+    op.publicSentiment = clamp(round1(before + d), -100, 100);
+    const applied = round1(op.publicSentiment - before);
+    op.sentimentLog = (op.sentimentLog || []).concat([{
+      season: state.season, week: state.week, delta: applied, reason: reason || '舆情变动'
+    }]).slice(-20);
+    return op.publicSentiment;
+  }
+  // 粉丝动量：近 4 周社媒粉丝净变化滑动均值；舆论每周向 50 回归 1.5 点
+  function updateFanMomentum(state) {
+    const op = ensureOperations(state);
+    const recent = (op.socialLog || []).filter((x) => x && Number.isFinite(Number(x.fan))).slice(-4);
+    op.fanMomentum = recent.length ? clamp(round1(mean(recent.map((x) => Number(x.fan)))), -100, 100) : 0;
+    return op.fanMomentum;
+  }
+  function decayWeeklySentiment(state) {
+    const op = ensureOperations(state);
+    if (op.publicSentiment > 50) op.publicSentiment = clamp(round1(Math.max(50, op.publicSentiment - 1.5)), -100, 100);
+    else if (op.publicSentiment < 50) op.publicSentiment = clamp(round1(Math.min(50, op.publicSentiment + 1.5)), -100, 100);
+    if (op.interviewCooldownWeeks > 0) op.interviewCooldownWeeks = Math.max(0, op.interviewCooldownWeeks - 1);
+    if (op.interviewFollowup && op.interviewFollowup.season === state.season && (state.week || 0) >= (op.interviewFollowup.week || 0)) {
+      const fu = op.interviewFollowup; op.interviewFollowup = null;
+      adjustSentiment(state, fu.delta || 1, '赛后采访舆论回访', Math.random);
+      addNews(state, 'club', `【舆论回访】赛后表态持续发酵，舆论口碑 ${fu.delta >= 0 ? '+' : ''}${fu.delta}。`);
+    }
+    updateFanMomentum(state);
+    return op.publicSentiment;
   }
   function getSponsor(state, id) {
     const sid = id || (state.operations && state.operations.sponsorId) || 'peripheral';
@@ -2717,22 +2841,242 @@
     }
     if (c.type === 'playoffs') return !!(state.seasonSummary && state.seasonSummary.userStage && state.seasonSummary.userStage <= 4);
     if (c.type === 'top4') return !!(state.seasonSummary && state.seasonSummary.userStage && state.seasonSummary.userStage <= 3);
+    if (c.type === 'final') return !!(state.seasonSummary && state.seasonSummary.userStage && state.seasonSummary.userStage <= 2);
+    if (c.type === 'champion') return !!(state.seasonSummary && state.seasonSummary.userStage === 1);
+    if (c.type === 'fanbase') return (state.fanbase || 0) >= (c.value || 0);
     return true;
   }
   function getSponsorWeekly(state) {
     const op = ensureOperations(state);
-    const sponsor = getSponsor(state);
-    if (!sponsor.weekly) return { base: 0, penalty: 0, weekly: 0, sponsor, clauseOk: true };
-    const clauseOk = sponsorClauseActive(state, sponsor);
-    const satFactor = clamp((op.sponsorSatisfaction || 70) / 70, 0.6, 1.15);
-    const penalty = clauseOk ? 0 : sponsor.weekly * (sponsor.clause.penalty || 0);
+    const active = getActiveContracts(state);
+    const satFactor = clamp(numOr(op.sponsorSatisfaction, 70) / 70, 0.6, 1.15);
+    // 兼容回退：无生效合同时，逐字段沿用 1.1.x 单一 sponsorId 公式
+    if (!active.length) {
+      const sponsor = getSponsor(state);
+      if (!sponsor.weekly) return { base: 0, penalty: 0, weekly: 0, sponsor, clauseOk: true, dealList: [] };
+      const clauseOk = sponsorClauseActive(state, sponsor);
+      const penalty = clauseOk ? 0 : sponsor.weekly * (sponsor.clause.penalty || 0);
+      return {
+        base: Math.round(sponsor.weekly * satFactor),
+        penalty: Math.round(penalty),
+        weekly: Math.max(0, Math.round(sponsor.weekly * satFactor - penalty)),
+        sponsor, clauseOk, dealList: []
+      };
+    }
+    let base = 0, penalty = 0, weekly = 0;
+    let clauseOk = true;
+    const dealList = [];
+    active.forEach((c) => {
+      const brand = (SPONSOR_BRAND_TIERS || []).find((b) => b.id === c.brandId);
+      const name = (brand && brand.name) || (SPONSORS.find((s) => s.id === c.brandId) || {}).name || c.brandId;
+      const clauseSponsor = { id: c.brandId, name, weekly: c.weekly || 0, clause: c.clause || null };
+      const ok = sponsorClauseActive(state, clauseSponsor);
+      if (!ok) clauseOk = false;
+      const b = Math.round((c.weekly || 0) * satFactor);
+      const p = ok ? 0 : Math.round((c.weekly || 0) * ((c.clause && c.clause.penalty) || 0));
+      let revenue = 0;
+      if (c.strategy === 'revenue') {
+        const strat = (SPONSOR_STRATEGIES || []).find((s) => s.id === 'revenue');
+        if (strat) revenue = Math.min(strat.revCap || 20, Math.round((state.fanbase || 0) * 0.45 * (strat.revShare || 0.03)));
+      }
+      const w = Math.max(0, b - p) + revenue;
+      base += b; penalty += p; weekly += w;
+      dealList.push({ id: c.id, brandId: c.brandId, name, weekly: c.weekly || 0, base: b, penalty: p, revenue, total: w, clauseOk: ok, clause: c.clause || null, strategy: c.strategy || 'safe' });
+    });
+    const primary = active[0];
+    const sponsor = SPONSORS.find((s) => s.id === primary.brandId) || { id: primary.brandId, name: dealList[0].name, weekly: base, clause: primary.clause || null };
+    return { base, penalty, weekly, sponsor, clauseOk, dealList };
+  }
+  /* ------------------------------ v1.2 商务谈判 / 合同 / 周边商品线 ------------------------------ */
+  function pushSentimentLog(state, delta, reason) {
+    const op = ensureOperations(state);
+    op.sentimentLog = (op.sentimentLog || []).concat([{
+      season: state.season, week: state.week, delta: round1(delta || 0), reason: reason || '舆情变动'
+    }]).slice(-20);
+    return op.sentimentLog;
+  }
+  function getNegotiationBrands(state) {
+    const op = ensureOperations(state);
+    const team = getTeam(state.clubId) || {};
+    const season = state.season || 1;
+    const list = (SPONSOR_BRAND_TIERS || []).map((b) => Object.assign({}, b, {
+      unlocked: (team.rep || 0) >= (b.reqRep || 0)
+        && (state.fanbase || 0) >= (b.minFanbase || 0)
+        && season >= (b.minSeason || 1)
+    }));
+    // 优先展示当年可用的最高 3 个品牌；不足 3 个时以未解锁品牌补齐，便于玩家看到成长目标
+    const unlocked = list.filter((b) => b.unlocked).sort((a, b) => b.tier - a.tier).slice(0, 3);
+    if (unlocked.length >= 3) return unlocked;
+    const locked = list.filter((b) => !b.unlocked).sort((a, b) => a.tier - b.tier);
+    return unlocked.concat(locked).slice(0, 3);
+  }
+  function clauseForBrand(brand, strategy, offerRatio) {
+    const pool = SPONSOR_CLAUSES || [];
+    if (!pool.length) return { type: 'wins', value: 8, penalty: 0.25, label: '赛季胜场 ≥ 8' };
+    const tierIdx = clamp(Math.round(numOr(brand.tier, 1)) - 1, 0, pool.length - 1);
+    const push = numOr(offerRatio, 1) >= 1.25 ? 1 : 0;
+    const base = pool[clamp(tierIdx + push, 0, pool.length - 1)];
+    const strat = (SPONSOR_STRATEGIES || []).find((s) => s.id === (strategy && strategy.id)) || SPONSOR_STRATEGIES[0] || { penaltyMul: 1 };
+    const penalty = clamp(round2(numOr(base.penalty, 0.25) * numOr(strat.penaltyMul, 1) * clamp(numOr(offerRatio, 1), 0.85, 1.25)), 0.10, 0.60);
     return {
-      base: Math.round(sponsor.weekly * satFactor),
-      penalty: Math.round(penalty),
-      weekly: Math.max(0, Math.round(sponsor.weekly * satFactor - penalty)),
-      sponsor, clauseOk
+      type: base.type, value: base.value, penalty: penalty,
+      label: base.label + (strategy && strategy.id === 'gamble' ? '（对赌加成）' : ''),
+      desc: base.desc
     };
   }
+  function makeContractOffer(state, brand, strategy, priceRatio, clause, round, rng) {
+    const years = clamp(Math.round(numOr(strategy.years, 1)), 1, 3);
+    const weekly = Math.max(1, Math.round(numOr(brand.baseWeekly, 18) * clamp(priceRatio, 0.7, 1.6)));
+    const buyout = Math.round(weekly * clamp(numOr(strategy.buyoutMul, 1), 0.8, 2) * 6);
+    return {
+      id: 'deal_' + brand.id + '_S' + (state.season || 1) + '_' + Math.floor(numOr(rng, Math.random)() * 1e6).toString(36),
+      brandId: brand.id, brandName: brand.name, weekly: weekly,
+      years: years, seasonStart: state.season || 1, seasonEnd: (state.season || 1) + years - 1,
+      clause: clause, buyout: buyout, strategy: strategy.id, status: 'active',
+      signedSeason: state.season || 1, round: round, priceRatio: round2(priceRatio)
+    };
+  }
+  /**
+   * 两轮赞助谈判：3 个当年可用品牌 × 2 轮报价 × 三策略。
+   * 兼容两种调用形态：negotiateSponsor(state, brandId, round, strategy, offerRatio, rng)
+   * 与设计文档签名 negotiateSponsor(state, brandId, strategy, intensity, rng)。
+   */
+  function negotiateSponsor(state, brandId, round, strategy, offerRatio, rng) {
+    if (typeof round === 'string' || (round && typeof round === 'object')) {
+      rng = offerRatio; offerRatio = strategy; strategy = round; round = 1;
+    }
+    if (typeof offerRatio === 'function') { rng = offerRatio; offerRatio = null; }
+    rng = rng || Math.random;
+    const op = ensureOperations(state);
+    const brand = getNegotiationBrands(state).find((b) => b.id === brandId)
+      || (SPONSOR_BRAND_TIERS || []).find((b) => b.id === brandId);
+    if (!brand) return { ok: false, status: 'reject', message: '该品牌本季未开放谈判。' };
+    if (!brand.unlocked) {
+      return { ok: false, status: 'reject', message: `品牌「${brand.name}」暂未开放：需声望 ${brand.reqRep}、粉丝 ${brand.minFanbase}、第 ${brand.minSeason} 赛季起。` };
+    }
+    const r = clamp(Math.round(numOr(round, 1)), 1, 2);
+    const stratId = typeof strategy === 'object' && strategy ? strategy.id : strategy;
+    const strat = (SPONSOR_STRATEGIES || []).find((s) => s.id === stratId) || SPONSOR_STRATEGIES[0];
+    const ratio = clamp(numOr(offerRatio, 1), 0.7, 1.6);
+    const nkWeek = (state.season || 1) + ':' + (state.week || 0);
+    const usedRounds = (op.negotiationKeys && op.negotiationKeys[nkWeek]) || {};
+    const dup = !!usedRounds[brand.id + ':' + r];
+    if (dup) return { ok: false, status: 'duplicate', message: '本周该报价轮次已谈过，请更换轮次或下周再谈。' };
+
+    const team = getTeam(state.clubId) || {};
+    const rep = numOr(team.rep, 3.5);
+    const fanbase = numOr(state.fanbase, 40);
+    const opinion = numOr(op.publicSentiment, 50);
+    const board = numOr(state.boardConfidence, 70);
+    // PRD 定价公式，夹逼 [0.7, 1.6] × baseWeekly
+    const marketMul = clamp(0.75 + rep * 0.045 + fanbase / 220 + opinion / 500, 0.7, 1.6);
+    const rawRatio = clamp(marketMul * ratio * numOr(strat.weeklyMul, 1), 0.7, 1.6);
+    const fairRatio = clamp(0.90 + rep * 0.012 + fanbase / 600 + opinion / 1200 + board / 2400 + (r - 1) * 0.08, 0.85, 1.45);
+    const clause = clauseForBrand(brand, strat, ratio);
+    const noise = (rng() - 0.5) * 0.05;
+    let status = 'accept';
+    let agreedRatio = rawRatio;
+    let message = '';
+    if (rawRatio > fairRatio + (r === 1 ? 0.10 : 0.24) + noise) {
+      status = r === 1 ? 'counter' : 'reject';
+      agreedRatio = clamp(fairRatio + (r === 1 ? 0.04 : 0.10), 0.7, 1.6);
+      message = status === 'counter'
+        ? `「${brand.name}」认为报价偏高，还价至 ${Math.round(numOr(brand.baseWeekly, 18) * agreedRatio)} 万/周（第 2 轮可再谈）。`
+        : `「${brand.name}」预算差距过大，本轮谈判破裂。`;
+    } else if (rawRatio < 0.78) {
+      agreedRatio = clamp(Math.max(rawRatio, 0.78 + (r - 1) * 0.05), 0.7, 1.6);
+      message = `「${brand.name}」对报价偏低提出微调，最终 ${Math.round(numOr(brand.baseWeekly, 18) * agreedRatio)} 万/周即可成交。`;
+    } else {
+      message = `「${brand.name}」接受「${strat.name}」方案：${Math.round(numOr(brand.baseWeekly, 18) * agreedRatio)} 万/周，签约 ${strat.years} 年。`;
+    }
+    const offer = makeContractOffer(state, brand, strat, agreedRatio, clause, r, rng);
+    offer.status = 'proposed';
+    offer.brandTone = brand.tone || '';
+    offer.weeklyRange = [Math.round(numOr(brand.baseWeekly, 18) * 0.7), Math.round(numOr(brand.baseWeekly, 18) * 1.6)];
+    offer.marketMul = round2(marketMul);
+    offer.fairRatio = round2(fairRatio);
+    offer.requestedRatio = round2(rawRatio);
+    usedRounds[brand.id + ':' + r] = true;
+    op.negotiationKeys = {}; op.negotiationKeys[nkWeek] = usedRounds;
+    op.negotiationLog = (op.negotiationLog || []).concat([{
+      season: state.season, week: state.week, round: r, brandId: brand.id,
+      strategy: strat.id, ratio: round2(rawRatio), status: status
+    }]).slice(-12);
+    return { ok: status !== 'reject', status: status, offer: status === 'reject' ? null : offer, message: message };
+  }
+  function acceptContract(state, offer) {
+    if (!offer || typeof offer !== 'object') return { ok: false, message: '没有可签署的报价。' };
+    const op = ensureOperations(state);
+    const active = getActiveContracts(state);
+    if (active.length >= 2 && !active.some((c) => c.brandId === offer.brandId)) {
+      return { ok: false, message: '生效合同已达上限（2 份），请先解约一份。' };
+    }
+    const brand = (SPONSOR_BRAND_TIERS || []).find((b) => b.id === offer.brandId);
+    if (!brand) return { ok: false, message: '品牌不存在。' };
+    // 同品牌续签替换旧约，不计入 2 份上限
+    active.filter((c) => c.brandId === offer.brandId).forEach((c) => { c.status = 'replaced'; });
+    const contract = {
+      id: offer.id || ('deal_' + offer.brandId + '_' + (state.season || 1) + '_' + Math.floor(Math.random() * 1e6).toString(36)),
+      brandId: offer.brandId, brandName: brand.name,
+      weekly: clamp(Math.round(numOr(offer.weekly, brand.baseWeekly)), 1, Math.round(numOr(brand.baseWeekly, 18) * 1.6)),
+      years: clamp(Math.round(numOr(offer.years, 1)), 1, 3),
+      seasonStart: state.season || 1,
+      clause: offer.clause || null,
+      buyout: Math.max(0, Math.round(numOr(offer.buyout, 0))),
+      strategy: offer.strategy || 'safe',
+      status: 'active',
+      signedSeason: state.season || 1,
+      priceRatio: numOr(offer.priceRatio, 1)
+    };
+    contract.seasonEnd = contract.seasonStart + contract.years - 1;
+    op.contracts = (op.contracts || []).concat([contract]);
+    op.sponsorId = contract.brandId;
+    op.sponsorSatisfaction = 72;
+    op.sponsorYears = contract.years;
+    addNews(state, 'finance', `【商务签约】${teamName(state.clubId)} 与「${contract.brandName}」签下 ${contract.years} 年合同，周薪 ${contract.weekly} 万${contract.clause ? `（条款：${contract.clause.label}，未达标扣 ${Math.round(contract.clause.penalty * 100)}%）` : ''}，违约金 ${contract.buyout} 万。`);
+    return { ok: true, contract: contract, message: `已与「${contract.brandName}」签约（${contract.weekly} 万/周 × ${contract.years} 年）` };
+  }
+  function terminateContract(state, contractId, rng) {
+    const op = ensureOperations(state);
+    const idx = (op.contracts || []).findIndex((c) => c && c.id === contractId && c.status === 'active');
+    if (idx < 0) return { ok: false, penalty: 0, message: '未找到生效合同。' };
+    const c = op.contracts[idx];
+    const penalty = Math.max(0, Math.round(numOr(c.buyout, 0)));
+    c.status = 'terminated';
+    state.cash = Math.round(numOr(state.cash, 0) - penalty);
+    op.negotiationLog = (op.negotiationLog || []).concat([{
+      season: state.season, week: state.week, round: 0, brandId: c.brandId,
+      strategy: c.strategy || 'safe', ratio: 0, status: 'terminated', penalty: penalty
+    }]).slice(-12);
+    const rest = getActiveContracts(state);
+    if (op.sponsorId === c.brandId) {
+      op.sponsorId = rest.length ? rest[0].brandId : 'peripheral';
+      op.sponsorSatisfaction = 72;
+      op.sponsorYears = 1;
+    }
+    addNews(state, 'finance', `【合同解约】${teamName(state.clubId)} 提前终止与「${c.brandName || c.brandId}」的合作，支付违约金 ${penalty} 万。`);
+    return { ok: true, penalty: penalty, message: `已解约「${c.brandName || c.brandId}」，支付违约金 ${penalty} 万` };
+  }
+  function selectMerchLine(state, lineId) {
+    const op = ensureSeasonBusinessState(state);
+    const line = (MERCH_LINES || []).find((l) => l.lineId === lineId);
+    if (!line) return { ok: false, message: '周边商品线不存在。' };
+    const lines = getActiveMerchLines(state);
+    if (lines.some((l) => l.lineId === lineId)) return { ok: false, message: `「${line.name}」本季已投入运营。` };
+    if (lines.length >= 2) return { ok: false, message: '每赛季最多同时运营 2 条周边商品线。' };
+    // 一次性企划费：每赛季仅首次投入时扣费，避免重复扣费
+    let cost = 0;
+    if (op.merchInvestedSeason !== state.season) {
+      cost = Math.max(0, Math.round(numOr(line.investedCost, 0)));
+      state.cash = Math.round(numOr(state.cash, 0) - cost);
+      op.merchInvestedSeason = state.season;
+    }
+    lines.push({ lineId: line.lineId, name: line.name, season: state.season, weeklyBase: numOr(line.weeklyBase, 0), investedCost: cost });
+    op.merchLines = lines.slice(0, 2);
+    addNews(state, 'finance', `【周边企划】${teamName(state.clubId)} 上线「${line.name}」商品线，预计周产出 +${line.weeklyBase} 万${cost ? `，企划投入 ${cost} 万` : '（本季企划费已投入）'}。`);
+    return { ok: true, cost: cost, lines: op.merchLines, message: `已上线「${line.name}」${cost ? `（企划投入 ${cost} 万）` : ''}` };
+  }
+
   function getSalaryCap(state) {
     const fin = getWeeklyFinance(state);
     const cap = Math.round((fin.leagueShare + fin.merch) * getSeasonWeeks(state) * SALARY_CAP_FACTOR);
@@ -2771,6 +3115,9 @@
     if (act.fan > 0 && streak >= 2) op.sponsorSatisfaction = clamp(round1(op.sponsorSatisfaction + 1), 0, 100);
     op.socialStreak = act.fan > 0 ? streak + 1 : 0;
     op.socialLog = (op.socialLog || []).concat([{ week: state.week, season: state.season, action: act.id, name: act.name, fan: fanDelta }]).slice(-16);
+    const socialSentiment = clamp(round1((act.fan > 0 ? 1.2 + act.fan * 0.6 : -1.0) * decay - (op.publicSentiment > 70 ? 0.8 : 0)), -8, 8);
+    adjustSentiment(state, socialSentiment, '社媒·' + act.name, rng);
+    updateFanMomentum(state);
     addNews(state, 'club', `【社媒运营】${act.name}：粉丝 ${fanDelta >= 0 ? '+' : ''}${fanDelta}，董事会信心 ${act.board >= 0 ? '+' : ''}${act.board}，赞助商满意度 +${act.sponsor}。`);
     return { ok: true, message: `${act.name}完成 · 粉丝 ${fanDelta >= 0 ? '+' : ''}${fanDelta}`, act, fanDelta };
   }
@@ -3250,7 +3597,7 @@
     const lineup = {};
     const clubId = team.id;
     const state = {
-      version: 3,
+      version: 4,
       mode, leagueTier, teams,
       managerName: mgr,
       clubId,
@@ -3727,7 +4074,7 @@
     const probitScore = 0.0905 * f.prW + 0.0206 * f.teamMod - 0.017 * f.compW + 0.0745 * f.compFight + 0.0024 * f.counter;
     const pGame = clamp(normCdf(probitScore), 0.001, 0.999);
     const pSeries = (bestOf || 3) === 1 ? pGame : seriesWinProb(pGame, bestOf || 3);
-    return { ctxA, ctxB, pGame, pSeries, pSeriesB: 1 - pSeries };
+    return { ctxA, ctxB, pGame, pSeries, pSeriesB: 1 - pSeries, prob: pSeries };
   }
 
   function tacticalTip(oppStyleId, oppFocusId, userStyleId) {
@@ -5136,6 +5483,140 @@
   /* ======================================================================
      7c. 临场指挥：直播中的可选项，真正影响赛果且保持系列赛一致
      ====================================================================== */
+  /* ======================================================================
+     7b-2. v1.2 现场气势 / Bo5 心理层 / 赛后采访 / 局间换人
+     ====================================================================== */
+  function teamAvgConsistency(state, teamId) {
+    const roster = teamId === state.clubId ? getUserRoster(state) : getRoster(state, teamId);
+    const starters = (roster || []).filter((p) => p && numOr(p.injuryWeeks, 0) === 0);
+    if (!starters.length) return 68;
+    return clamp(mean(starters.map((p) => numOr(p.attrs && p.attrs.consistency, 68)
+      + (p.trait === 'steady' ? 8 : 0) + (p.trait === 'bigheart' ? 4 : 0) + (p.trait === 'commander' ? 2 : 0))), 30, 100);
+  }
+  // 每局结束按击杀/经济/资源/推塔差更新 series.momentum（衰减 0.6，夹逼 ±100）
+  function computeSeriesMomentum(game, series, state) {
+    if (!game || !series) return { deltaA: 0, deltaB: 0, a: 0, b: 0 };
+    const winSign = game.winnerSide === 'A' ? 1 : -1;
+    const kills = (numOr(game.killsA, 0) - numOr(game.killsB, 0)) * 1.2;
+    const gold = (numOr(game.goldDiff, 0) / 1000) * 0.8;
+    const dA = game.dragons ? numOr(game.dragons.A, 0) : numOr(game.dA, 0);
+    const dB = game.dragons ? numOr(game.dragons.B, 0) : numOr(game.dB, 0);
+    const bA = game.barons ? numOr(game.barons.A, 0) : numOr(game.bA, 0);
+    const bB = game.barons ? numOr(game.barons.B, 0) : numOr(game.bB, 0);
+    const tA = game.towers ? numOr(game.towers.A, 0) : numOr(game.tA, 0);
+    const tB = game.towers ? numOr(game.towers.B, 0) : numOr(game.tB, 0);
+    const raw = kills + gold + ((dA - dB) + (bA - bB)) * 3 + (tA - tB) * 1.5;
+    const adv = Math.abs(clamp(raw, -80, 80)) * winSign;
+    const deltaA = adv, deltaB = -adv;
+    const a = clamp(round1(((series.momentum && series.momentum.A) || 0) * 0.6 + deltaA), -100, 100);
+    const b = clamp(round1(((series.momentum && series.momentum.B) || 0) * 0.6 + deltaB), -100, 100);
+    if (series.momentum) { series.momentum.A = a; series.momentum.B = b; }
+    return { deltaA, deltaB, a, b };
+  }
+  // 单侧注入：phaseDelta / formAdjDelta 硬夹逼 ±1.2，主场加成与 0-2 背水一战同源
+  function computeMomentumInjection(series, side, state) {
+    const mom = (series && series.momentum && series.momentum[side]) || 0;
+    const teamId = side === 'A' ? series.homeId : series.awayId;
+    const isHomeSide = !!(series.isPlayoff && series.homeBonusTeam && series.homeBonusTeam === teamId);
+    const homeFanBonus = isHomeSide && state
+      ? clamp(numOr(state.fanbase, 0) / 20 + numOr(state.operations && state.operations.publicSentiment, 50) / 80, 0, 12)
+      : 0;
+    const myWins = side === 'A' ? numOr(series.homeWinsBefore, numOr(series.homeWins, 0)) : numOr(series.awayWinsBefore, numOr(series.awayWins, 0));
+    const foeWins = side === 'A' ? numOr(series.awayWinsBefore, numOr(series.awayWins, 0)) : numOr(series.homeWinsBefore, numOr(series.homeWins, 0));
+    const down02 = numOr(series.bestOf, 3) >= 5 && myWins === 0 && foeWins >= 2;
+    const otherDown02 = numOr(series.bestOf, 3) >= 5 && foeWins === 0 && myWins >= 2;
+    const avgCons = state ? teamAvgConsistency(state, teamId) : 68;
+    const backdropBonus = down02 ? clamp(0.8 * (avgCons / 100), 0, 0.8) : 0;
+    const phaseDelta = clamp(round2(mom / 100 * 0.6 + homeFanBonus / 20 + backdropBonus), -1.2, 1.2);
+    const formAdjDelta = clamp(round2(phaseDelta * 0.5), -1.2, 1.2);
+    return {
+      phaseDelta, formAdjDelta, homeFanBonus, backdropBonus, down02,
+      varianceFactorMul: otherDown02 ? 0.94 : 1
+    };
+  }
+  // simulateSeries 与 resumeSeries 的唯一注入口径：同构作用于 JS / WASM ctx
+  function buildSeriesGameContexts(series, state) {
+    const baseA = (series._ctx && series._ctx.home) || (state ? getTeamMatchContext(state, series.homeId, { isPlayoff: !!series.isPlayoff }) : null);
+    const baseB = (series._ctx && series._ctx.away) || (state ? getTeamMatchContext(state, series.awayId, { isPlayoff: !!series.isPlayoff }) : null);
+    const injA = baseA ? computeMomentumInjection(series, 'A', state) : { phaseDelta: 0, formAdjDelta: 0, varianceFactorMul: 1 };
+    const injB = baseB ? computeMomentumInjection(series, 'B', state) : { phaseDelta: 0, formAdjDelta: 0, varianceFactorMul: 1 };
+    const withInj = (ctx, inj) => {
+      if (!ctx) return ctx;
+      return Object.assign({}, ctx, {
+        phases: {
+          early: ctx.phases.early + inj.phaseDelta,
+          mid: ctx.phases.mid + inj.phaseDelta,
+          late: ctx.phases.late + inj.phaseDelta
+        },
+        varianceFactor: clamp(numOr(ctx.varianceFactor, 1) * inj.varianceFactorMul, 0.72, 1.4)
+      });
+    };
+    return {
+      ctxA: withInj(baseA, injA), ctxB: withInj(baseB, injB),
+      phaseDelta: { A: injA.phaseDelta, B: injB.phaseDelta },
+      formAdjDelta: { A: injA.formAdjDelta, B: injB.formAdjDelta },
+      injA, injB
+    };
+  }
+  // 赛后采访三选一：舆论 + 董事会 + 粉丝 + 士气，1–2 周后舆论回访
+  function applyInterview(state, choiceId, rng) {
+    rng = rng || Math.random;
+    const op = ensureOperations(state);
+    if ((op.interviewCooldownWeeks || 0) > 0) return { ok: false, message: '本周刚完成赛后采访，请下周再安排' };
+    const ch = (INTERVIEW_CHOICES || []).find((x) => x.id === choiceId);
+    if (!ch) return { ok: false, message: '采访表态无效' };
+    op.pendingInterview = null;
+    op.interviewCooldownWeeks = 2;
+    const chips = [];
+    adjustSentiment(state, ch.sentiment, '赛后采访·' + ch.name, rng);
+    applyEffects(state, { board: ch.board, fanbase: ch.fan, moraleAll: ch.morale }, null, chips);
+    chips.push({ label: '舆论口碑', text: '+' + ch.sentiment, tone: 'good' });
+    op.interviewFollowup = {
+      week: (state.week || 0) + 1 + Math.floor(rng() * 2),
+      season: state.season,
+      choice: ch.id,
+      delta: ch.id === 'review' ? 1 : 2
+    };
+    addNews(state, 'club', ch.news);
+    return {
+      ok: true,
+      effects: { sentiment: ch.sentiment, board: ch.board, fanbase: ch.fan, moraleAll: ch.morale },
+      text: ch.news, chips
+    };
+  }
+  // Bo5 局间换人：同步 _ctx 与 lineups，重算后续局保证 K/D/A 归属无错乱
+  function substitutePlayer(state, series, role, pid, rng) {
+    rng = rng || Math.random;
+    if (!state || !series || !series._ctx) return { ok: false, message: '当前系列赛不支持换人' };
+    if (ROLES.indexOf(role) < 0) return { ok: false, message: '位置无效' };
+    const side = series.homeId === state.clubId ? 'home' : series.awayId === state.clubId ? 'away' : null;
+    if (!side) return { ok: false, message: '本场没有你的队伍' };
+    const roster = getUserRoster(state);
+    const p = roster.find((x) => x.id === pid);
+    if (!p) return { ok: false, message: '该选手不在大名单中' };
+    if (numOr(p.injuryWeeks, 0) > 0) return { ok: false, message: `${p.name} 仍在伤病恢复期，无法上场` };
+    const lineup = Object.assign({}, series.lineups && series.lineups[side]);
+    if (!lineup[role]) return { ok: false, message: '首发阵容缺少该位置' };
+    if (lineup[role] === pid) return { ok: false, message: `${p.name} 已在首发阵容中` };
+    const oldP = roster.find((x) => x.id === lineup[role]);
+    const nextIds = Object.keys(lineup).map((k) => k === role ? pid : lineup[k]);
+    const nextStarters = nextIds.map((id) => roster.find((x) => x.id === id)).filter(Boolean);
+    if (nextStarters.filter((x) => x.foreign).length > 2) return { ok: false, message: '首发外援不得超过 2 人' };
+    const newPlayers = Object.assign({}, series._ctx[side].players);
+    newPlayers[role] = p;
+    const newCtx = getTeamMatchContext(state, state.clubId, { isPlayoff: !!series.isPlayoff, players: newPlayers });
+    series._ctx[side] = newCtx;
+    series.lineups[side] = ROLES.reduce((o, r) => { if (newCtx.players[r]) o[r] = newCtx.players[r].id; return o; }, {});
+    series.subs = (series.subs || []).concat([{
+      role, out: oldP ? oldP.name : lineup[role], in: p.name,
+      gameNo: (series.games ? series.games.length : 0) + 1
+    }]);
+    // 保留已播对局，仅以最新 ctx 续算后续对局，确保 K/D/A 与选手 ID 一一对应
+    resumeSeries(series, Math.max(0, (series.games ? series.games.length : 1) - 1), rng, state);
+    addNews(state, 'club', `【局间换人】${getTeam(state.clubId).name} 用 ${p.name} 换下 ${oldP ? oldP.name : lineup[role]}（${ROLE_META[role].name}），调整阵容再战。`);
+    return { ok: true, series, from: oldP ? oldP.name : lineup[role], to: p.name, message: `已换上 ${p.name}（${ROLE_META[role].name}）` };
+  }
+
   const CMD_BY_ID = {};
   LIVE_COMMANDS.forEach((c) => { CMD_BY_ID[c.id] = c; });
 
@@ -5147,6 +5628,43 @@
 
   function applyLiveCommand(series, gameIdx, cmdId, userTeamId, atMin, rng, anchorEv) {
     rng = rng || Math.random;
+    if (cmdId === 'tacticalPause') {
+      const pauseState = (anchorEv && typeof anchorEv === 'object' && anchorEv.state) || null;
+      const side = series && series.homeId === userTeamId ? 'home' : series && series.awayId === userTeamId ? 'away' : null;
+      if (!series || !side) return { ok: false, message: '本场没有你的队伍' };
+      if (numOr(series.bestOf, 3) < 5) return { ok: false, message: '战术暂停仅适用于 BO5 系列赛' };
+      if (series.pauseUsed) return { ok: false, message: '本系列赛战术暂停已用完（每 BO5 限 1 次）' };
+      const optId = typeof anchorEv === 'string' ? anchorEv : (anchorEv && (anchorEv.option || anchorEv.id)) || 'resources';
+      const opt = (TACTICAL_PAUSE_OPTIONS || []).find((o) => o.id === optId) || (TACTICAL_PAUSE_OPTIONS || [])[0];
+      const g0 = series.games && series.games[gameIdx];
+      if (!opt || !g0 || !series._ctx) return { ok: false, message: '当前局无法暂停' };
+      series.pauseUsed = true;
+      series.pauseChoices = (series.pauseChoices || []).concat([opt.id]);
+      const ctxSide = side === 'home' ? 'A' : 'B';
+      const dir = ctxSide === 'A' ? 1 : -1;
+      const targetCtx = series._ctx[side];
+      ['early', 'mid', 'late'].forEach((ph) => { targetCtx.phases[ph] = round2(targetCtx.phases[ph] + opt.phase); });
+      const goldDelta = Math.round(numOr(opt.gold, 0) * dir);
+      g0.goldDiff = Math.round(numOr(g0.goldDiff, 0) + goldDelta);
+      if (g0.gold) { g0.gold.A = Math.max(10000, g0.gold.A + Math.round(goldDelta / 2)); g0.gold.B = Math.max(10000, g0.gold.B - Math.round(goldDelta / 2)); }
+      const min = clamp(Math.round(atMin || 12), 1, Math.max(2, numOr(g0.duration, 36) - 1));
+      const before = g0.timeline && g0.timeline.length ? g0.timeline[g0.timeline.length - 1] : null;
+      const ev = {
+        min, type: 'pause', side: ctxSide, important: true, zone: 'mid',
+        text: `【战术暂停】教练组叫停比赛，布置「${opt.name}」：${opt.desc}`,
+        kA: before ? before.kA : 0, kB: before ? before.kB : 0, goldDiff: g0.goldDiff,
+        dA: g0.dragons ? g0.dragons.A : 0, dB: g0.dragons ? g0.dragons.B : 0,
+        bA: g0.barons ? g0.barons.A : 0, bB: g0.barons ? g0.barons.B : 0,
+        tA: g0.towers ? g0.towers.A : 0, tB: g0.towers ? g0.towers.B : 0,
+        actor: '教练组', champ: '', command: 'tacticalPause', pauseOption: opt.id
+      };
+      const anchorIdx = (g0.timeline || []).findIndex((e) => e.min > min);
+      g0.timeline.splice(anchorIdx < 0 ? g0.timeline.length : anchorIdx, 0, ev);
+      if (!g0.commands) g0.commands = [];
+      g0.pauseUsed = true;
+      resumeSeries(series, gameIdx, rng, pauseState);
+      return { ok: true, cmd: { id: 'tacticalPause', name: '战术暂停 · ' + opt.name }, option: opt, event: ev, pauseUsed: true, limit: 1, used: 1, userSide: ctxSide };
+    }
     const cmd = CMD_BY_ID[cmdId];
     const g = series && series.games && series.games[gameIdx];
     if (!cmd || !g) return { ok: false, message: '指令无效' };
@@ -5397,7 +5915,7 @@
   function winTeamOtherSide(side) { return side === 'A' ? 'B' : 'A'; }
 
   // 当前局胜负因指挥改变后，截断并重算后续局，保证大比分 / MVP / 胜者与赛后结算一致
-  function resumeSeries(series, fromIdx, rng) {
+  function resumeSeries(series, fromIdx, rng, state) {
     rng = rng || Math.random;
     const ctx = series._ctx;
     if (!ctx) return series;
@@ -5408,10 +5926,19 @@
     let n = games.length;
     while (wins[series.homeId] < need && wins[series.awayId] < need && n < series.bestOf) {
       n++;
-      const g = simulateGame(ctx.home, ctx.away, rng, { isPlayoff: !!series.isPlayoff });
+      series.homeWinsBefore = wins[series.homeId]; series.awayWinsBefore = wins[series.awayId];
+      series.homeWins = wins[series.homeId]; series.awayWins = wins[series.awayId];
+      const built = buildSeriesGameContexts(series, state);
+      const formAdj = { A: {}, B: {} };
+      ROLES.forEach((r) => {
+        formAdj.A[r] = clamp(built.formAdjDelta.A, -1.4, 1.4);
+        formAdj.B[r] = clamp(built.formAdjDelta.B, -1.4, 1.4);
+      });
+      const g = simulateGame(built.ctxA, built.ctxB, rng, { isPlayoff: !!series.isPlayoff, formAdj });
       g.index = n; g.homeId = series.homeId; g.awayId = series.awayId;
       g.homeWinsBefore = wins[series.homeId]; g.awayWinsBefore = wins[series.awayId];
       games.push(g); wins[g.winnerId] += 1;
+      computeSeriesMomentum(g, series, state);
     }
     series.games = games; series.wins = wins;
     series.homeWins = wins[series.homeId]; series.awayWins = wins[series.awayId];
@@ -5445,14 +5972,29 @@
     // 局间手感传导：上一局评分影响下一局对线与团战倾向，不改动 state 中的选手对象
     let formAdj = { A: {}, B: {} };
     ROLES.forEach((r) => { formAdj.A[r] = 0; formAdj.B[r] = 0; });
+    // v1.2 现场气势与心理层的唯一可序列化载体；零初始化时注入恒为 0，与 1.1.x 完全一致
+    const seriesMeta = {
+      homeId, awayId, bestOf, isPlayoff, homeBonusTeam,
+      momentum: { A: 0, B: 0 }, homeWinsBefore: 0, awayWinsBefore: 0,
+      homeWins: 0, awayWins: 0
+    };
     while (wins[homeId] < need && wins[awayId] < need && gameNo < bestOf) {
       gameNo++;
-      const g = simulateGame(ctxHome, ctxAway, rng, { isPlayoff, formAdj });
+      seriesMeta.homeWinsBefore = wins[homeId]; seriesMeta.awayWinsBefore = wins[awayId];
+      seriesMeta.homeWins = wins[homeId]; seriesMeta.awayWins = wins[awayId];
+      const built = buildSeriesGameContexts(seriesMeta, state);
+      const adj = { A: {}, B: {} };
+      ROLES.forEach((r) => {
+        adj.A[r] = clamp((formAdj.A[r] || 0) + built.formAdjDelta.A, -1.4, 1.4);
+        adj.B[r] = clamp((formAdj.B[r] || 0) + built.formAdjDelta.B, -1.4, 1.4);
+      });
+      const g = simulateGame(built.ctxA, built.ctxB, rng, { isPlayoff, formAdj: adj });
       g.index = gameNo;
       g.homeId = homeId; g.awayId = awayId;
       g.homeWinsBefore = wins[homeId]; g.awayWinsBefore = wins[awayId];
       games.push(g);
       wins[g.winnerId] += 1;
+      computeSeriesMomentum(g, seriesMeta, state);
       const nextAdj = { A: {}, B: {} };
       ROLES.forEach((r) => {
         const rowA = g.players.A.find((x) => x.role === r), rowB = g.players.B.find((x) => x.role === r);
@@ -5494,8 +6036,23 @@
         homeTactics: ctxHome.tactics, awayTactics: ctxAway.tactics,
         homeFit: ctxHome.fit.overall, awayFit: ctxAway.fit.overall
       },
-      quick: !!opts.quick
+      quick: !!opts.quick,
+      momentum: seriesMeta.momentum,
+      homeBonusTeam: homeBonusTeam || null,
+      pauseUsed: false, pauseChoices: [], subs: [],
+      reverseSweep: !!(bestOf >= 5 && games.length >= 5 && games.slice(0, 2).every((g) => g.winnerId !== winnerId)),
+      homeCrowdRoar: false
     };
+    const roarSide = homeBonusTeam === homeId ? 'A' : homeBonusTeam === awayId ? 'B' : null;
+    if (roarSide && out.momentum[roarSide] >= 85 && winnerId === (roarSide === 'A' ? homeId : awayId)) {
+      out.homeCrowdRoar = true;
+    }
+    if (state && winnerId === state.clubId && (out.reverseSweep || out.homeCrowdRoar)) {
+      const clubName = getTeam(state.clubId).name;
+      if (out.reverseSweep) addNews(state, 'match', `【让二追三】${clubName} 在 0:2 落后时连扳三局完成逆转，粉丝 +12、舆论口碑 +18！`);
+      if (out.homeCrowdRoar) addNews(state, 'match', `【满场山呼】${clubName} 主场气势达到 ${Math.round(out.momentum[roarSide])}，全场声浪助推球队赢下系列赛！`);
+      checkAchievements(state);
+    }
     // 非枚举：直播中临场指挥若翻盘，resumeSeries 用它续算剩余局；不会被存档序列化
     Object.defineProperty(out, '_ctx', { value: { home: ctxHome, away: ctxAway }, enumerable: false });
     return out;
@@ -5528,17 +6085,20 @@
     const leagueShare = Math.round((42 + team.rep * 22) * bizFactor);
     const sponsorDeal = getSponsorWeekly(state);
     const sponsor = leagueShare + sponsorDeal.weekly;
-    const popularStarters = ROLES.filter((r) => {
-      const p = (state.rosters[state.clubId] || []).find((x) => x.id === (state.lineup && state.lineup[r]));
-      return p && p.trait === 'popular';
-    }).length;
-    const merch = Math.round(state.fanbase * 0.45 * bizFactor * (1 + popularStarters * 0.04));
+    const merchInfo = getMerchWeekly(state);
+    const merch = merchInfo.total;
     const totalSalary = sum((state.rosters[state.clubId] || []).map((p) => p.salary));
     const payroll = Math.round(totalSalary / getSeasonWeeks(state));
     const facilityLevels = sum(Object.values(state.facilities));
     const academyCost = getAcademyWeeklyCost(state);
     const upkeep = Math.round(facilityLevels * 3 + academyCost);
-    return { sponsor, leagueShare, sponsorDeal, merch, payroll, upkeep, academyCost, net: sponsor + merch - payroll - upkeep, totalSalary, facilityLevels };
+    const op = ensureOperations(state);
+    return {
+      sponsor, leagueShare, sponsorDeal, merch, payroll, upkeep, academyCost,
+      net: sponsor + merch - payroll - upkeep, totalSalary, facilityLevels,
+      merchDetail: merchInfo, sponsorDealList: sponsorDeal.dealList || [],
+      sentiment: op.publicSentiment
+    };
   }
 
   function applyWeeklyFinances(state, rng) {
@@ -5552,6 +6112,8 @@
     }
     const op = ensureOperations(state);
     if (op.demandCooldown > 0) op.demandCooldown -= 1;
+    decayWeeklySentiment(state);
+    if (op.publicSentiment < 25) op.sponsorSatisfaction = clamp(round1(op.sponsorSatisfaction - 1), 0, 100);
     if (state.cash < 0) {
       state.boardConfidence = clamp(state.boardConfidence - 2, 5, 100);
       addNews(state, 'finance', `俱乐部资金出现赤字（${state.cash} 万），董事会要求尽快改善财务状况。`);
@@ -6583,10 +7145,30 @@
     state.boardConfidence = clamp(state.boardConfidence + boardDelta, 3, 100);
     const popularStarters = ROLES.filter((r) => { const p = roster.find((x) => x.id === lineup[r]); return p && p.trait === 'popular'; }).length;
     const fanMult = 1 + (popularStarters ? 0.15 : 0);
+    const prevFan = numOr(state.fanbase, 0);
     if (win) state.fanbase = clamp(state.fanbase + (0.7 + clamp(-signedDiff * 0.05, -0.2, 0.6)) * fanMult, 0, 100);
     else state.fanbase = clamp(state.fanbase - 0.35, 0, 100);
 
-    return { avgRating };
+    // v1.2 舆论联动：赛果 / 横扫 / 让二追三 / 连败驱动 publicSentiment 与 fanMomentum
+    const op = ensureOperations(state);
+    const userWins = series.games.filter((g) => g.winnerId === state.clubId).length;
+    const userLosses = series.games.length - userWins;
+    const swept = !win && userWins === 0 && series.games.length >= 2;
+    const reverseSweep = !!win && (series.reverseSweep || (numOr(series.bestOf, 3) >= 5 && userLosses >= 2));
+    if (reverseSweep) state.fanbase = clamp(state.fanbase + 12, 0, 100);
+    op.resultStreak = win ? Math.max(0, numOr(op.resultStreak, 0)) + 1 : Math.min(0, numOr(op.resultStreak, 0)) - 1;
+    let sentimentDelta = win ? 4 : -5;
+    if (swept) sentimentDelta -= 3;
+    if (reverseSweep) sentimentDelta = 18;
+    if (!win && op.resultStreak <= -3) sentimentDelta -= 3;
+    const sentimentReason = reverseSweep ? '让二追三逆转' : swept ? '系列赛被横扫' : (win ? '比赛获胜' : '比赛失利');
+    adjustSentiment(state, sentimentDelta, sentimentReason, rng);
+    op.socialLog = (op.socialLog || []).concat([{
+      week: state.week, season: state.season, action: 'match',
+      name: sentimentReason, fan: round1(state.fanbase - prevFan)
+    }]).slice(-16);
+    updateFanMomentum(state);
+    return { avgRating, sentimentDelta: sentimentDelta };
   }
 
   // 每周开始时结算：训练 + 财务 + 随机事件
@@ -6776,39 +7358,57 @@
   /* ======================================================================
      13. 季后赛
      ====================================================================== */
-  function makePlayoffSeries(state, round, index, homeId, awayId, homeSeed, awaySeed, bestOf) {
-    return {
+  function makePlayoffSeries(state, round, index, homeId, awayId, homeSeed, awaySeed, bestOf, roundName) {
+    const s = {
       id: `s${state.season}_po_r${round}_s${index}`,
       round, index, bestOf,
       homeId: homeId || null, awayId: awayId || null,
       homeSeed: homeSeed || null, awaySeed: awaySeed || null,
       played: false, homeWins: 0, awayWins: 0, winnerId: null
     };
+    if (roundName) s.roundName = roundName;
+    return s;
   }
 
   function beginPlayoffs(state) {
     const standings = getStandings(state);
-    const seeds = standings.slice(0, PLAYOFF_TEAMS).map((s) => s.teamId);
-    while (seeds.length < 6 && seeds.length < standings.length) seeds.push(standings[seeds.length].teamId);
-    while (seeds.length < 6 && TEAMS[seeds.length]) seeds.push(TEAMS[seeds.length].id);
-    const qf = [
-      makePlayoffSeries(state, 0, 0, seeds[3], seeds[4], 4, 5, 3),
-      makePlayoffSeries(state, 0, 1, seeds[2], seeds[5], 3, 6, 3)
-    ];
-    const sf = [
-      makePlayoffSeries(state, 1, 0, seeds[0], null, 1, null, 3),
-      makePlayoffSeries(state, 1, 1, seeds[1], null, 2, null, 3)
-    ];
-    const fin = [makePlayoffSeries(state, 2, 0, null, null, null, null, 5)];
+    const fmt = formatForYear(state.year) || (PLAYOFF_FORMAT_FALLBACKS && PLAYOFF_FORMAT_FALLBACKS.legacy6);
+    const targetSeeds = clamp(Math.round(numOr(fmt && fmt.seeds, PLAYOFF_TEAMS)), 6, 8);
+    const seeds = standings.slice(0, targetSeeds).map((s) => s.teamId);
+    while (seeds.length < targetSeeds && seeds.length < standings.length) seeds.push(standings[seeds.length].teamId);
+    while (seeds.length < targetSeeds && TEAMS[seeds.length]) seeds.push(TEAMS[seeds.length].id);
+    const bo = (fmt && Array.isArray(fmt.bo)) ? fmt.bo : [3, 3, 5];
+    const qfPairs = (fmt && Array.isArray(fmt.qfPairs)) ? fmt.qfPairs : [[4, 5], [3, 6]];
+    const sfHomeSeeds = (fmt && Array.isArray(fmt.sfHomeSeeds)) ? fmt.sfHomeSeeds : [1, 2];
+    const qf = qfPairs.map((pair, i) => makePlayoffSeries(
+      state, 0, i,
+      seeds[pair[0] - 1] || null, seeds[pair[1] - 1] || null,
+      pair[0], pair[1], numOr(bo[0], 3), '1/4 决赛'
+    ));
+    const sf = sfHomeSeeds.map((homeSeed, j) => makePlayoffSeries(
+      state, 1, j, seeds[homeSeed - 1] || null, null, homeSeed, null,
+      numOr(bo[1], 3), '半决赛'
+    ));
+    const fin = [makePlayoffSeries(state, 2, 0, null, null, null, null, numOr(bo[2], 5), '总决赛')];
+    const verified = !!(fmt && fmt.verified === true);
     state.playoffs = {
       seeds,
       regularOrder: standings.map((s) => s.teamId),
       round: 0,
       rounds: [
-        { id: 'qf', name: '1/4决赛', short: 'QF', bestOf: 3, series: qf },
-        { id: 'sf', name: '半决赛', short: 'SF', bestOf: 3, series: sf },
-        { id: 'final', name: '总决赛', short: 'FINAL', bestOf: 5, series: fin }
-      ]
+        { id: 'qf', name: '1/4决赛', short: 'QF', bestOf: numOr(bo[0], 3), series: qf },
+        { id: 'sf', name: '半决赛', short: 'SF', bestOf: numOr(bo[1], 3), series: sf },
+        { id: 'final', name: '总决赛', short: 'FINAL', bestOf: numOr(bo[2], 5), series: fin }
+      ],
+      formatId: (fmt && fmt.id) || 'legacy6',
+      splitName: (fmt && fmt.split) || '春季/夏季',
+      formatLabel: verified ? ((fmt && fmt.rounds) || '赛制待考') : '赛制待考',
+      formatNote: verified ? ((fmt && fmt.rounds) || '') : `${(fmt && fmt.rounds) || '赛制待考'} · 待双源核实`,
+      formatVerified: verified,
+      format: fmt,
+      gauntlet: null,
+      lowerBracket: null,
+      championCoach: null
     };
     state.phase = 'playoffs';
     return state.playoffs;
@@ -6866,21 +7466,38 @@
   }
 
   function fillNextPlayoffRound(state, completedRound) {
-    const rounds = state.playoffs.rounds;
-    const seeds = state.playoffs.seeds;
+    const po = state.playoffs;
+    const rounds = po.rounds;
+    const seeds = po.seeds;
+    const fmt = po.format || formatForYear(state.year) || (PLAYOFF_FORMAT_FALLBACKS && PLAYOFF_FORMAT_FALLBACKS.legacy6) || {};
     if (completedRound === 0) {
-      rounds[1].series[0].awayId = rounds[0].series[0].winnerId;
-      rounds[1].series[0].awaySeed = rounds[0].series[0].winnerId === rounds[0].series[0].homeId ? 4 : 5;
-      rounds[1].series[1].awayId = rounds[0].series[1].winnerId;
-      rounds[1].series[1].awaySeed = rounds[0].series[1].winnerId === rounds[0].series[1].homeId ? 3 : 6;
-      rounds[1].series[0].homeId = seeds[0];
-      rounds[1].series[1].homeId = seeds[1];
+      const qf = rounds[0].series;
+      const sfSource = fmt.sfSource || [[0], [1]];
+      const sfHomeSeeds = fmt.sfHomeSeeds || [1, 2];
+      rounds[1].series.forEach((s, j) => {
+        const homeSeed = numOr(sfHomeSeeds[j], j + 1);
+        s.homeId = seeds[homeSeed - 1] || null;
+        s.homeSeed = s.homeId ? homeSeed : null;
+        // 从候选 QF 中挑出不含本轮轮空种子（homeId）的那一场胜者
+        const candidates = (sfSource[j] || [j]).filter((k) => {
+          const q = qf[k];
+          return q && q.homeId !== s.homeId && q.awayId !== s.homeId;
+        });
+        const src = qf[candidates[0]];
+        s.awayId = src ? (src.winnerId || null) : null;
+        s.awaySeed = src && s.awayId ? (s.awayId === src.homeId ? src.homeSeed : src.awaySeed) : null;
+      });
     } else if (completedRound === 1) {
-      rounds[2].series[0].homeId = rounds[1].series[0].winnerId;
-      rounds[2].series[0].awayId = rounds[1].series[1].winnerId;
-      const order = state.playoffs.regularOrder || [];
-      rounds[2].series[0].homeSeed = order.indexOf(rounds[2].series[0].homeId) + 1;
-      rounds[2].series[0].awaySeed = order.indexOf(rounds[2].series[0].awayId) + 1;
+      const sf = rounds[1].series;
+      const finalSource = fmt.finalSource || [[0], [1]];
+      const f = rounds[2].series[0];
+      const homeSrc = sf[numOr((finalSource[0] || [0])[0], 0)];
+      const awaySrc = sf[numOr((finalSource[1] || [1])[0], 1)];
+      f.homeId = homeSrc ? (homeSrc.winnerId || null) : null;
+      f.awayId = awaySrc ? (awaySrc.winnerId || null) : null;
+      const order = po.regularOrder || [];
+      f.homeSeed = f.homeId ? (order.indexOf(f.homeId) + 1 || null) : null;
+      f.awaySeed = f.awayId ? (order.indexOf(f.awayId) + 1 || null) : null;
     }
   }
 
@@ -6890,6 +7507,21 @@
     if (r >= 3) return { advanced: false, seasonEnded: state.phase === 'offseason' };
     if (r === 2) {
       if (!isRoundComplete(state, 2)) return { advanced: false };
+      const qualFmt = state.playoffs.format || formatForYear(state.year);
+      // 赛区资格赛（冒泡赛）：总决赛后、Worlds 前完成，决定 3/4 号种子；用户参与时返回等待直播
+      if (qualFmt && qualFmt.qualifier && !state.intlWorldsDone && !state.intlLive
+          && state.year >= 2013 && state.leagueTier !== 'secondary') {
+        const g = beginGauntlet(state, null, rng);
+        if (g && !g.done) {
+          const gRes = advanceGauntletAI(state, rng);
+          if (!gRes.done) {
+            return {
+              advanced: true, gauntletWaiting: true, waitingForUser: !!gRes.waitingForUser,
+              userSeries: gRes.userSeries || null, gauntlet: g
+            };
+          }
+        }
+      }
       if (!state.intlWorldsDone && !state.intlLive && state.year >= 2013 && state.leagueTier !== 'secondary') {
         state.intlWorldsDone = true;
         const live = startIntlTournament(state, 'worlds', { rng: rng || Math.random });
@@ -6932,6 +7564,106 @@
     const roundName = state.playoffs.rounds[ps.round].name;
     addNews(state, 'playoff', `【季后赛·${roundName}】${won ? '战胜' : '不敌'} ${teamName(oppId)}（${ps.homeId === state.clubId ? ps.homeWins + ':' + ps.awayWins : ps.awayWins + ':' + ps.homeWins}）`);
     return { ok: true, series: ps, won };
+  }
+
+  /* ------------------------------ v1.2 赛区资格赛（冒泡赛） ------------------------------ */
+  // 总决赛完成后按 format.qualifier 生成：胜者拿 Worlds 3 号种子，次轮胜者拿 4 号种子
+  function beginGauntlet(state, seeds, rng) {
+    rng = rng || Math.random;
+    if (!state || !state.playoffs) return null;
+    if (state.playoffs.gauntlet) return state.playoffs.gauntlet;
+    const fmt = state.playoffs.format || formatForYear(state.year);
+    if (!fmt || !fmt.qualifier) return null;
+    const finalSeries = state.playoffs.rounds[2].series[0];
+    const championId = finalSeries.winnerId;
+    const runnerUpId = finalSeries.homeId === championId ? finalSeries.awayId : finalSeries.homeId;
+    const order = state.playoffs.regularOrder || state.playoffs.seeds || [];
+    const pool = (Array.isArray(seeds) && seeds.length)
+      ? seeds.slice()
+      : order.filter((id) => id && id !== championId && id !== runnerUpId);
+    const unique = [];
+    pool.forEach((id) => { if (unique.indexOf(id) < 0) unique.push(id); });
+    const gs = unique.slice(0, 4);
+    if (gs.length < 2) return null;
+    const bestOf = numOr(fmt.qualifierBestOf, 5);
+    const s0 = makePlayoffSeries(state, 0, 0, gs[0], gs[1], 1, 2, bestOf, '赛区资格赛·第一轮');
+    const s1 = makePlayoffSeries(state, 0, 1, null, gs[2] || null, null, gs[2] ? 3 : null, bestOf, '赛区资格赛·次轮');
+    s0.id = `s${state.season}_ga_r0_s0`;
+    s1.id = `s${state.season}_ga_r0_s1`;
+    const g = {
+      type: fmt.qualifier,
+      bestOf,
+      seeds: gs,
+      round: 0,
+      rounds: [{ id: 'qual', name: '赛区资格赛', short: 'QUAL', bestOf, series: [s0, s1] }],
+      seedsAssigned: {},
+      worldSeeds: [],
+      done: Boolean(!gs[2])
+    };
+    state.playoffs.gauntlet = g;
+    addNews(state, 'playoff', `【赛区资格赛】${gs.map((id) => teamName(id)).join('、')} 争夺全球总决赛 3/4 号种子（BO${bestOf}）。`);
+    return g;
+  }
+
+  function recordGauntletSeries(state, seriesId, series, rng) {
+    rng = rng || Math.random;
+    const g = state && state.playoffs && state.playoffs.gauntlet;
+    if (!g) return { error: '当前没有进行中的赛区资格赛' };
+    const ps = g.rounds[0].series.find((s) => s.id === seriesId);
+    if (!ps) return { error: '资格赛系列赛不存在' };
+    ps.played = true;
+    ps.homeWins = series.homeWins;
+    ps.awayWins = series.awayWins;
+    ps.winnerId = series.winnerId;
+    state.matchReports[seriesId] = series;
+    const won = series.winnerId === state.clubId;
+    updateUserPostMatch(state, series, won, true, rng);
+    const oppId = ps.homeId === state.clubId ? ps.awayId : ps.homeId;
+    getRoster(state, oppId).forEach((p) => {
+      p.form = clamp(p.form + (won ? -3 : 3) + gauss(rng) * 1.5, 0, 100);
+      p.morale = clamp(p.morale + (won ? -2 : 2), 0, 100);
+    });
+    addNews(state, 'playoff', `【赛区资格赛·${ps.roundName || '资格赛'}】${won ? '战胜' : '不敌'} ${oppId ? teamName(oppId) : '对手'}（${ps.homeWins}:${ps.awayWins}）`);
+    return advanceGauntletAI(state, rng);
+  }
+
+  function advanceGauntletAI(state, rng) {
+    rng = rng || Math.random;
+    const g = state && state.playoffs && state.playoffs.gauntlet;
+    if (!g) return { waitingForUser: false, userSeries: null, done: true };
+    if (g.done) return { waitingForUser: false, userSeries: null, done: true, seedsAssigned: g.seedsAssigned };
+    const s0 = g.rounds[0].series[0];
+    const s1 = g.rounds[0].series[1];
+    const playOrWait = (ps) => {
+      const involvesUser = ps.homeId === state.clubId || ps.awayId === state.clubId;
+      if (involvesUser) return { wait: true, userSeries: ps };
+      if (!ps.homeId || !ps.awayId) return { wait: false, skipped: true };
+      const higher = (ps.homeSeed || 9) <= (ps.awaySeed || 9) ? ps.homeId : ps.awayId;
+      const s = simulateSeries(state, ps.homeId, ps.awayId, ps.bestOf, { rng, isPlayoff: true, homeBonusTeam: higher, quick: true });
+      ps.played = true;
+      ps.homeWins = s.homeWins;
+      ps.awayWins = s.awayWins;
+      ps.winnerId = s.winnerId;
+      return { wait: false, winnerId: s.winnerId };
+    };
+    if (!s0.played) {
+      const r0 = playOrWait(s0);
+      if (r0.wait) return { waitingForUser: true, userSeries: r0.userSeries, done: false, gauntlet: g };
+    }
+    // 第一轮败者进入次轮
+    if (s0.played && s1.awayId) s1.homeId = s0.winnerId === s0.homeId ? s0.awayId : s0.homeId;
+    if (s1.awayId && !s1.played) {
+      const r1 = playOrWait(s1);
+      if (r1.wait) return { waitingForUser: true, userSeries: r1.userSeries, done: false, gauntlet: g };
+    }
+    if (s0.played && (!s1.awayId || s1.played)) {
+      g.seedsAssigned = { 3: s0.winnerId || null, 4: s1.awayId ? (s1.winnerId || null) : null };
+      g.worldSeeds = [g.seedsAssigned[3], g.seedsAssigned[4]].filter(Boolean);
+      g.done = true;
+      addNews(state, 'playoff', `【赛区资格赛】${g.worldSeeds.map((id) => teamName(id)).join('、')} 获得全球总决赛 3/4 号种子。`);
+      return { waitingForUser: false, userSeries: null, done: true, seedsAssigned: g.seedsAssigned, gauntlet: g };
+    }
+    return { waitingForUser: false, userSeries: null, done: false, gauntlet: g };
   }
 
   // 推进所有不涉及用户的季后赛进程；若遇到用户未进行的系列赛则停下并返回
@@ -7024,9 +7756,62 @@
       finalsMvp = bestP ? { playerId: bestP.id, name: bestP.name, role: bestP.role, teamId: championId, teamName: teamName(championId), ovr: bestP.ovr } : mvp;
     }
 
-    // 最佳教练
-    const stats = seasonStats;
-    return { mvp, allLeague, young, finalsMvp, championId };
+    // v1.2：一阵 / 二阵 / 最佳教练（游戏内荣誉，不写入真实史料）
+    const firstTeam = allLeague.slice();
+    const secondTeam = ROLES.map((role) => playerScores.filter((p) => p.role === role)[1]).filter(Boolean);
+    const bestCoach = {
+      name: state.managerName || '主教练',
+      teamId: championId,
+      teamName: teamName(championId),
+      title: '最佳教练'
+    };
+    return { mvp, allLeague, firstTeam, secondTeam, young, finalsMvp, bestCoach, championId };
+  }
+
+  function findPlayerInState(state, ref) {
+    if (!ref) return null;
+    const rosters = state.rosters || {};
+    let found = null;
+    Object.keys(rosters).forEach((tid) => {
+      if (found) return;
+      (rosters[tid] || []).forEach((p) => {
+        if (found) return;
+        if ((ref.playerId && p.id === ref.playerId) || (ref.name && p.name === ref.name)) found = p;
+      });
+    });
+    return found;
+  }
+  // 把 inGame 荣誉合入选手档案：仅追加，不覆盖 player-lore 真实荣誉；按 year + title 去重
+  function commitAwardHonors(state, awards, rng) {
+    if (!awards) return { added: 0, skipped: 0 };
+    const year = state.year || (YEAR_MIN + (state.season || 1) - 1);
+    const list = [];
+    const push = (ref, title) => { if (ref) list.push({ ref, title }); };
+    push(awards.finalsMvp, '总决赛 FMVP');
+    push(awards.mvp, '常规赛 MVP');
+    (awards.firstTeam || []).forEach((p) => push(p, '最佳阵容一阵'));
+    (awards.secondTeam || []).forEach((p) => push(p, '最佳阵容二阵'));
+    push(awards.young, '最佳新秀');
+    let added = 0, skipped = 0;
+    list.forEach((item) => {
+      const p = findPlayerInState(state, item.ref);
+      if (!p) { skipped += 1; return; }
+      p.honors = Array.isArray(p.honors) ? p.honors : [];
+      const real = (global.RiftPlayerLore && global.RiftPlayerLore.honorsFor)
+        ? global.RiftPlayerLore.honorsFor(p.name, year + 1) : [];
+      const dup = p.honors.some((h) => h && h.year === year && h.title === item.title)
+        || real.some((h) => h && h.year === year && h.title === item.title);
+      if (dup) { skipped += 1; return; }
+      p.honors.push({
+        year, type: 'award', title: item.title,
+        team: item.ref.teamName || item.ref.team || '', inGame: true
+      });
+      added += 1;
+    });
+    return { added, skipped };
+  }
+  function getTrophyDetails(state) {
+    return (state && Array.isArray(state.trophyDetails)) ? state.trophyDetails : [];
   }
 
   function endSeason(state, rng) {
@@ -7100,6 +7885,7 @@
     ];
 
     const awards = computeAwards(state, rng);
+    commitAwardHonors(state, awards, rng);
     const finalScore = `${finalSeries.homeWins} : ${finalSeries.awayWins}`;
     const boardMessage = grade === 'S' ? '董事会欣喜若狂：冠军奖杯是最好的答卷，你的帅位稳如磐石。'
       : grade === 'A' ? '董事会非常满意：赛季目标全部达成，俱乐部正走在正确的轨道上。'
@@ -7115,6 +7901,7 @@
       objectives, grade, prize, boardDelta, boardConfidence: state.boardConfidence, boardMessage,
       cashAfter: state.cash, financeTarget: obj.financeTarget,
       awards, objectivesMetCount: metCount, exceededPlayoff,
+      splitName: playoffs.splitName || null,
       mode: state.mode, leagueTier: state.leagueTier, leagueName: getLeague(state).fullName,
       promotionEligible: state.mode === 'custom' && state.leagueTier === 'secondary' && (userReg <= 2 || userStage <= 2),
       playoffResults: {
@@ -7137,9 +7924,25 @@
       addNews(state, 'intl', `【国际赛】次级联赛队伍暂无全球总决赛参赛席位，冲击 LPL 后再战世界之巅。`);
     }
     checkAchievements(state);
+    const headCoach = state.managerName || playoffs.championCoach || null;
+    playoffs.championCoach = headCoach;
+    const trophy = {
+      season: state.season, year: state.year,
+      split: playoffs.splitName || '春季/夏季',
+      formatLabel: playoffs.formatLabel || '赛制待考',
+      championId, runnerUpId, finalsScore: finalScore,
+      fmvpId: awards.finalsMvp ? (awards.finalsMvp.playerId || null) : null,
+      fmvpName: awards.finalsMvp ? (awards.finalsMvp.name || null) : null,
+      headCoach
+    };
+    state.trophyDetails = Array.isArray(state.trophyDetails) ? state.trophyDetails : [];
+    state.trophyDetails.push(trophy);
+    if (state.trophyDetails.length > 40) state.trophyDetails.shift();
     state.history.push({
       season: state.season, championId, championName: teamName(championId),
       userRank: userFinish, userRegRank: userReg, userStage, grade, prize,
+      split: trophy.split, finalsScore: finalScore,
+      fmvpId: trophy.fmvpId, fmvpName: trophy.fmvpName, headCoach,
       objectivesMet: metCount, objectives: objectives.map((o) => ({ label: o.label, met: o.met }))
     });
     state.phase = 'offseason';
@@ -8118,6 +8921,8 @@
     simulateGame, simulateSeries, seriesScoreText, seriesKills, resolveCombatExchange,
     setNativeEnabled, nativeEngineInfo, simulateBatchMonteCarlo, simulateTacticalLab,
     buildMapFrames, pathPoint, zonePos, getLiveCommandChoices, applyLiveCommand, resumeSeries,
+    computeSeriesMomentum, computeMomentumInjection, buildSeriesGameContexts, applyInterview, substitutePlayer,
+    compPhaseDelta, pickChampPair,
     // 财务/训练
     getWeeklyFinance, applyWeeklyFinances, applyWeeklyTraining,
     // 事件
@@ -8129,15 +8934,20 @@
     getSeasonWeeks, getTransferWindows,
     updateUserPostMatch,
     // 季后赛
-    beginPlayoffs, getPlayoffSeriesById, getUserPlayoffSeries, isRoundComplete, advancePlayoffsAI,
+    formatForYear, makePlayoffSeries, beginPlayoffs, beginGauntlet, recordGauntletSeries, advanceGauntletAI,
+    getPlayoffSeriesById, getUserPlayoffSeries, isRoundComplete, advancePlayoffsAI,
     recordPlayoffSeries, finalizePlayoffRoundIfComplete, simulateAIPlayoffSeries, fillNextPlayoffRound,
     // 赛季
-    endSeason, finishRegularWeek, startNewSeason, wrapStartNewSeason, computeAwards, developPlayerOffseason,
+    endSeason, finishRegularWeek, startNewSeason, wrapStartNewSeason, computeAwards, commitAwardHonors,
+    getTrophyDetails, developPlayerOffseason,
     // 转会/合同/设施
     getTransferWindow, getTransferAsk, getTransferInsight, getSaleInsight, evaluateOffer, completeTransfer, getSaleOffer, sellPlayer,
     getRenewalOptions, renewContract, releasePlayer, getUpgradeCost, upgradeFacility, facilityEffectText, recordSeasonCareers, renameYouth, runIntlTournament, checkAchievements, addHonor, intlPowerAt, intlRegionLabel,
-    // 1.1.1 俱乐部运营
-    makeOperationsState, ensureOperations, getSponsor, sponsorClauseActive, getSponsorWeekly,
+    // 1.1.1 / v1.2 俱乐部运营
+    makeOperationsState, ensureOperations, ensureSeasonBusinessState, getActiveContracts,
+    getSponsor, sponsorClauseActive, getSponsorWeekly, getSentimentFactor, getActiveMerchLines,
+    getMerchWeekly, adjustSentiment, pushSentimentLog, updateFanMomentum, decayWeeklySentiment,
+    getNegotiationBrands, negotiateSponsor, acceptContract, terminateContract, selectMerchLine,
     getSalaryCap, setSponsor, runSocialAction, rollPlayerDemand, resolveDemand,
     retirementAssessment, retirePlayer, runOffseasonRetirements, proYearsFor, postCareerFor,
     startIntlTournament, createIntlTournament, getActiveIntlStage, getNextIntlUserMatch, getNextUserMatchAnywhere, prepareIntlUserMatch,

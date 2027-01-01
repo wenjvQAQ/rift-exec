@@ -984,6 +984,108 @@
   const SALARY_CAP_FACTOR = 1.15; // 薪资帽 = (联盟分红 + 周边 + 赞助) × 赛季周数 × 系数
   const SALARY_CAP_WARN = 0.92;   // 超过 92% 预警，超帽每周扣董事会信心
 
+  /* ------------------------------ v1.2 赛制声明式配置 ------------------------------ */
+  // 仅收录公开赛制结构，不含赛果，不剧透；全部年份 verified:false，核实后再逐条置 true。
+  // formatForYear 命中未核实条目时统一回退 legacy6（逐字段等同 1.1.x 六强单败规则）。
+  const PLAYOFF_FORMAT_FALLBACKS = {
+    legacy6: {
+      id: 'legacy6', split: '春季/夏季', rounds: '六强单败', seeds: 6, bo: [3, 3, 5],
+      qfPairs: [[4, 5], [3, 6]], sfSource: [[0], [1]], sfHomeSeeds: [1, 2],
+      finalSource: [[0], [1]], qualifier: null, qualifierBestOf: null,
+      verified: false, fallback: true, note: '1.1.x 通用六强单败规则（默认回退，赛制待考）'
+    }
+  };
+  const PLAYOFF_FORMATS = {
+    2013: { id: 'std8', split: '春季/夏季', rounds: '八强单败（浓缩推演）', seeds: 8, bo: [3, 3, 5],
+      qfPairs: [[4, 5], [3, 6], [2, 7], [1, 8]], sfSource: [[0, 1], [2, 3]], sfHomeSeeds: [1, 2],
+      finalSource: [[0], [1]], qualifier: null, qualifierBestOf: null,
+      verified: false, note: '真实赛制（史实层 RiftHistoryLore）：2013 春/夏常规赛前 4 进季后赛、单败淘汰，决赛 3:1 / 3:2；本配置三轮 QF 为浓缩推演，非真实赛制' },
+    2015: { id: 'std8', split: '春季', rounds: '八队 BO5 单败（春季赛制）', seeds: 8, bo: [5, 5, 5],
+      qfPairs: [[4, 5], [3, 6], [2, 7], [1, 8]], sfSource: [[0, 1], [2, 3]], sfHomeSeeds: [1, 2],
+      finalSource: [[0], [1]], qualifier: 'gauntlet', qualifierBestOf: 5,
+      verified: true, note: '2015 春季 8 队 BO5 单败三轮（QF4/SF2/Final1）已双源核实；qfPairs/sfHomeSeeds 属引擎推演映射，不计史实核验。真实赛制中 2015 夏季为 8 队 BO5 冒泡+单败，不在本三轮模板内；完整史实档案见 RiftHistoryLore' },
+    2018: { id: 'de6_condensed', split: '春季/夏季', rounds: '六强双败（浓缩推演）', seeds: 6, bo: [3, 3, 5],
+      qfPairs: [[4, 5], [3, 6]], sfSource: [[0], [1]], sfHomeSeeds: [1, 2],
+      finalSource: [[0], [1]], qualifier: 'gauntlet', qualifierBestOf: 5,
+      verified: false, note: '真实赛制（史实层 RiftHistoryLore）：2018 为 14 队东/西部常规赛、季后赛 8 队 BO5 冒泡 + 单败共 4 轮；本配置六强双败仅为三轮浓缩推演，禁止标为真实赛制' },
+    2023: { id: 'std6', split: '春季/夏季', rounds: '六强单败（浓缩推演）', seeds: 6, bo: [3, 3, 5],
+      qfPairs: [[4, 5], [3, 6]], sfSource: [[0], [1]], sfHomeSeeds: [1, 2],
+      finalSource: [[0], [1]], qualifier: 'regional', qualifierBestOf: 5,
+      verified: false, note: '真实赛制（史实层 RiftHistoryLore）：2023 春/夏均为前 10、BO5 冒泡 + 四强双败；本配置 std6 与史实相反，禁止启用' },
+    2025: { id: 'split', split: '第一/二/三赛段', rounds: '赛段季后赛 + 年度总决赛（浓缩推演）', seeds: 6, bo: [3, 3, 5],
+      qfPairs: [[4, 5], [3, 6]], sfSource: [[0], [1]], sfHomeSeeds: [1, 2],
+      finalSource: [[0], [1]], qualifier: 'points', qualifierBestOf: 5,
+      verified: false, note: '真实赛制（史实层 RiftHistoryLore）：2025 全年一赛季三赛段、16 队双边无畏征召，每赛段均为 8 队双败 BO5；三轮单败映射仅作浓缩推演，非真实赛制' },
+    2026: { id: 'split', split: '第一/二/三赛段', rounds: '赛段季后赛 + 年度总决赛（浓缩推演）', seeds: 6, bo: [3, 3, 5],
+      qfPairs: [[4, 5], [3, 6]], sfSource: [[0], [1]], sfHomeSeeds: [1, 2],
+      finalSource: [[0], [1]], qualifier: 'points', qualifierBestOf: 5,
+      verified: false, note: '真实赛制（史实层 RiftHistoryLore）：2026 三赛段 14/14/12 队、全程双边无畏征召、8 队双败 BO5 与三赛段积分决定 Worlds 资格；三轮单败映射仅作浓缩推演' }
+};
+  /* ------------------------------ v1.2 商务与周边配置 ------------------------------ */
+  // 谈判品牌分层：由 negotiateSponsor 按声望/粉丝/赛季年份解锁（单轮展示最多 3 个）
+  const SPONSOR_BRAND_TIERS = [
+    { id: 'peripheral', name: '外设品牌', tier: 1, baseWeekly: 18, reqRep: 0, minFanbase: 0, minSeason: 1,
+      tone: '稳健', desc: '节奏平缓、考核宽松，适合重建期稳步积累商业信誉。' },
+    { id: 'energy', name: '能量饮料', tier: 2, baseWeekly: 36, reqRep: 3.5, minFanbase: 30, minSeason: 1,
+      tone: '活力', desc: '看重联赛胜场与粉丝活跃度，周薪中等。' },
+    { id: 'tech', name: '科技大厂', tier: 3, baseWeekly: 64, reqRep: 4.2, minFanbase: 45, minSeason: 2,
+      tone: '竞速', desc: '要求打进季后赛，预算充裕但考核严格。' },
+    { id: 'global', name: '全球汽车品牌', tier: 4, baseWeekly: 98, reqRep: 4.8, minFanbase: 60, minSeason: 3,
+      tone: '高端', desc: '只与联赛豪门合作，条款苛刻但周薪顶尖。' }
+  ];
+
+  // 成绩条款模板：由条款强度滑块与品牌档位共同决定
+  const SPONSOR_CLAUSES = [
+    { type: 'wins', label: '赛季胜场 ≥ 8', value: 8, penalty: 0.25, desc: '赛季胜场不足 8 场时按比例扣减周赞助。' },
+    { type: 'playoffs', label: '打进季后赛', value: 1, penalty: 0.30, desc: '未晋级季后赛时按比例扣减周赞助。' },
+    { type: 'top4', label: '联赛四强', value: 1, penalty: 0.35, desc: '未进入四强时按比例扣减周赞助。' },
+    { type: 'final', label: '打进总决赛', value: 1, penalty: 0.38, desc: '未打进总决赛时按比例扣减周赞助。' },
+    { type: 'champion', label: '夺得总冠军', value: 1, penalty: 0.45, desc: '未夺冠时按比例扣减周赞助。' },
+    { type: 'fanbase', label: '粉丝热度 ≥ 60', value: 60, penalty: 0.20, desc: '赛季末粉丝热度不足时按比例扣减周赞助。' }
+  ];
+
+  // 周边商品线：每赛季最多同时运营 2 条，一次性企划费仅赛季内首次扣除
+  const MERCH_LINES = [
+    { lineId: 'jersey', name: '主客场队服', weeklyBase: 4, investedCost: 40,
+      desc: '经典队服与基础零售，启动成本低，提供稳定周边收入。' },
+    { lineId: 'collab', name: '品牌联名款', weeklyBase: 6, investedCost: 65,
+      desc: '联名限定与潮流单品，扩大年轻受众覆盖。' },
+    { lineId: 'cheer', name: '主场应援套装', weeklyBase: 8, investedCost: 90,
+      desc: '应援物与主场限定礼盒，单周产出最高、投入也最大。' }
+  ];
+
+  const SPONSOR_STRATEGIES = [
+    { id: 'safe', name: '保底长约', weeklyMul: 0.92, buyoutMul: 1.3, penaltyMul: 1.0, years: 2, revShare: 0,
+      desc: '两年长约与更高违约金，换取稳定现金流与宽松条款。' },
+    { id: 'gamble', name: '成绩对赌', weeklyMul: 1.18, buyoutMul: 1.0, penaltyMul: 1.4, years: 1, revShare: 0,
+      desc: '周薪上浮 18%，但成绩条款未达标时扣减更重。' },
+    { id: 'revenue', name: '流量分成', weeklyMul: 0.95, buyoutMul: 1.0, penaltyMul: 1.0, years: 1, revShare: 0.03, revCap: 20,
+      desc: '基础周薪略低，额外按周边收入分成 3%（上限 20 万/周）。' }
+  ];
+
+  /* ------------------------------ v1.2 采访 / 暂停 / 成就 ------------------------------ */
+  const INTERVIEW_CHOICES = [
+    { id: 'shield', name: '揽责护队员', desc: '把失利责任扛在教练组身上，稳住更衣室与粉丝情绪。',
+      sentiment: 6, fan: 1.5, board: -0.8, morale: 4, news: '【舆论发酵】赛后发布会主教练主动揽责，队员与粉丝评价回暖。' },
+    { id: 'vow', name: '力挺首发立军令状', desc: '公开表态信任首发五人并立下阶段目标，舆论热度上升但压力同步增加。',
+      sentiment: 10, fan: 3.2, board: 1.4, morale: 2, news: '【舆论发酵】主教练力挺首发并立下军令状，话题度迅速攀升。' },
+    { id: 'review', name: '低调复盘', desc: '只谈战术调整与训练安排，减少场外噪音，董事会观感更稳。',
+      sentiment: 2, fan: -0.5, board: 1.8, morale: 1, news: '【舆论发酵】主教练低调复盘比赛，咎责声浪趋于平缓。' }
+  ];
+
+  const TACTICAL_PAUSE_OPTIONS = [
+    { id: 'resources', name: '换资源重心', desc: '把兵线与野区资源倾斜给优势路，稳住经济曲线。', phase: 0.45, gold: 260 },
+    { id: 'tempo', name: '换节奏', desc: '由抱团推进切换为分带牵制，打乱对手布防。', phase: 0.55, gold: 140 },
+    { id: 'focus', name: '换集火目标', desc: '重新指定团战第一集火点，针对对手核心输出。', phase: 0.50, gold: 180 }
+  ];
+
+  const V12_ACHIEVEMENTS = [
+    { id: 'comebackReverse', name: '让二追三', desc: '在 Bo5 0:2 落后时逆转赢下系列赛。',
+      check: (s) => (s.matchReports && Object.values(s.matchReports).some((r) => r && r.reverseSweep)) },
+    { id: 'homeRoar', name: '满场山呼', desc: '主场气势达到 85 以上时赢下系列赛。',
+      check: (s) => (s.matchReports && Object.values(s.matchReports).some((r) => r && r.homeCrowdRoar)) }
+  ];
+
   const DATA = {
     ROLES, ROLE_META, ROLE_WEIGHTS, ATTR_META, TIER_BY_OVR, TEAMS, STYLES, TEMPOS, FOCUSES,
     TRAINING_PLANS, INTENSITIES, FACILITIES, TRAITS, TRAIT_POOL, CHAMPIONS,
@@ -994,6 +1096,8 @@
     ACADEMY_TIERS, ACADEMY_COACHES, ACADEMY_FOCUS, ACADEMY_BUDGETS, ACADEMY_SCOUTING, YOUTH,
     MAP_ZONES, LIVE_COMMANDS, LIVE_COMMAND_LIMIT,
     SPONSORS, SOCIAL_ACTIONS, SALARY_CAP_FACTOR, SALARY_CAP_WARN, RETIRE_POST_CAREERS,
+    PLAYOFF_FORMATS, PLAYOFF_FORMAT_FALLBACKS, SPONSOR_BRAND_TIERS, SPONSOR_CLAUSES,
+    MERCH_LINES, SPONSOR_STRATEGIES, INTERVIEW_CHOICES, TACTICAL_PAUSE_OPTIONS, V12_ACHIEVEMENTS,
     YEAR_MIN, YEAR_MAX, YEAR_LIST, LEAGUE_SIZE, DEFAULT_START_YEAR, CLUB_LINEAGE, LPL_SEASON_CLUB_IDS, SEASON_TEAM_POWER, SEASON_STAR_ROLES,
     EXPANSION_CITIES, EXPANSION_WORDS, EXPANSION_COLORS, handlesForYear, CN_HANDLE_FALLBACK, eraLabel,
     clubAtYear, leaguePoolForYear, leagueTeamCountForYear, expansionClubsForYear

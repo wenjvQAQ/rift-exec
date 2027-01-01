@@ -552,6 +552,9 @@
     const ctx = E.getTeamMatchContext(S, S.clubId);
     const syn = ctx.synergy;
     const fin = E.getWeeklyFinance(S);
+    const lastMomReport = (S.matchReports && Object.values(S.matchReports).filter((r) => r && r.momentum && (r.homeId === S.clubId || r.awayId === S.clubId)).slice(-1)[0]) || null;
+    const myMomentum = lastMomReport ? Math.round(lastMomReport.homeId === S.clubId ? (lastMomReport.momentum.A || 0) : (lastMomReport.momentum.B || 0)) : 0;
+    const clauseWarn = (E.getActiveContracts(S) || []).filter((c) => c.clause && !E.sponsorClauseActive(S, { clause: c.clause })).length;
     const radarVals = E.getSquadRadar(S);
     const mood = E.getBoardMood(S.boardConfidence);
     const lastReport = S.lastWeekReport;
@@ -650,6 +653,29 @@
           <div class="stat-tile"><span class="st-ico">${icon('wallet', 17)}</span><span class="st-label">本周净现金流</span><b class="st-val ${fin.net >= 0 ? 'pos' : 'neg'}">${signed(fin.net, ' 万')}</b><span class="st-sub">薪资 ${fmt(fin.payroll)} 万/周 · 维护 ${fmt(fin.upkeep)} 万/周</span></div>
         </div>
       </div>
+
+      <section class="panel v12-situation-card">
+        <div class="v12-situation-item">
+          <div class="v12-situation-label"><span>粉丝舆论口碑</span><span class="v12-tag ${E.ensureOperations(S).publicSentiment >= 60 ? 'good' : E.ensureOperations(S).publicSentiment < 25 ? 'bad' : ''}">${E.ensureOperations(S).publicSentiment >= 60 ? '热度正循环' : E.ensureOperations(S).publicSentiment < 25 ? '舆论反噬' : '平稳'}</span></div>
+          <div class="v12-situation-value">${Math.round(E.ensureOperations(S).publicSentiment)} <small style="font-size:11px;font-weight:600;color:var(--muted)">/ 100</small></div>
+          <div class="v12-sentiment-bar"><i class="v12-sentiment-fill" style="left:calc(${Math.max(0, Math.min(100, E.ensureOperations(S).publicSentiment))}% - 1px)"></i></div>
+          <div class="v12-situation-meta">粉丝动量 ${signed(E.ensureOperations(S).fanMomentum || 0)} · 粉丝 ${Math.round(S.fanbase || 0)} · 每周向 50 回归 1.5</div>
+        </div>
+        <div class="v12-situation-item">
+          <div class="v12-situation-label"><span>生效商业合同</span><span class="v12-tag gold">${E.getActiveContracts(S).length}/2</span></div>
+          <div class="v12-situation-value">+${fmt(fin.sponsorDeal.weekly)} <small style="font-size:11px;font-weight:600;color:var(--muted)">万/周</small></div>
+          <div class="v12-situation-meta">${E.getActiveContracts(S).length ? E.getActiveContracts(S).map((c) => esc(c.brandName || c.brandId)).join(' · ') : '沿用旧赞助体系'} · 满意度 ${Math.round(E.ensureOperations(S).sponsorSatisfaction)}%</div>
+        </div>
+        <div class="v12-situation-item">
+          <div class="v12-situation-label"><span>周边商品线</span><span class="v12-tag">${E.getMerchWeekly(S).lines.length}/2</span></div>
+          <div class="v12-situation-value">+${fmt(fin.merch)} <small style="font-size:11px;font-weight:600;color:var(--muted)">万/周</small></div>
+          <div class="v12-situation-meta">${E.getMerchWeekly(S).lines.length ? E.getMerchWeekly(S).lines.map((l) => esc(l.name || l.lineId)).join(' · ') : '尚未开启企划'} · 舆论系数 ×${E.getMerchWeekly(S).sentimentFactor.toFixed(2)}</div>
+        </div>
+        <div class="v12-situation-item" style="grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap">
+          <span class="v12-note">现场气势 <b class="${myMomentum >= 60 ? 'pos' : myMomentum < -20 ? 'neg' : ''}">${myMomentum >= 0 ? '+' : ''}${myMomentum}</b>${lastMomReport ? '（最近系列赛）' : '（待开赛）'} · 赞助条款预警 <b class="${clauseWarn ? 'neg' : 'pos'}">${clauseWarn}</b> 条 · 商务谈判支持 3 品牌 × 2 轮报价 × 三策略。</span>
+          <button class="btn sm primary" data-action="openSponsorNegotiation">${icon('bolt', 14)} 开启商务谈判</button>
+        </div>
+      </section>
 
       <div class="dash-cols">
         <div class="dash-main">
@@ -1317,38 +1343,69 @@
 
   function bracketView(S) {
     if (!S.playoffs) {
-      return `<section class="panel">${emptyState('standings', '季后赛对阵尚未产生', `常规赛 ${seasonWeeks(S)} 轮结束后，积分榜前 6 名将晋级季后赛：1/4 决赛（3vs6、4vs5）→ 半决赛（1、2 名对阵首轮胜者）→ 总决赛 BO5。`)}</section>`;
+      return `<section class="panel">${emptyState('standings', '季后赛对阵尚未产生', `常规赛 ${seasonWeeks(S)} 轮结束后，积分榜前 6 名将晋级季后赛：1/4 决赛 → 半决赛 → 总决赛 BO5。`)}</section>`;
     }
     const po = S.playoffs;
+    const fmt = po.format || (E.formatForYear ? E.formatForYear(S.year) : null) || {};
+    const verified = po.formatVerified === true || fmt.verified === true;
+    const formatLabel = po.formatLabel || (verified ? (fmt.rounds || '赛制待考') : '赛制待考');
+    const splitName = po.splitName || fmt.split || '春季/夏季';
+    const formatNote = po.formatNote || (verified ? (fmt.rounds || '') : `${fmt.rounds || '赛制待考'} · 待双源核实`);
     const champion = S.phase === 'offseason' ? (S.seasonSummary ? S.seasonSummary.championId : po.rounds[2].series[0].winnerId) : null;
-    const round = po.rounds[po.round] || po.rounds[2];
     const qf = po.rounds[0].series.map((s) => seriesCard(s, S)).join('');
     const sf = po.rounds[1].series.map((s) => seriesCard(s, S)).join('');
     const fin = seriesCard(po.rounds[2].series[0], S);
-    return `<div class="bracket-wrap">
+    const trophy = (E.getTrophyDetails ? E.getTrophyDetails(S).slice(-1)[0] : null) || null;
+    const sumAwards = (S.seasonSummary && S.seasonSummary.awards) || {};
+    const finalsScore = (trophy && trophy.finalsScore) || (S.seasonSummary && S.seasonSummary.finalsScore) || '—';
+    const fmvpName = (trophy && trophy.fmvpName) || (sumAwards.finalsMvp && sumAwards.finalsMvp.name) || '—';
+    const headCoach = (trophy && trophy.headCoach) || '—';
+    const gauntletHtml = po.gauntlet ? (() => {
+      const g = po.gauntlet;
+      const rows = g.rounds[0].series.map((ps) => {
+        const hn = ps.homeId && U.TEAM_INDEX[ps.homeId] ? U.TEAM_INDEX[ps.homeId].name : '待定';
+        const an = ps.awayId && U.TEAM_INDEX[ps.awayId] ? U.TEAM_INDEX[ps.awayId].name : '待定';
+        return `<div class="v12-gauntlet-row"><span class="v12-min0 v12-ellipsis">${esc(hn)} <b>${ps.played ? `${ps.homeWins}:${ps.awayWins}` : 'vs'}</b> ${esc(an)}</span><span class="v12-tag ${ps.played ? 'good' : ''}">${ps.played ? '已结束' : '待进行'}</span></div>`;
+      }).join('');
+      const seedTxt = g.done && g.worldSeeds.length
+        ? `3 号种子 ${esc(g.worldSeeds[0] && U.TEAM_INDEX[g.worldSeeds[0]] ? U.TEAM_INDEX[g.worldSeeds[0]].name : '—')} · 4 号种子 ${esc(g.worldSeeds[1] && U.TEAM_INDEX[g.worldSeeds[1]] ? U.TEAM_INDEX[g.worldSeeds[1]].name : '—')}`
+        : '资格赛进行中 · 决定全球总决赛 3/4 号种子';
+      return `<div class="v12-gauntlet-card"><div class="v12-gauntlet-head"><strong>赛区资格赛（冒泡赛） · BO${g.bestOf}</strong><span class="v12-tag gold">${seedTxt}</span></div>${rows}</div>`;
+    })() : '';
+    return `<div class="bracket-wrap v12-root">
+      <div class="v12-bracket-format">
+        <div class="v12-min0"><span class="kicker">游戏内季后赛推演（三轮浓缩） · ${S.year} · ${esc(splitName)}</span><strong>${esc(formatLabel)}</strong><small class="muted v12-ellipsis" title="游戏内推演映射与史实档案分离">${esc(fmt.note || formatNote)}</small></div>
+        <div class="v12-flex" style="gap:6px;flex-wrap:wrap">
+          <span class="v12-tag ${verified ? 'good' : 'gold'}">${verified ? '赛制已核实' : '浓缩推演 · 赛制待考'}</span>
+          <button class="btn sm ghost" data-action="openFinalReport" data-year="${S.year}" data-tab="format">${icon('book', 13)} LPL 真实赛制档案</button>
+        </div>
+      </div>
       ${champion ? `<div class="champion-banner">
         <div class="cb-glow"></div>
         ${crest(champion, 74)}
         <div class="cb-text"><span class="kicker">SEASON ${S.season} CHAMPIONS</span><h2>${esc(U.TEAM_INDEX[champion].name)}</h2><p>${esc(U.TEAM_INDEX[champion].motto)} · 捧起第 ${S.season} 赛季召唤师杯</p></div>
+        <div class="v12-champion-meta"><span>决赛 <b>${esc(finalsScore)}</b></span><span>FMVP <b>${esc(fmvpName)}</b></span><span>主教练 <b>${esc(headCoach)}</b></span></div>
         ${S.seasonSummary && S.seasonSummary.championId === S.clubId ? `<div class="cb-badge">${icon('star', 16)} 你的冠军</div>` : ''}
+        ${S.seasonSummary ? `<button class="btn sm primary v12-ceremony-btn" data-action="openTrophyCeremony">${icon('medal', 14)} 颁奖仪式</button>` : ''}
       </div>` : ''}
       <div class="bracket-scroll">
         <div class="bracket">
           <div class="bracket-col">
-            <div class="bc-head"><span>1/4 决赛</span><small>BO3 · 第 ${po.round === 0 ? '进行中' : '结束'}</small></div>
+            <div class="bc-head"><span>1/4 决赛${po.rounds[0].series.length > 2 ? ` · ${po.rounds[0].series.length} 场` : ''}</span><small>BO${po.rounds[0].bestOf} · 第 ${po.round === 0 ? '进行中' : '结束'}</small></div>
             <div class="bc-series">${qf}</div>
           </div>
           <div class="bracket-col">
-            <div class="bc-head"><span>半决赛</span><small>BO3</small></div>
+            <div class="bc-head"><span>半决赛</span><small>BO${po.rounds[1].bestOf}</small></div>
             <div class="bc-series">${sf}</div>
           </div>
           <div class="bracket-col">
-            <div class="bc-head"><span>总决赛</span><small>BO5</small></div>
+            <div class="bc-head"><span>总决赛</span><small>BO${po.rounds[2].bestOf}</small></div>
             <div class="bc-series">${fin}</div>
           </div>
         </div>
       </div>
-      <p class="bracket-note">${icon('info', 14)} 季后赛规则：常规赛前 2 名直接晋级半决赛，3-6 名进行 1/4 决赛；除总决赛为 BO5 外，其余系列赛均为 BO3，高顺位种子拥有主场优势（战力 +0.5）。</p>
+      ${gauntletHtml}
+      <p class="bracket-note">${icon('info', 14)} ${verified ? `季后赛规则：${esc(formatLabel)} · ${esc(splitName)}，高顺位种子拥有主场优势（战力 +0.5）。` : '赛制待考：当前按 1.1.x 通用六强单败规则推演（1/4 决赛 BO3 → 半决赛 BO3 → 总决赛 BO5），史实赛制待双源核实后启用。'}</p>
     </div>`;
   }
 
@@ -1824,7 +1881,7 @@
     const honors = (S.honors || []).slice().reverse();
     const intl = (S.intlHistory || []).slice().reverse();
     const last = S.lastIntlEvent;
-    const achievements = D.ACHIEVEMENTS || [];
+    const achievements = (D.ACHIEVEMENTS || []).concat(D.V12_ACHIEVEMENTS || []);
     const have = S.achievements || {};
     const unlockedCount = achievements.filter((a) => have[a.id]).length;
 
@@ -1854,7 +1911,58 @@
     const L = global.RiftPlayerLore;
     const realLpl = L && L.lplTitleRows ? L.lplTitleRows((S.year || 2026) + 1) : [];
     const realLplHtml = realLpl.length ? `<div class="lpl-wall">${realLpl.slice().reverse().map((r) => `<div class="lw-item">${U.TEAM_INDEX[r.cid] ? crest(r.cid, 24) : `<span class="code-pill">${esc(r.code)}</span>`}<div><b>${r.year} ${esc(r.label)}</b><small>${esc(r.name)}</small></div></div>`).join('')}</div>` : '';
-    const gameChampsHtml = (S.history && S.history.length) ? `<div class="table-wrap"><table class="data-table compact"><thead><tr><th>赛季</th><th>联赛冠军</th><th>我方联赛排名</th><th>赛季评级</th></tr></thead><tbody>${S.history.slice().reverse().map((h) => { const hy = (S.year || 2024) + (h.season || 1) - (S.season || 1); return `<tr><td class="num">${hy}（S${h.season}）</td><td><div class="tbl-player">${crest(h.championId, 22)}<b>${esc(h.championName)}</b></div></td><td class="num">第 ${h.userRegRank || h.userRank || '—'} 名</td><td><span class="pill subtle sm">${esc(h.grade || '—')}</span></td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty-inline">首个赛季结束后，历届联赛冠军将陈列在这里。</div>';
+    const trophyBySeason = {};
+    (E.getTrophyDetails ? E.getTrophyDetails(S) : []).forEach((t) => { trophyBySeason[t.season] = t; });
+    const gameChampsHtml = (S.history && S.history.length) ? `<div class="table-wrap"><table class="data-table compact"><thead><tr><th>赛季 / 赛制</th><th>联赛冠军</th><th>决赛比分</th><th>FMVP</th><th>主教练</th><th>我方排名</th><th>评级</th></tr></thead><tbody>${S.history.slice().reverse().map((h) => {
+      const hy = (S.year || 2024) + (h.season || 1) - (S.season || 1);
+      const td = trophyBySeason[h.season] || {};
+      return `<tr><td class="num">${hy}（S${h.season}）<small class="cell-sub">${esc(h.split || td.split || '—')} · ${esc(td.formatLabel || '赛制待考')}</small></td><td><div class="tbl-player">${crest(h.championId, 22)}<b>${esc(h.championName)}</b></div></td><td class="num">${esc(h.finalsScore || td.finalsScore || '—')}</td><td>${esc(h.fmvpName || td.fmvpName || '—')}</td><td>${esc(h.headCoach || td.headCoach || '—')}</td><td class="num">第 ${h.userRegRank || h.userRank || '—'} 名</td><td><span class="pill subtle sm">${esc(h.grade || '—')}</span></td></tr>`;
+    }).join('')}</tbody></table></div>` : '<div class="empty-inline">首个赛季结束后，历届联赛冠军将陈列在这里。</div>';
+
+    // v1.2 LPL 史册：全部经 RiftHistoryLore 按 beforeYear 严格过滤，未核实字段显示「待考」
+    const HL = global.RiftHistoryLore;
+    const loreBeforeYear = Math.min(S.year || 2026, D.YEAR_MAX) + 1;
+    const loreSectionHtml = HL ? (() => {
+      const yMax = Math.min(S.year || D.YEAR_MAX, D.YEAR_MAX);
+      const sel = Math.max(D.YEAR_MIN, Math.min(Number(ui && ui.loreYear) || yMax, yMax));
+      const tab = ['format', 'playoffs', 'awards'].includes(ui && ui.loreTab) ? ui.loreTab : 'format';
+      const txt = (val) => `<span class="${val == null || val === '' ? 'v12-unverified' : ''}" title="未双源核实，暂缺">${esc(HL.loreText(val))}</span>`;
+      const years = HL.formats(loreBeforeYear).map((x) => x.year);
+      const tabsHtml = [['format', '赛制演进'], ['playoffs', '季后赛对阵与决赛'], ['awards', '个人荣誉与教练名录']]
+        .map(([k, label]) => `<button class="fchip sm ${tab === k ? 'active' : ''}" data-action="setLoreTab" data-tab="${k}">${label}</button>`).join('');
+      const selectHtml = `<select class="select v12-lore-select" data-lore-year>${years.slice().reverse().map((y) => `<option value="${y}" ${y === sel ? 'selected' : ''}>${y} 年</option>`).join('')}</select>`;
+      let content = '';
+      if (tab === 'format') {
+        const f = HL.byYear(sel);
+        content = `<div class="v12-lore-list">
+          <div class="v12-lore-card"><div class="v12-lore-card-head">${sel} 年 LPL 赛制</div><div class="v12-lore-card-body">${txt(f && f.format)}</div></div>
+          <div class="table-wrap"><table class="v12-lore-table data-table compact"><thead><tr><th>年份</th><th>赛制</th><th>核实状态</th></tr></thead><tbody>${years.slice().reverse().map((y) => {
+            const ff = HL.byYear(y);
+            return `<tr><td class="num">${y}</td><td>${txt(ff && ff.format)}</td><td><span class="v12-tag ${HL.verified(y) ? 'good' : 'gold'}">${HL.verified(y) ? '已核实' : '待考'}</span></td></tr>`;
+          }).join('')}</tbody></table></div>
+        </div>`;
+      } else if (tab === 'playoffs') {
+        const rows = HL.playoffs(loreBeforeYear).filter((p) => p.year === sel);
+        content = rows.length ? `<div class="v12-lore-list">${rows.map((p) => `<div class="v12-lore-card">
+          <div class="v12-lore-card-head"><span>${sel} ${esc(p.split)}</span><span class="v12-tag">冠军 ${txt(p.final && p.final.champ)}</span></div>
+          <div class="v12-lore-card-body">亚军 ${txt(p.final && p.final.runner)} · 决赛比分 ${txt(p.final && p.final.score)} · FMVP ${txt(p.final && p.final.fmvp)} · 冠军教练 ${txt(p.final && p.final.coach)}</div>
+          <div style="margin-top:6px"><button class="btn sm ghost" data-action="openFinalReport" data-year="${sel}" data-tab="playoffs">查看详情与对阵</button></div>
+        </div>`).join('')}</div>` : `<div class="v12-lore-empty">${sel} 年暂无已收录的季后赛记录（防剧透：仅展示 ${loreBeforeYear - 1} 年及以前）。</div>`;
+      } else {
+        const a = (HL.awards(loreBeforeYear).find((x) => x.year === sel)) || {};
+        const cs = HL.coaches(null, loreBeforeYear).filter((c) => Number(c.from) <= sel && (c.to == null || Number(c.to) >= sel));
+        content = `<div class="v12-lore-list">
+          <div class="v12-lore-card"><div class="v12-lore-card-head">${sel} 年个人荣誉</div><div class="v12-lore-card-body">常规赛 MVP ${txt(a.mvp)} · 最佳新秀 ${txt(a.rookie)} · FMVP ${txt(a.fmvp)} · 最佳阵容一阵 ${(a.firstTeam && a.firstTeam.length) ? esc(a.firstTeam.join('、')) : txt(null)}</div></div>
+          ${cs.length ? cs.map((c) => `<div class="v12-lore-coach-row"><strong>${esc(c.code)}</strong><span>主教练 ${txt(c.name)} · ${c.from}–${txt(c.to)}</span></div>`).join('') : `<div class="v12-lore-empty">${sel} 年教练名录待双源核实回填。</div>`}
+        </div>`;
+      }
+      return `<section class="panel v12-lore-wrap">
+        <div class="panel-head v12-lore-head"><div><span class="kicker">LPL ARCHIVE · VERIFIED HISTORY</span><h3>LPL 史册 · 真实历史赛制与决赛档案</h3></div><span class="panel-note">仅收录截至 ${loreBeforeYear - 1} 年双源核实条目，与游戏内三轮浓缩推演分离</span></div>
+        <div class="v12-lore-notice">史实口径：赛制文本、决赛比分、FMVP 与冠军教练均按双源核对清单逐字段标记；冲突或单源字段（如 2013–2016 FMVP、2015 夏 LGD 教练、2019 春 iG 教练）一律标「待考」，绝不臆造。游戏内季后赛对阵为三轮浓缩推演，不代表真实赛制。</div>
+        <div class="filter-row v12-flex" style="gap:8px;flex-wrap:wrap">${tabsHtml}${selectHtml}<button class="btn sm ghost" data-action="openFinalReport" data-year="${sel}" data-tab="${tab}">展开史册详情</button></div>
+        ${content}
+      </section>`;
+    })() : '';
 
     const achCards = achievements.map((a) => {
       const got = !!have[a.id];
@@ -1909,6 +2017,8 @@
         <div class="panel-head"><div><span class="kicker">SILVER DRAGON CUP</span><h3>LPL 历届联赛冠军墙（真实史实）</h3></div><span class="panel-note">含 2013 首届 OMG / PE 与 2025 赛段制冠军</span></div>
         ${realLplHtml}
       </section>
+
+      ${loreSectionHtml}
 
       <section class="panel">
         <div class="panel-head"><div><span class="kicker">CLUB LEAGUE DYNASTY</span><h3>本存档历届联赛冠军</h3></div><span class="panel-note">已产生 ${(S.history || []).length} 个联赛冠军</span></div>
@@ -1968,6 +2078,9 @@
     const cap = E.getSalaryCap(S);
     const team = U.TEAM_INDEX[S.clubId] || {};
     const deal = fin.sponsorDeal;
+    const deals = E.getActiveContracts(S);
+    const merchInfo = E.getMerchWeekly(S);
+    const sentimentLog = (op.sentimentLog || []).slice(-5).reverse();
     const runway = fin.net < 0 ? Math.round(S.cash / Math.abs(fin.net)) : null;
     const pct = Math.min(100, Math.round(cap.ratio * 100));
     const demandBanner = op.demand ? `<div class="window-banner open demand-banner ${op.demand.type === 'retire' ? 'retire' : ''}">
@@ -2009,7 +2122,7 @@
     const socialLog = (op.socialLog || []).slice(-3).reverse().map((l) => `S${l.season}W${l.week} ${esc(l.name)}（粉丝 ${l.fan >= 0 ? '+' : ''}${l.fan}）`).join(' · ');
 
     return `<div class="view operations-view">
-      <div class="page-head"><div><span class="kicker">CLUB OPERATIONS</span><h2>俱乐部运营</h2><p>商业赞助、社媒舆论、薪资帽与更衣室诉求：经营不止于赛场。</p></div></div>
+      <div class="page-head"><div><span class="kicker">CLUB OPERATIONS</span><h2>俱乐部运营</h2><p>商业赞助、社媒舆论、薪资帽与更衣室诉求：经营不止于赛场。</p></div><button class="btn primary sm" data-action="openSponsorNegotiation">${icon('bolt', 15)} 开启商务谈判</button></div>
       ${demandBanner}
       <section class="panel">
         <div class="panel-head"><div><span class="kicker">SALARY CAP</span><h3>薪资帽与财务健康</h3></div><span class="panel-note">薪资帽按联盟分红 + 周边收入动态核算</span></div>
@@ -2036,6 +2149,38 @@
       <section class="panel">
         <div class="panel-head"><div><span class="kicker">SOCIAL MEDIA</span><h3>每周社媒运营</h3></div><span class="panel-note">连发造势收益递减 · 当前连续 ${op.socialStreak || 0} 周${socialLog ? ` · 最近：${socialLog}` : ''}</span></div>
         <div class="op-grid four">${socialCards}</div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><div><span class="kicker">V1.2 CONTRACTS</span><h3>生效商务合同</h3></div><span class="panel-note">最多 2 份生效合同 · 主合同同步计入旧赞助栏</span></div>
+        ${deals.length ? `<div class="v12-contract-list">${deals.map((c, i) => `<div class="v12-contract-item">
+          <div class="v12-contract-main">
+            <div class="v12-contract-title">${esc(c.brandName || c.brandId)} <span class="v12-tag ${i === 0 ? 'gold' : ''} sm">${i === 0 ? '主合同' : '副赞助'}</span> <span class="v12-tag sm">${esc(((D.SPONSOR_STRATEGIES || []).find((st) => st.id === c.strategy) || {}).name || c.strategy || 'safe')}</span></div>
+            <div class="v12-note">+${fmt(c.weekly)} 万/周 · S${c.seasonStart}–S${c.seasonEnd}（${c.years} 年）· 违约金 ${fmt(c.buyout)} 万${c.clause ? ` · 条款 ${esc(c.clause.label)}（未达标周扣 ${Math.round(c.clause.penalty * 100)}%）` : ''}</div>
+          </div>
+          <button class="btn sm ghost" data-action="sponsorTerminate" data-id="${esc(c.id)}">解约</button>
+        </div>`).join('')}</div>` : '<div class="empty-inline">暂无谈判合同，当前沿用 1.1.x 赞助体系。点击「开启商务谈判」签约新品牌。</div>'}
+      </section>
+      <section class="panel">
+        <div class="panel-head"><div><span class="kicker">FAN SENTIMENT</span><h3>舆论与粉丝</h3></div><span class="panel-note">赛果 / 连胜连败 / 让二追三 / 社媒与采访共同驱动，每周向 50 回归 1.5</span></div>
+        <div class="v12-situation-card">
+          <div class="v12-situation-item"><div class="v12-situation-label"><span>舆论口碑</span><span class="v12-tag ${op.publicSentiment >= 60 ? 'good' : op.publicSentiment < 25 ? 'bad' : ''}">${op.publicSentiment >= 60 ? '热度正循环' : op.publicSentiment < 25 ? '舆论反噬' : '平稳'}</span></div><div class="v12-situation-value">${Math.round(op.publicSentiment)}</div><div class="v12-sentiment-bar"><i class="v12-sentiment-fill" style="left:calc(${Math.max(0, Math.min(100, op.publicSentiment))}% - 1px)"></i></div></div>
+          <div class="v12-situation-item"><div class="v12-situation-label"><span>粉丝动量（近 4 周均值）</span><span class="v12-tag ${op.fanMomentum >= 0 ? 'good' : 'bad'}">${signed(op.fanMomentum || 0)}</span></div><div class="v12-situation-value">${Math.round(S.fanbase || 0)} <small style="font-size:11px;font-weight:600;color:var(--muted)">粉丝热度</small></div><div class="v12-situation-meta">赞助满意度 ${Math.round(op.sponsorSatisfaction)}% · 舆论系数 ×${E.getSentimentFactor(S).toFixed(2)}</div></div>
+          <div class="v12-situation-item"><div class="v12-situation-label"><span>近期舆论事件</span><span class="v12-tag">最近 ${sentimentLog.length}/20 条</span></div><div class="v12-sentiment-log">${sentimentLog.length ? sentimentLog.map((l) => `<div class="v12-sentiment-entry"><span>S${l.season}W${l.week} ${esc(l.reason || '舆情变动')}</span><span class="delta ${l.delta >= 0 ? 'up' : 'down'}">${l.delta >= 0 ? '+' : ''}${l.delta}</span></div>`).join('') : '<div class="v12-note">尚无舆情记录，比赛与社媒运营后开始累计。</div>'}</div></div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><div><span class="kicker">MERCHANDISE</span><h3>周边商品线</h3></div><span class="panel-note">每赛季最多同时运营 2 条 · 企划费每赛季仅首次扣一次 · 合计周产出 ≤ 14 万</span></div>
+        <div class="v12-merch-grid">${(D.MERCH_LINES || []).map((l) => {
+          const activeLine = merchInfo.lines.some((x) => x.lineId === l.lineId);
+          const full = merchInfo.lines.length >= 2;
+          return `<div class="v12-merch-card ${activeLine ? 'active' : ''}">
+            <div class="v12-neg-row"><strong>${esc(l.name)}</strong><span class="v12-tag ${activeLine ? 'good' : ''} sm">${activeLine ? '运营中' : `+${l.weeklyBase} 万/周`}</span></div>
+            <div class="v12-merch-cost">${activeLine ? '本季已投入' : `企划投入 ${l.investedCost} 万`}</div>
+            <p class="v12-note">${esc(l.desc)}</p>
+            <button class="btn sm ${activeLine || full ? 'ghost' : 'primary'}" data-action="selectMerchLine" data-id="${esc(l.lineId)}" ${activeLine || full ? 'disabled' : ''}>${activeLine ? '已上线' : full ? '已达 2 条上限' : '投入上线'}</button>
+          </div>`;
+        }).join('')}</div>
+        <div class="v12-note" style="margin-top:8px">当前周周边收入 +${fmt(fin.merch)} 万 · 人气王首发 ${merchInfo.popularStarters} 人 · 舆论系数 ×${merchInfo.sentimentFactor.toFixed(2)}</div>
       </section>
       <section class="panel">
         <div class="panel-head"><div><span class="kicker">LOCKER ROOM LOG</span><h3>更衣室诉求记录</h3></div><span class="panel-note">处理诉求会影响士气、默契与董事会信心</span></div>
@@ -2531,7 +2676,7 @@
 
   global.RiftViews = {
     startScreen, shell, renderView, dashboardView, rosterView, transferView, tacticsView, scheduleView, operationsView,
-    standingsView, financeView, academyView, objectivesView, registryView, intlView, previewForUser, ctaInfo, getUserStanding, phaseLabel,
+    bracketView, honorsView, standingsView, financeView, academyView, objectivesView, registryView, intlView, previewForUser, ctaInfo, getUserStanding, phaseLabel,
     userNextPlayoffSeries, userStillAlive, formChip, valTone, seriesCard, teamShort, allTransferTargets, liveObjectives,
     ATTR_ORDER
   };

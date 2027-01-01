@@ -48,7 +48,8 @@
     focusId: null,
     modalOpts: null,
     liveData: null,
-    pendingAdvance: null
+    pendingAdvance: null,
+    negotiation: null
   };
 
   /* ======================================================================
@@ -67,7 +68,7 @@
     catch (e) { toast('本地存储写入失败（可能空间不足），请导出存档备份。', 'error', 4200); return false; }
   }
   function defaultSettings() {
-    return Object.assign({ reduceMotion: false, autoSave: true, fastLive: false }, AU ? AU.DEFAULTS : {});
+    return Object.assign({ reduceMotion: false, autoSave: true, fastLive: false, simplifyLiveFx: false }, AU ? AU.DEFAULTS : {});
   }
   function loadSettings() {
     const base = defaultSettings();
@@ -79,6 +80,7 @@
   }
   function applySettings() {
     document.body.classList.toggle('reduce-motion', !!settings.reduceMotion);
+    document.body.classList.toggle('simplify-live-fx', !!settings.simplifyLiveFx);
     if (AU) AU.configure(settings);
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* noop */ }
   }
@@ -154,7 +156,7 @@
     return true;
   }
   function normalizeState(st) {
-    st.version = st.version || 2;
+    if ((st.version || 0) < 4) st.version = 4;
     st.mode = st.mode || 'lpl';
     st.leagueTier = st.leagueTier || 'lpl';
     // 年份体系：旧存档按当前赛季回推年份，并补齐名录 / 转会日志
@@ -166,6 +168,23 @@
     st.academy = Object.assign(E.makeAcademyState(), st.academy || {});
     st.retirements = st.retirements || [];
     E.ensureOperations(st);
+    if (E.ensureSeasonBusinessState) E.ensureSeasonBusinessState(st);
+    st.trophyDetails = st.trophyDetails || [];
+    // v1.2：仅补齐赛制标签，不重构进行中的 state.playoffs.rounds
+    if (st.playoffs && Array.isArray(st.playoffs.rounds) && E.formatForYear) {
+      const fmt = E.formatForYear(st.year);
+      if (fmt) {
+        st.playoffs.formatId = st.playoffs.formatId || fmt.id;
+        st.playoffs.splitName = st.playoffs.splitName || fmt.split;
+        st.playoffs.formatVerified = st.playoffs.formatVerified != null ? st.playoffs.formatVerified : (fmt.verified === true);
+        st.playoffs.formatLabel = st.playoffs.formatLabel || (st.playoffs.formatVerified ? fmt.rounds : '赛制待考');
+        st.playoffs.formatNote = st.playoffs.formatNote || (st.playoffs.formatVerified ? fmt.rounds : `${fmt.rounds} · 待双源核实`);
+        st.playoffs.format = st.playoffs.format || fmt;
+        st.playoffs.gauntlet = st.playoffs.gauntlet || null;
+        st.playoffs.lowerBracket = st.playoffs.lowerBracket || null;
+        st.playoffs.championCoach = st.playoffs.championCoach || null;
+      }
+    }
     st.youthSquad = st.youthSquad || [];
     st.youthIntake = st.youthIntake || null;
     st.promotionHistory = st.promotionHistory || [];
@@ -313,10 +332,14 @@
     return hit ? hit.id : null;
   }
 
+  let liveShellHtml = '';
   function openModal(innerHtml, opts) {
     opts = opts || {};
+    const liveForSubModal = opts.liveKeep ? ui.liveData : null;
+    if (opts.liveKeep) liveShellHtml = modalRoot.innerHTML;
     closeModal(true);
     ui.modalOpts = opts;
+    if (liveForSubModal) ui.liveData = liveForSubModal;
     modalRoot.innerHTML = `<div class="modal-overlay"><div class="modal-dialog ${opts.size || 'md'} ${opts.cls || ''}" role="dialog" aria-modal="true">${innerHtml}</div></div>`;
     modalRoot.querySelector('.modal-overlay').addEventListener('mousedown', (e) => {
       if (e.target === e.currentTarget && !(ui.modalOpts && ui.modalOpts.locked)) closeModal();
@@ -328,12 +351,26 @@
   function closeModal(force) {
     if (!force && ui.modalOpts && ui.modalOpts.locked) return;
     const closingPatchId = ui.modalOpts && ui.modalOpts.patchId;
+    const keepLive = !!(ui.modalOpts && ui.modalOpts.liveKeep);
+    const liveBeforeClose = ui.liveData;
     clearLiveTimer();
     if (window.RiftMap) window.RiftMap.destroy();
     modalRoot.innerHTML = '';
     document.body.classList.remove('modal-open');
     ui.modalOpts = null;
-    ui.liveData = null;
+    ui.liveData = keepLive ? liveBeforeClose : null;
+    if (keepLive) {
+      modalRoot.innerHTML = liveShellHtml;
+      liveShellHtml = '';
+      document.body.classList.add('modal-open');
+      const ov = modalRoot.querySelector('.modal-overlay');
+      if (ov) ov.addEventListener('mousedown', (e) => {
+        if (e.target === e.currentTarget && !(ui.modalOpts && ui.modalOpts.locked)) closeModal();
+      });
+    }
+    if (keepLive && liveBeforeClose && !liveBeforeClose.finished && !liveBeforeClose.cmdPending) {
+      liveTimer = setTimeout(liveStep, liveDelay(420));
+    }
     // 玩家主动关闭「带蓝贴的」三大赛战报 / 赛季总结后，精准自动弹出该届蓝贴一次（MSC 等无蓝贴赛事不弹、不抢占新弹窗）
     if (!force && S && closingPatchId) {
       const pid = closingPatchId;
@@ -455,7 +492,7 @@
     ui.view = 'dashboard'; ui.busy = false; ui.navOpen = false; ui.marketTab = 'buy';
     ui.marketRole = 'ALL'; ui.marketStatus = 'affordable'; ui.marketSort = 'ovr'; ui.marketSearch = '';
     ui.marketPage = 1; ui.scheduleTab = 'mine'; ui.scheduleRound = 1; ui.standingsTab = null;
-    ui.pendingAdvance = null; ui.focusId = null;
+    ui.pendingAdvance = null; ui.focusId = null; ui.negotiation = null;
     ui.registryTeam = null; ui.registryYear = null;
   }
   function loadRecord(rec, silent) {
@@ -663,6 +700,33 @@
               ui.view = (res && (res.waitingForIntl || S.intlLive)) ? 'intl' : 'dashboard';
               if (S.intlLive) { ui.intlTab = 'overview'; ui.intlStageViewIdx = null; }
               autosave(); render(); scrollTop();
+              if (res && res.gauntletWaiting && res.waitingForUser && res.userSeries) {
+                const gs = res.userSeries;
+                const gser = E.simulateSeries(S, gs.homeId, gs.awayId, gs.bestOf, { isPlayoff: true, rng: Math.random });
+                openLiveMatch(gser, {
+                  title: `赛区资格赛 · ${gs.roundName || '冒泡赛'}`,
+                  onFinish: () => {
+                    try {
+                      E.recordGauntletSeries(S, gs.id, gser, Math.random);
+                      const nr = E.finalizePlayoffRoundIfComplete(S, Math.random);
+                      ui.busy = false; closeModal(true);
+                      ui.view = (nr && (nr.waitingForIntl || S.intlLive)) ? 'intl' : 'dashboard';
+                      if (S.intlLive) { ui.intlTab = 'overview'; ui.intlStageViewIdx = null; }
+                      autosave(); render(); scrollTop();
+                      if (nr && (nr.waitingForIntl || S.intlLive)) {
+                        toast(`【${S.intlLive.label}】开幕！前往国际赛中心推进赛程`, 'success', 4000);
+                      } else if (nr.seasonEnded) {
+                        ui.standingsTab = 'bracket';
+                        openModal(M.seasonSummaryModal(S), { size: 'xl', cls: 'summary-modal', patchId: (S.seasonSummary && S.seasonSummary.patchId) || null });
+                      }
+                    } catch (err) {
+                      console.error(err); ui.busy = false; closeModal(true); autosave(); render();
+                      toast('赛区资格赛结算出现异常，已回退到自动存档。', 'error');
+                    }
+                  }
+                });
+                return;
+              }
               if (res && (res.waitingForIntl || S.intlLive)) {
                 toast(`【${S.intlLive.label}】开幕！${S.intlLive.userParticipated ? 'LPL 军团已就位，前往赛事中心逐场指挥' : '前往国际赛中心观战与推进'}`, 'success', 4400);
               } else if (res.seasonEnded) {
@@ -684,7 +748,9 @@
         if (res && (res.waitingForIntl || S.intlLive)) { ui.view = 'intl'; ui.intlTab = 'overview'; ui.intlStageViewIdx = null; }
         else if (res.seasonEnded) { ui.view = 'dashboard'; ui.standingsTab = 'bracket'; }
         autosave(); render();
-        if (res && (res.waitingForIntl || S.intlLive)) {
+        if (res && res.gauntletWaiting && res.waitingForUser && res.userSeries) {
+          startPlayoffAdvance();
+        } else if (res && (res.waitingForIntl || S.intlLive)) {
           toast(`【${S.intlLive.label}】国际赛阶段开启，可在国际赛中心推进赛程`, 'success', 4000);
         } else if (res.seasonEnded) {
           openModal(M.seasonSummaryModal(S), { size: 'xl', cls: 'summary-modal', patchId: (S.seasonSummary && S.seasonSummary.patchId) || null });
@@ -782,6 +848,68 @@
     };
   }
 
+  function liveUserSide(d) {
+    if (!d || !S || !d.series) return null;
+    return d.series.homeId === S.clubId ? 'A' : d.series.awayId === S.clubId ? 'B' : null;
+  }
+  function liveMomentumHtml(series, d) {
+    const m = series && series.momentum;
+    if (!m) return '';
+    const a = U.clamp(m.A || 0, -100, 100), b = U.clamp(m.B || 0, -100, 100);
+    const home = U.TEAM_INDEX[series.homeId], away = U.TEAM_INDEX[series.awayId];
+    const host = (series.isPlayoff && series.homeBonusTeam)
+      ? (series.homeBonusTeam === series.homeId ? home : away) : null;
+    return `<div class="v12-ls-momentum">
+      <div class="v12-ls-momentum-head"><span>${U.esc(home.id)} 气势 <b class="v12-ls-momentum-val">${Math.round(a)}</b></span>
+        <span class="v12-ls-crowd ${host ? 'hot' : 'cold'}">${U.icon('flame', 12)} ${host ? U.esc(host.id) + ' 主场声浪' : '中立场馆'}</span>
+        <span><b class="v12-ls-momentum-val">${Math.round(b)}</b> 气势 ${U.esc(away.id)}</span></div>
+      <div class="v12-ls-momentum-track"><em class="v12-ls-momentum-center"></em>
+        <i class="v12-ls-momentum-pin" style="left:${U.clamp(50 + a / 4, 2, 98).toFixed(1)}%"></i>
+        <i class="v12-ls-momentum-pin away" style="left:${U.clamp(50 + b / 4, 2, 98).toFixed(1)}%"></i></div>
+    </div>`;
+  }
+  function livePauseBtn(series, d) {
+    if (!S || !d || d.opts.replay || !liveUserSide(d) || U.clamp(Number(series.bestOf) || 3, 1, 5) < 5 || series.pauseUsed) return '';
+    return `<button class="btn sm ghost v12-live-pause-btn" data-action="livePause">${U.icon('bolt', 13)} 战术暂停 1/1</button>`;
+  }
+  function liveBpHtml(series, gi) {
+    const g = series.games && series.games[gi];
+    if (!g || !g.picks || !series._ctx) return '';
+    const ctx = series._ctx;
+    const compA = E.compPhaseDelta(ctx.home, g.picks.A);
+    const compB = E.compPhaseDelta(ctx.away, g.picks.B);
+    const nerfA = ctx.home.nerfedChampSet, nerfB = ctx.away.nerfedChampSet;
+    const hasNerf = (set, champ) => !!(set && typeof set.has === 'function' && set.has(champ));
+    const edge = (compA.fight || 0) - (compB.fight || 0);
+    const rows = D.ROLES.map((r) => {
+      const pa = g.picks.A[r] || '—', pb = g.picks.B[r] || '—';
+      const na = hasNerf(nerfA, pa), nb = hasNerf(nerfB, pb);
+      return `<div class="v12-bp-row"><span class="v12-bp-role">${D.ROLE_META[r].name}</span>
+        <span class="v12-bp-pick ${na ? 'nerfed' : ''}">${U.esc(pa)}${na ? ' · 削' : ''}</span>
+        <span class="v12-bp-edge ${edge >= 0 ? 'good' : 'bad'}">${edge >= 0 ? '蓝方 +' : '红方 +'}${Math.abs(edge).toFixed(2)}</span>
+        <span class="v12-bp-pick ${nb ? 'nerfed' : ''}">${U.esc(pb)}${nb ? ' · 削' : ''}</span></div>`;
+    }).join('');
+    return `<div class="v12-bp-panel" id="liveBpPanel">
+      <div class="v12-bp-head" data-action="toggleBpPanel"><span>${U.icon('shield', 13)} BP 对位面板 · 第 ${gi + 1} 局</span>
+        <small>蓝阵容 ${Number(compA.fight || 0).toFixed(2)} / 红阵容 ${Number(compB.fight || 0).toFixed(2)} · 点击折叠</small></div>
+      <div class="v12-bp-body"><div class="v12-bp-row" style="font-size:11px;color:var(--muted);border-bottom:1px solid var(--line)"><span>位置</span><span>蓝色方</span><span>对位研判</span><span>红色方</span></div>${rows}</div>
+    </div>`;
+  }
+  function liveIntervalHtml(series, d, gi) {
+    if (!series || !d || d.opts.replay || Number(series.bestOf) < 5) return '';
+    const side = liveUserSide(d);
+    if (!side) return '';
+    const played = (series.games || []).slice(0, gi);
+    let myWins = 0, oppWins = 0;
+    played.forEach((g) => { if (g.winnerSide === side) myWins++; else oppWins++; });
+    if (Math.abs(myWins - oppWins) < 2 || played.length >= Number(series.bestOf) - 2) return '';
+    const down02 = myWins === 0 && oppWins >= 2;
+    return `<div class="v12-ls-interval ${down02 ? 'danger' : ''}">
+      <div><strong>${down02 ? '更衣室调整 · 背水一战' : '更衣室调整 · 乘胜追击'}</strong><span>${down02 ? '0:2 落后触发背水一战士气加成，可换 1 名同位置替补' : '2:0 领先，注意对手背水一战的反扑'}</span></div>
+      ${down02 ? `<div class="v12-ls-interval-actions"><button class="btn sm ghost" data-action="openSubstitution">${U.icon('roster', 13)} 局间换人</button></div>` : ''}
+    </div>`;
+  }
+
   function renderLiveStage(gi) {
     const d = ui.liveData; if (!d) return;
     const { series, opts } = d;
@@ -793,8 +921,9 @@
     stage.innerHTML = `<div class="ls-wrap">
       <div class="ls-topline">
         <span class="pill gold">第 ${gi + 1} 局 / 共 ${series.games.length} 局 · BO${series.bestOf}</span>
-        <span class="ls-round">${U.esc(roundLabel)}</span>
+        <span class="ls-round">${U.esc(roundLabel)}</span>${livePauseBtn(series, d)}
       </div>
+      ${liveMomentumHtml(series, d)}
       <div class="ls-board">
         <div class="ls-team home">${U.crest(series.homeId, 44)}<div><strong>${U.esc(home.name)}</strong><small>${U.esc(home.id)} · 蓝色方</small></div></div>
         <div class="ls-center">
@@ -810,6 +939,7 @@
         <span class="ls-gold-team away">${U.esc(away.id)}</span>
       </div>
       <div class="ls-objs" id="lsObjs"><span>小龙 <b id="lsDr">0 : 0</b></span><span>大龙 <b id="lsBar">0 : 0</b></span><span>推塔 <b id="lsTw">0 : 0</b></span></div>
+      ${liveBpHtml(series, gi)}${liveIntervalHtml(series, d, gi)}
       <div class="ls-live-grid">
         <div class="lm-panel">
           <div class="lm-head"><span class="kicker">LIVE TACTICAL MAP</span><strong>召唤师峡谷 · 实时动态</strong></div>
@@ -851,7 +981,10 @@
     if (AU) {
       AU.stopAll();
       AU.playSfx('start');
-      if (settings.ttsEnabled) AU.speak(`第 ${gi + 1} 局比赛开始，${home.name} 对阵 ${away.name}，双方进入召唤师峡谷。`, { important: true });
+      AU.playSfx('bp');
+      const momNow = series.momentum || {};
+      if (series.isPlayoff && ((series.homeBonusTeam === series.homeId && (momNow.A || 0) >= 60) || (series.homeBonusTeam === series.awayId && (momNow.B || 0) >= 60))) AU.playSfx('crowd');
+      if (settings.ttsEnabled) AU.speak(`第 ${gi + 1} 局比赛开始，${home.name} 对阵 ${away.name}，BP 对位已锁定，双方进入召唤师峡谷。`, { important: true });
     }
     liveTimer = setTimeout(liveStep, liveDelay(800));
   }
@@ -1050,6 +1183,7 @@
     d.selectedGame = U.clamp(d.selectedGame == null ? d.series.games.length - 1 : d.selectedGame, 0, d.series.games.length - 1);
     const refs = liveRefs();
     if (!refs.stage || !refs.result) return;
+    if (d.opts.replay && !refs.stage.innerHTML.trim()) renderLiveStage(d.selectedGame);
     refs.stage.style.display = 'none';
     refs.result.style.display = 'block';
     refs.result.innerHTML = renderLiveResultHTML();
@@ -1059,8 +1193,13 @@
     if (refs.series) refs.series.textContent = `大比分 ${d.series.homeWins} : ${d.series.awayWins}`;
     if (refs.foot) {
       refs.foot.style.display = 'flex';
+      const canInterview = !d.opts.replay && S && liveUserSide(d) && !(S.operations && (S.operations.interviewCooldownWeeks || 0) > 0);
+      const interviewHtml = canInterview ? `<div class="v12-ls-interview" id="liveInterview">
+        <div class="v12-ls-interview-head">赛后采访 · 选择表态（影响舆论与粉丝）</div>
+        <div class="v12-ls-interview-actions">${(D.INTERVIEW_CHOICES || []).map((c) => `<button class="btn sm ghost" data-action="interviewChoice" data-id="${U.esc(c.id)}">${U.esc(c.name)} <small>舆论 +${c.sentiment}</small></button>`).join('')}</div>
+      </div>` : '';
       if (d.opts.onFinish) {
-        refs.foot.innerHTML = `<span class="foot-hint">${U.icon('info', 14)} 系列赛结束 · ${totalGames} 局 · 胜者 ${U.esc(winner.name)}。${d.opts.continueHint || '点击继续结算本周并进入下一周。'}</span><button class="btn primary" data-action="liveContinue">继续 ${U.icon('chevronRight', 16)}</button>`;
+        refs.foot.innerHTML = `${interviewHtml}<span class="foot-hint">${U.icon('info', 14)} 系列赛结束 · ${totalGames} 局 · 胜者 ${U.esc(winner.name)}。${d.opts.continueHint || '点击继续结算本周并进入下一周。'}</span><button class="btn primary" data-action="liveContinue">继续 ${U.icon('chevronRight', 16)}</button>`;
       } else {
         if (refs.close) refs.close.style.display = 'grid';
         refs.foot.innerHTML = `<span class="foot-hint">${U.icon('info', 14)} 历史比赛战报 · 点击上方局数切换查看每局数据</span><button class="btn primary" data-action="liveContinue">关闭</button>`;
@@ -1419,6 +1558,61 @@
       toast(res.message, res.ok ? 'success' : 'error');
       if (res.ok) { autosave(); render(); }
     },
+    openSponsorNegotiation(el) {
+      if (!S) return;
+      const brands = E.getNegotiationBrands(S);
+      ui.negotiation = {
+        brandId: (el && el.dataset && el.dataset.brand) || (brands[0] && brands[0].id) || 'peripheral',
+        strategy: 'safe', intensity: 100, round: 1, offer: null,
+        feedback: '选择品牌与谈判策略，拖动报价强度滑块后发起报价。'
+      };
+      openModal(M.sponsorNegotiationModal(S, ui.negotiation.brandId, ui.negotiation), { size: 'xl', cls: 'v12-neg-modal' });
+    },
+    negSelectBrand(el) {
+      if (!S || !ui.negotiation) return;
+      ui.negotiation.brandId = el.dataset.brand;
+      ui.negotiation.round = 1; ui.negotiation.offer = null;
+      ui.negotiation.feedback = '已切换品牌，请重新发起第 1 轮报价。';
+      openModal(M.sponsorNegotiationModal(S, ui.negotiation.brandId, ui.negotiation), { size: 'xl', cls: 'v12-neg-modal' });
+    },
+    negSelectStrategy(el) {
+      if (!S || !ui.negotiation) return;
+      ui.negotiation.strategy = el.dataset.strategy;
+      ui.negotiation.offer = null;
+      ui.negotiation.feedback = '已切换谈判策略，请重新发起报价。';
+      openModal(M.sponsorNegotiationModal(S, ui.negotiation.brandId, ui.negotiation), { size: 'xl', cls: 'v12-neg-modal' });
+    },
+    sponsorOffer() {
+      if (!S || !ui.negotiation) return;
+      const neg = ui.negotiation;
+      const res = E.negotiateSponsor(S, neg.brandId, neg.round, neg.strategy, (neg.intensity || 100) / 100, Math.random);
+      neg.feedback = res.message || '谈判暂无回应。';
+      if (!res.ok) neg.offer = null;
+      else {
+        neg.offer = res.offer;
+        if (res.status === 'counter' && neg.round < 2) neg.round = 2;
+      }
+      if (res.ok) autosave();
+      openModal(M.sponsorNegotiationModal(S, neg.brandId, neg), { size: 'xl', cls: 'v12-neg-modal' });
+    },
+    sponsorAccept() {
+      if (!S || !ui.negotiation || !ui.negotiation.offer) return;
+      const res = E.acceptContract(S, ui.negotiation.offer);
+      toast(res.message, res.ok ? 'success' : 'error');
+      if (res.ok) { closeModal(true); ui.negotiation = null; autosave(); render(); }
+    },
+    sponsorTerminate(el) {
+      if (!S) return;
+      const res = E.terminateContract(S, el.dataset.id, Math.random);
+      toast(res.message, res.ok ? 'success' : 'error');
+      if (res.ok) { autosave(); render(); }
+    },
+    selectMerchLine(el) {
+      if (!S) return;
+      const res = E.selectMerchLine(S, el.dataset.id);
+      toast(res.message, res.ok ? 'success' : 'error');
+      if (res.ok) { autosave(); render(); }
+    },
     openDemandModal() {
       if (!S.operations || !S.operations.demand) return;
       openModal(M.demandModal(S.operations.demand, S), { size: 'md', locked: !!ui.pendingAdvance });
@@ -1709,6 +1903,65 @@
     liveContinue() { liveContinueHandler(); },
     liveGameTab(el) { liveGameTabHandler(el.dataset.idx); },
     liveCommand(el) { liveCommandHandler(el.dataset.cmd); },
+    livePause() {
+      const d = ui.liveData; if (!d || !S || d.finished) return;
+      if (d.series.pauseUsed) { toast('本系列赛战术暂停已用完。', 'info'); return; }
+      if (AU) { AU.playSfx('pause'); if (settings.ttsEnabled) AU.speak('教练组叫停比赛，打开战术暂停板。', { important: true }); }
+      openModal(M.pauseTacticModal(S, d.series), { size: 'md', liveKeep: true });
+    },
+    pauseTacticChoice(el) {
+      const d = ui.liveData; if (!d || !S || d.finished) return;
+      const res = E.applyLiveCommand(d.series, d.gameIdx, 'tacticalPause', S.clubId, d.pendingEv ? d.pendingEv.min : 12, Math.random, { option: el.dataset.id, state: S });
+      toast(res.message || `战术暂停：${res.option ? res.option.name : '已布置'}`, res.ok ? 'success' : 'error');
+      if (!res.ok) return;
+      closeModal(true);
+      if (AU) AU.playSfx('command');
+      const g = d.series.games[d.gameIdx];
+      d.queue = g.timeline.slice();
+      const idx = d.queue.indexOf(res.event);
+      d.ei = idx >= 0 ? idx + 1 : d.queue.length;
+      d.pendingEv = null;
+      renderLiveStage(d.gameIdx);
+      if (window.RiftMap) window.RiftMap.mount(document.getElementById('liveMapCanvas'), g, { colors: { A: U.TEAM_INDEX[d.series.homeId].colors.primary, B: U.TEAM_INDEX[d.series.awayId].colors.primary } });
+      clearLiveTimer();
+      liveTimer = setTimeout(liveStep, liveDelay(420));
+    },
+    openSubstitution() {
+      const d = ui.liveData; if (!d || !S || d.finished) return;
+      openModal(M.substitutionModal(S, d.series), { size: 'lg', liveKeep: true });
+    },
+    substitutePlayer(el) {
+      const d = ui.liveData; if (!d || !S || d.finished) return;
+      const res = E.substitutePlayer(S, d.series, el.dataset.role, el.dataset.pid, Math.random);
+      toast(res.message, res.ok ? 'success' : 'error');
+      if (!res.ok) return;
+      closeModal(true); autosave();
+      renderLiveStage(d.gameIdx);
+      const g = d.series.games[d.gameIdx];
+      if (g) { d.queue = g.timeline.slice(); d.ei = Math.min(d.ei, d.queue.length); }
+      if (g && window.RiftMap) window.RiftMap.mount(document.getElementById('liveMapCanvas'), g, { colors: { A: U.TEAM_INDEX[d.series.homeId].colors.primary, B: U.TEAM_INDEX[d.series.awayId].colors.primary } });
+    },
+    toggleBpPanel() {
+      const el = document.getElementById('liveBpPanel');
+      if (!el) return;
+      const body = el.querySelector('.v12-bp-body');
+      if (body) body.style.display = body.style.display === 'none' ? '' : 'none';
+    },
+    openInterview() {
+      const d = ui.liveData; if (!S) return;
+      openModal(M.interviewModal(S, d ? d.series : null), { size: 'md', liveKeep: true });
+    },
+    interviewChoice(el) {
+      if (!S) return;
+      const res = E.applyInterview(S, el.dataset.id, Math.random);
+      toast(res.message || (res.ok ? '赛后采访完成，舆论与士气已更新' : '采访暂无法安排'), res.ok ? 'success' : 'error');
+      if (!res.ok) return;
+      if (el.closest && el.closest('#liveInterview')) {
+        const box = document.getElementById('liveInterview');
+        if (box) box.innerHTML = `<div class="v12-note">采访已发布：${U.esc(res.text)}</div>`;
+      } else closeModal(true);
+      autosave(); render();
+    },
 
     // 存档
     saveSlot(el) { saveSlotHandler(el.dataset.slot); },
@@ -1728,8 +1981,38 @@
     },
     exportSave() { exportSaveHandler(); },
     importSave() {
-      const file = document.getElementById('importFile');
-      if (file) { file.value = ''; file.click(); }
+      const input = document.getElementById('importFile');
+      if (input) { input.value = ''; input.click(); }
+    },
+    setLoreYear(el) {
+      const yMax = Math.min((S && S.year) || D.YEAR_MAX, D.YEAR_MAX);
+      const y = Number(el && el.dataset && el.dataset.year);
+      if (!Number.isFinite(y)) return;
+      ui.loreYear = Math.max(D.YEAR_MIN, Math.min(yMax, y));
+      if (el && el.closest && el.closest('.modal-dialog')) {
+        openModal(M.historyLoreModal(S, ui.loreYear, ui.loreTab || 'format'), { size: 'lg' });
+      } else render();
+    },
+    setLoreTab(el) {
+      const tab = ['format', 'playoffs', 'awards'].includes(el && el.dataset && el.dataset.tab) ? el.dataset.tab : 'format';
+      ui.loreTab = tab;
+      const y = Number(el && el.dataset && el.dataset.year) || ui.loreYear || Math.min((S && S.year) || D.YEAR_MAX, D.YEAR_MAX);
+      ui.loreYear = y;
+      if (el && el.closest && el.closest('.modal-dialog')) {
+        openModal(M.historyLoreModal(S, y, tab), { size: 'lg' });
+      } else render();
+    },
+    openFinalReport(el) {
+      const yMax = Math.min((S && S.year) || D.YEAR_MAX, D.YEAR_MAX);
+      const y = Math.max(D.YEAR_MIN, Math.min(Number(el && el.dataset && el.dataset.year) || (ui.loreYear || yMax), yMax));
+      const tab = ['format', 'playoffs', 'awards'].includes(el && el.dataset && el.dataset.tab) ? el.dataset.tab : 'playoffs';
+      ui.loreYear = y; ui.loreTab = tab;
+      openModal(M.historyLoreModal(S, y, tab), { size: 'lg' });
+    },
+    openTrophyCeremony() {
+      if (!S || !S.seasonSummary) { toast('暂无可展示的夺冠仪式。', 'info'); return; }
+      if (AU && AU.playSfx) AU.playSfx('win');
+      openModal(M.trophyCeremonyModal(S), { size: 'md', cls: 'v12-ceremony-modal' });
     }
   };
 
@@ -1851,6 +2134,13 @@
     const t = e.target;
     const field = t.dataset && t.dataset.field;
     if (!field) return;
+    if (field === 'negIntensity') {
+      if (!ui.negotiation) ui.negotiation = {};
+      ui.negotiation.intensity = Number(t.value) || 100;
+      const row = t.closest('.v12-slider-row');
+      if (row) { const b = row.querySelector('b'); if (b) b.textContent = '×' + (ui.negotiation.intensity / 100).toFixed(2); }
+      return;
+    }
     if (field === 'managerName') { ui.managerName = t.value; refreshStartPreview(); return; }
     if (field && field.indexOf('custom') === 0) {
       const map = { customName: 'name', customCode: 'code', customEn: 'en', customGlyph: 'glyph' };
@@ -1865,6 +2155,15 @@
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.dataset && t.dataset.field === 'negIntensity' && ui.negotiation && S) {
+      ui.negotiation.intensity = Number(t.value) || 100;
+      openModal(M.sponsorNegotiationModal(S, ui.negotiation.brandId, ui.negotiation), { size: 'xl', cls: 'v12-neg-modal' });
+      return;
+    }
+    if (t.dataset && t.dataset.loreYear != null && actions.setLoreYear) {
+      actions.setLoreYear({ dataset: { year: String(t.value) }, closest: () => null });
+      return;
+    }
     if (t.dataset && t.dataset.simField && ui.simLab) {
       const k = t.dataset.simField;
       if (k === 'oppId') ui.simLab.oppId = t.value;
@@ -1921,6 +2220,6 @@
     render();
   }
   // 调试/测试钩子：只读访问当前存档状态（供自动化测试注入场景，不影响正常运行）
-  window.RiftDebug = { getState: () => S, ui: ui, render: () => render(), openModal: openModal };
+  window.RiftDebug = { getState: () => S, ui: ui, render: () => render(), openModal: openModal, openLiveMatch: openLiveMatch, renderLiveStage: renderLiveStage, playLiveGame: playLiveGame };
   init();
 })();

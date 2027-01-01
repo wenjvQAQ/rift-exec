@@ -465,23 +465,39 @@
     const subPattern = team.subRoles || ['JGL', 'MID', 'SUP'];
     // 优先使用对应年份的真实历史首发 ID；无记录队伍（自建/虚构新军）走随机名池
     const hist = global.RiftRosters && global.RiftRosters.get(team.id, ERA_YEAR);
+    // 多核心位置权重：team.baseOvr 直接定义“五人首发平均 OVR”（不再单明星 +6.3 造成全队虚高 2~3）
+    const stars = (Array.isArray(team.starRoles) && team.starRoles.length ? team.starRoles : [team.starRole || 'MID'])
+      .filter((r) => ROLES.indexOf(r) >= 0).filter((r, i, arr) => arr.indexOf(r) === i).slice(0, 4);
+    if (!stars.length) stars.push('MID');
+    const w = {};
+    ROLES.forEach((r) => { w[r] = 1.35; });
+    stars.forEach((r, i) => { w[r] = i === 0 ? 2.5 : 2.1; });
+    const meanW = mean(ROLES.map((r) => w[r]));
+    const rawNoise = ROLES.map(() => gauss(rng) * 0.5);
+    const meanNoise = mean(rawNoise);
+    const roleTarget = {};
+    ROLES.forEach((r, i) => {
+      roleTarget[r] = clamp(team.baseOvr + (w[r] - meanW) * 3.0 + (rawNoise[i] - meanNoise), Math.max(55, team.baseOvr - 10), Math.min(94, team.baseOvr + 7));
+    });
+
     ROLES.forEach((role) => {
-      const isStar = team.starRole === role;
-      const target = isStar ? team.baseOvr + 6.3 : team.baseOvr + gauss(rng) * 1.7 + (hist ? 1.0 : 0);
-      const age = isStar ? 21 + Math.floor(rng() * 5) : 19 + Math.floor(rng() * 9);
+      const starIdx = stars.indexOf(role);
+      const isStar = starIdx >= 0;
+      const target = roleTarget[role];
+      const age = isStar ? 21 + Math.floor(rng() * 5) : 20 + Math.floor(rng() * 7);
       const p = generatePlayer(rng, {
         role, targetOvr: clamp(target, 58, 93), age, teamId: team.id, used, isStarter: true,
         forceName: hist ? hist[role] : null,
-        forceTrait: isStar ? ['bigheart', 'commander', 'clutch', 'prodigy', 'popular', 'steady'] : null,
+        forceTrait: isStar ? ['bigheart', 'commander', 'clutch', 'steady'] : null,
         contractYears: isStar ? 2 + Math.floor(rng() * 3) : 1 + Math.floor(rng() * 4)
       });
       if (isStar) {
-        p.attrs.consistency = clamp(round1(Math.max(p.attrs.consistency, p.ovr - 1 + rng() * 4)), 40, 99);
-        p.form = round1(clamp(62 + rng() * 10, 55, 80));
-        p.morale = round1(clamp(66 + rng() * 10, 60, 85));
-        refreshPlayer(p);
-        p.salary = Math.max(25, roundTo(expectedSalary(p) * 1.02, 5));
+        p.attrs.consistency = clamp(round1(Math.max(p.attrs.consistency, p.ovr - 1 + rng() * 3)), 40, 99);
       }
+      // 首发开局状态收敛在窄带，避免随机 form/morale 抹平球队之间校准好的实力差距
+      p.form = round1(55 + rng() * 5);
+      p.morale = round1(61 + rng() * 6);
+      refreshPlayer(p);
       if (hist) {
         const rc = (global.RiftRosters && global.RiftRosters.careerFor ? global.RiftRosters.careerFor(p.name) : null) || [];
         const pre = rc.filter((c) => c.year < ERA_YEAR);
@@ -492,16 +508,76 @@
       applyOrigin(p, ERA_YEAR);
       roster.push(p);
     });
+
+    // 替补：优先使用真实轮换选手（含真实 ID 与国籍），其余按本土替补生成
+    const benchList = (global.RiftRosters && global.RiftRosters.getBench) ? global.RiftRosters.getBench(team.id, ERA_YEAR) : [];
+    const benchByRole = {};
+    benchList.forEach((b) => { if (!benchByRole[b.role]) benchByRole[b.role] = b.name; });
     subPattern.forEach((role) => {
-      const target = team.baseOvr - 7 + gauss(rng) * 1.8 - (hist ? 2.0 : 0);
+      const target = team.baseOvr - 8.5 + gauss(rng) * 1.3 - (hist ? 0.8 : 0);
       const age = 18 + Math.floor(rng() * 6);
+      const realBench = benchByRole[role] || null;
+      delete benchByRole[role];
       const p = generatePlayer(rng, {
         role, targetOvr: clamp(target, 55, 86), age, teamId: team.id, used, isStarter: false,
-        contractYears: 1 + Math.floor(rng() * 3), nat: 'CN'
+        contractYears: 1 + Math.floor(rng() * 3), forceName: realBench || undefined, nat: realBench ? undefined : 'CN'
       });
       p.signedInLpl = true;
       applyOrigin(p, ERA_YEAR);
       roster.push(p);
+    });
+
+    // 团队五人平均 OVR 精确收敛闭环：收敛到实际最优合规五人组（含外援 ≤2 规则），五人平均 OVR 精确等于 team.baseOvr
+    const lineupIds = bestLineupFromPool(roster);
+    const byId = {};
+    roster.forEach((p) => { byId[p.id] = p; });
+    const starters = ROLES.map((r) => byId[lineupIds[r]]).filter(Boolean);
+    const bumpOvr = (p, dir, minAttrFloor) => {
+      const weights = ROLE_WEIGHTS[p.role] || { mech: 0.25 };
+      const order = Object.keys(weights).sort((a, b) => weights[b] - weights[a]);
+      const before = p.ovr;
+      for (let k = 0; k < order.length; k++) {
+        const a = order[k];
+        const wA = weights[a] || 0.2;
+        const step = Math.max(1, Math.ceil(1 / wA));
+        const oldVal = p.attrs[a];
+        p.attrs[a] = clamp(round1(oldVal + dir * step), minAttrFloor || 30, 99);
+        refreshPlayer(p);
+        if (p.ovr !== before) return true;
+        p.attrs[a] = oldVal;
+      }
+      return false;
+    };
+    for (let iter = 0; iter < 8; iter++) {
+      const curMean = mean(starters.map((p) => p.ovr));
+      const diff = team.baseOvr - curMean;
+      if (Math.abs(diff) < 0.06) break;
+      starters.forEach((p) => {
+        ['mech', 'lane', 'fight', 'macro'].forEach((a) => { p.attrs[a] = clamp(round1(p.attrs[a] + diff * 0.96), 30, 99); });
+        refreshPlayer(p);
+      });
+    }
+    const targetOvrSum = Math.round(team.baseOvr * 5);
+    for (let iter = 0; iter < 200; iter++) {
+      const sum = starters.reduce((s, p) => s + p.ovr, 0);
+      if (sum === targetOvrSum) break;
+      const dir = sum < targetOvrSum ? 1 : -1;
+      for (let k = 0; k < starters.length; k++) {
+        if (bumpOvr(starters[(iter + k) % starters.length], dir)) break;
+      }
+    }
+    // 未入选首发的其余选手压回替补档，保证 getBestLineup 稳定选中同一套五人
+    const chosenIds = new Set(starters.map((p) => p.id));
+    const subCapOvr = Math.max(55, Math.round(team.baseOvr - 8.5));
+    roster.forEach((p) => {
+      if (chosenIds.has(p.id)) return;
+      for (let k = 0; k < 30 && p.ovr > subCapOvr; k++) { if (!bumpOvr(p, -1)) break; }
+    });
+    starters.forEach((p) => {
+      p.isStarter = true;
+      p.potential = Math.max(p.potential, p.ovr);
+      p.value = marketValue(p);
+      p.salary = Math.max(25, roundTo(expectedSalary(p) * (0.95 + rng() * 0.14), 5));
     });
     return roster;
   }
@@ -1310,7 +1386,8 @@
       colors: Object.assign({}, t.colors),
       tactics: Object.assign({}, t.tactics),
       facilities: Object.assign({}, t.facilities || {}),
-      subRoles: (t.subRoles || []).slice()
+      subRoles: (t.subRoles || []).slice(),
+      starRoles: (t.starRoles || [t.starRole]).slice()
     });
   }
   function getStartClubs(year) {
@@ -1470,8 +1547,11 @@
 
   // 穷举最优五人组（10 人以内，5 个位置，复杂度约 3 万次）
   function getBestLineup(state, teamId) {
-    const roster = getRoster(state, teamId);
-    if (!roster.length) return {};
+    return bestLineupFromPool(getRoster(state, teamId));
+  }
+
+  function bestLineupFromPool(roster) {
+    if (!roster || !roster.length) return {};
     const healthy = roster.filter((p) => p.injuryWeeks === 0);
     const pool = healthy.length >= 5 ? healthy : roster.slice();
     const n = pool.length;
@@ -1660,7 +1740,7 @@
     const tempo = TEMPOS[tactics.tempo] || TEMPOS.standard;
     const bonuses = isUser ? getFacilityBonuses(state) : { analysisFit: 0 };
     const rosterFit = rosterStyleFit(avg, style);
-    const mastery = isUser ? (state.tacticMastery[tactics.style] || rosterFit) : 68;
+    const mastery = isUser ? (state.tacticMastery[tactics.style] || rosterFit) : rosterFit;
     const styleFit = clamp(0.55 * rosterFit + 0.45 * mastery + bonuses.analysisFit, 20, 98);
     const tempoFit = clamp(40 + (Object.keys(tempo.weights).reduce((s, k) => s + (avg[k] || 0) * tempo.weights[k], 0) - 62) * 1.55, 28, 96);
     const effByRole = {};
@@ -1761,14 +1841,18 @@
         return;
       }
       const focusMod = (focus.mods && focus.mods[r]) || 0;
-      const boost =
-        (p.form - 50) * 0.09 + (p.morale - 50) * 0.04 + staminaPenalty(p.stamina) +
-        offRolePenalty(p, r) + focusMod + (p.injuryWeeks > 0 ? -8 : 0);
-      eff[r] = rawRoleEff[r] + focusMod + traitIndividual(p, 'all', isPlayoff);
-      const consAdj = (p.attrs.consistency + (p.trait === 'steady' ? 8 : 0) - 70) * 0.12;
-      phaseRole.early[r] = 0.58 * p.attrs.lane + 0.42 * p.attrs.mech + boost + traitIndividual(p, 'early', isPlayoff);
-      phaseRole.mid[r] = 0.55 * p.attrs.fight + 0.45 * p.attrs.macro + boost + traitIndividual(p, 'mid', isPlayoff);
-      phaseRole.late[r] = 0.58 * p.attrs.fight + 0.42 * p.attrs.macro + consAdj + boost + traitIndividual(p, 'late', isPlayoff);
+      // 阶段实战分锚定在角色基础实战评分（OVR + 状态/体力/伤病/错位）上：
+      // 属性形状只提供压缩后的相位倾斜（对线型/团战型/运营型特色），不再把属性方差与稳定性放大成额外 OVR。
+      const roleCore = p.role === r ? p.ovr : calcRoleOvr(p.attrs, r);
+      const anchor = rawRoleEff[r];
+      const earlyBlend = 0.56 * p.attrs.lane + 0.44 * p.attrs.mech;
+      const midBlend = 0.55 * p.attrs.fight + 0.45 * p.attrs.macro;
+      const lateBlend = 0.62 * p.attrs.fight + 0.38 * p.attrs.macro;
+      const shapeK = 0.32;
+      eff[r] = anchor + focusMod + traitIndividual(p, 'all', isPlayoff);
+      phaseRole.early[r] = anchor + shapeK * (earlyBlend - roleCore) + traitIndividual(p, 'early', isPlayoff);
+      phaseRole.mid[r] = anchor + shapeK * (midBlend - roleCore) + traitIndividual(p, 'mid', isPlayoff);
+      phaseRole.late[r] = anchor + shapeK * (lateBlend - roleCore) + traitIndividual(p, 'late', isPlayoff);
     });
 
     const starters = ROLES.map((r) => players[r]).filter(Boolean);
@@ -1776,12 +1860,13 @@
     const synergyBonus = (synergy - 68) * 0.07;
     const fitBonus = (fit.overall - 55) * 0.05;
     const leadBonus = (leadEff - 65) * 0.06;
+    const focusPhaseBonus = ROLES.reduce((s, r) => s + ((focus.mods && focus.mods[r]) || 0) * PHASE_WEIGHTS.mid[r], 0);
 
     const phases = {};
     ['early', 'mid', 'late'].forEach((ph) => {
       let v = 0;
       ROLES.forEach((r) => { v += phaseRole[ph][r] * PHASE_WEIGHTS[ph][r]; });
-      v += style.phase[ph] + tempo.phase[ph] + synergyBonus + fitBonus + leadBonus;
+      v += style.phase[ph] + tempo.phase[ph] + synergyBonus + fitBonus + leadBonus + focusPhaseBonus;
       phases[ph] = v;
     });
     if (opts.homeBonusTeam && opts.homeBonusTeam === teamId) {
@@ -1815,13 +1900,30 @@
     return pGame;
   }
 
-  // 赛前模型胜率与阶段对比
+  // 赛前模型特征向量：个人实战分（phaseRole 加权）、团队战术/协同修正、期望 BP 与风格克制
+  function previewFeatureVector(ctxA, ctxB) {
+    const wAvg = (pr, ph) => ROLES.reduce((s, r) => s + (pr[ph][r] || 0) * PHASE_WEIGHTS[ph][r], 0);
+    const prA = 0.30 * wAvg(ctxA.phaseRole, 'early') + 0.35 * wAvg(ctxA.phaseRole, 'mid') + 0.35 * wAvg(ctxA.phaseRole, 'late');
+    const prB = 0.30 * wAvg(ctxB.phaseRole, 'early') + 0.35 * wAvg(ctxB.phaseRole, 'mid') + 0.35 * wAvg(ctxB.phaseRole, 'late');
+    const prW = prA - prB;
+    const teamMod = (ctxA.overallPower - prA) - (ctxB.overallPower - prB);
+    const ca = expectedCompPhaseDelta(ctxA), cb = expectedCompPhaseDelta(ctxB);
+    const compW = (0.30 * ca.early + 0.35 * ca.mid + 0.35 * ca.late) - (0.30 * cb.early + 0.35 * cb.mid + 0.35 * cb.late);
+    const counter = (STYLE_COUNTERS[ctxA.style.id] === ctxB.style.id ? 1 : 0) - (STYLE_COUNTERS[ctxB.style.id] === ctxA.style.id ? 1 : 0);
+    const compFight = (ca.fight - cb.fight) + counter * 0.3;
+    return { prW, teamMod, compW, compFight, counter };
+  }
+
+  // 赛前模型胜率与阶段对比（与模拟内核实际兑现曲线拟合校准）
   function getMatchPreview(state, teamA, teamB, bestOf, opts) {
     opts = opts || {};
     const ctxA = getTeamMatchContext(state, teamA, opts.ctxA || {});
     const ctxB = getTeamMatchContext(state, teamB, opts.ctxB || {});
-    const pGame = normCdf((ctxA.overallPower - ctxB.overallPower) / 16.0);
-    const pSeries = seriesWinProb(pGame, bestOf || 3);
+    const f = previewFeatureVector(ctxA, ctxB);
+    // 基于原生模拟内核蒙特卡洛 probit 回归拟合：个人实战分加权差为主，期望团战 BP 与团队修正为辅
+    const probitScore = 0.0905 * f.prW + 0.0206 * f.teamMod - 0.017 * f.compW + 0.0745 * f.compFight + 0.0024 * f.counter;
+    const pGame = clamp(normCdf(probitScore), 0.001, 0.999);
+    const pSeries = (bestOf || 3) === 1 ? pGame : seriesWinProb(pGame, bestOf || 3);
     return { ctxA, ctxB, pGame, pSeries, pSeriesB: 1 - pSeries };
   }
 
@@ -1879,27 +1981,47 @@
   }
 
   // 阵容构成对三阶段战力与团战执行的影响（返回本地修正量，绝不改动共享的 ctx.phases）
-  function compPhaseDelta(ctx, picksSide) {
+  function compDeltaFromTags(rows, styleId) {
     let early = 0, mid = 0, late = 0, tfSum = 0, engSum = 0, scaleSum = 0;
-    ROLES.forEach((r) => {
-      const p = ctx.players[r];
-      const c = picksSide[r];
-      const tag = champTag(c);
+    rows.forEach(({ tag, sig }) => {
       tfSum += tag.tf; engSum += tag.engage; scaleSum += tag.scale;
       early += 0.5 * tag.early + 0.25 * tag.engage + 0.25 * tag.tf;
       mid += 0.4 * tag.tf + 0.35 * tag.engage + 0.25 * tag.scale;
       late += tag.scale * 1.1 + tag.tf * 0.35;
-      const sig = p && p.champs && p.champs[0] === c ? 0.28 : 0; // 招牌英雄熟练度加成
       early += sig; mid += sig; late += sig;
     });
     const normTf = tfSum / 5, normEng = engSum / 5, normScale = scaleSum / 5;
-    const st = ctx.style.id;
     return {
-      early: ((early / 5) - 1.28) * 2.2 + (st === 'early' ? 0.9 : 0) + (normEng - 1.1) * 0.6,
+      early: ((early / 5) - 1.28) * 2.2 + (styleId === 'early' ? 0.9 : 0) + (normEng - 1.1) * 0.6,
       mid: ((mid / 5) - 1.25) * 2.0 + (normEng - 1.1) * 0.4,
-      late: (normScale - 1.42) * 1.9 + (st === 'scaling' ? 0.9 : 0),
-      fight: (normTf - 1.4) * 0.85 + (normEng - 1.15) * 0.4 + (st === 'teamfight' ? 0.65 : 0)
+      late: (normScale - 1.42) * 1.9 + (styleId === 'scaling' ? 0.9 : 0),
+      fight: (normTf - 1.4) * 0.85 + (normEng - 1.15) * 0.4 + (styleId === 'teamfight' ? 0.35 : 0)
     };
+  }
+
+  function compPhaseDelta(ctx, picksSide) {
+    const st = ctx.style.id;
+    return compDeltaFromTags(ROLES.map((r) => {
+      const p = ctx.players[r];
+      const c = picksSide[r];
+      return { tag: champTag(c), sig: p && p.champs && p.champs[0] === c ? 0.28 : 0 };
+    }), st);
+  }
+
+  // 期望阵容修正：按选手英雄池均值计算 BP 期望贡献（批量蒙特卡洛与赛前预估使用，消除单一批次只抽一套英雄导致的偏置）
+  function expectedCompPhaseDelta(ctx) {
+    const st = ctx.style.id;
+    return compDeltaFromTags(ROLES.map((r) => {
+      const p = ctx.players[r];
+      const pool = (p && p.champs && p.champs.length) ? p.champs : CHAMPIONS[r];
+      const n = pool.length || 1;
+      const sum = { tf: 0, engage: 0, early: 0, scale: 0 };
+      pool.forEach((c) => {
+        const t = champTag(c);
+        sum.tf += t.tf; sum.engage += t.engage; sum.early += t.early; sum.scale += t.scale;
+      });
+      return { tag: { tf: sum.tf / n, engage: sum.engage / n, early: sum.early / n, scale: sum.scale / n }, sig: 0.28 / n };
+    }), st);
   }
 
   // 风格克制小加成（前期进攻压制后期发育，后期发育克制盲目运营，运营拉扯消耗正面硬刚，正面强开突破前期慢热）
@@ -1919,19 +2041,18 @@
       const base = w.e * ctx.phaseRole.early[role] + w.m * ctx.phaseRole.mid[role] + w.l * ctx.phaseRole.late[role];
       return base + (fAdj || 0);
     }
-    const base = w.e * (0.56 * p.attrs.lane + 0.44 * p.attrs.mech)
-      + w.m * (0.56 * p.attrs.fight + 0.44 * p.attrs.macro)
-      + w.l * (0.58 * p.attrs.fight + 0.27 * p.attrs.mech + 0.15 * p.attrs.consistency);
-    const situ = (p.form - 50) * 0.09 + (p.morale - 50) * 0.04 + staminaPenalty(p.stamina)
-      + (p.role === role ? 0 : -7) + (fAdj || 0);
-    const phaseTeamPull = ((ctx.phases.early + ctx.phases.mid + ctx.phases.late) / 3 - (ctx.avgOvr || (w.e * p.attrs.lane + w.m * p.attrs.fight + w.l * p.attrs.fight))) * 0.45;
-    return base + situ + phaseTeamPull;
+    const roleCore = p.role === role ? p.ovr : calcRoleOvr(p.attrs, role);
+    const anchor = baseEffAtRole(p, role);
+    const earlyB = anchor + 0.32 * (0.56 * p.attrs.lane + 0.44 * p.attrs.mech - roleCore);
+    const midB = anchor + 0.32 * (0.55 * p.attrs.fight + 0.45 * p.attrs.macro - roleCore);
+    const lateB = anchor + 0.32 * (0.62 * p.attrs.fight + 0.38 * p.attrs.macro - roleCore);
+    return w.e * earlyB + w.m * midB + w.l * lateB + (fAdj || 0);
   }
 
   function teamFightTeamBonus(ctx, m) {
     const pw = teamPowerAt(ctx, m);
     const avgRole = mean(ROLES.map((r) => playerCombatAt(ctx, r, m, 0)));
-    return (pw - avgRole) * 0.85;
+    return (pw - avgRole) * 0.55;
   }
 
   function teamPowerAt(ctx, m, compPh, fAdjMean) {
@@ -1987,16 +2108,18 @@
     const ea = evalSide(ctxA, 'A', rolesA);
     const eb = evalSide(ctxB, 'B', rolesB);
     const compA = cfg.compA || { fight: 0 }, compB = cfg.compB || { fight: 0 };
-    // 装备经济优势折算为团战战力加成（正为 A 优）
-    const goldPowerA = clamp((cfg.goldDiffA || 0) * 0.00032, -4.0, 4.0);
+    // 装备经济优势折算为团战战力加成（正为 A 优），受进攻/体系雪球兑现系数调节
+    const snowA = (ctxA.style && ctxA.style.snowball) || 1;
+    const goldPowerA = clamp((cfg.goldDiffA || 0) * 0.00032, -4.5, 4.5) * snowA;
 
-    const baseDiff = (ea.base - eb.base) * 0.52;
-    const pa = 50 + baseDiff * 0.5 + teamFightTeamBonus(ctxA, m) + ea.traitAvg + compA.fight * (sizeA >= 4 ? 1 : 0.55)
-      + (ctxA.synergy - 60) * 0.035 + (ctxA.style.id === 'teamfight' ? 1.2 : 0)
+    // 选手个人 combat 差主导团战走向（与 Rust 内核保持一致）
+    const baseDiff = (ea.base - eb.base) * 0.65;
+    const pa = 50 + baseDiff + teamFightTeamBonus(ctxA, m) + ea.traitAvg + compA.fight * (sizeA >= 4 ? 0.8 : 0.45)
+      + (ctxA.synergy - 60) * 0.035 + (ctxA.style.id === 'teamfight' ? 0.35 : 0)
       + (sizeA - sizeB) * 1.5 + (cfg.buffA || 0) + (cfg.commandBonusA || 0)
       + (cfg.defSide === 'A' ? 3.0 : 0) + (ctxA.eff.JGL - 70) * 0.03 + goldPowerA * 0.5;
-    const pb = 50 - baseDiff * 0.5 + teamFightTeamBonus(ctxB, m) + eb.traitAvg + compB.fight * (sizeB >= 4 ? 1 : 0.55)
-      + (ctxB.synergy - 60) * 0.035 + (ctxB.style.id === 'teamfight' ? 1.2 : 0)
+    const pb = 50 - baseDiff + teamFightTeamBonus(ctxB, m) + eb.traitAvg + compB.fight * (sizeB >= 4 ? 0.8 : 0.45)
+      + (ctxB.synergy - 60) * 0.035 + (ctxB.style.id === 'teamfight' ? 0.35 : 0)
       + (sizeB - sizeA) * 1.5 + (cfg.buffB || 0) + (cfg.commandBonusB || 0)
       + (cfg.defSide === 'B' ? 3.0 : 0) + (ctxB.eff.JGL - 70) * 0.03 - goldPowerA * 0.5;
 
@@ -2134,12 +2257,20 @@
     // 三阶段战力基准（本地副本，不污染 series 共享 ctx）
     const phaseA = { early: A.phases.early + compA.early, mid: A.phases.mid + compA.mid, late: A.phases.late + compA.late };
     const phaseB = { early: B.phases.early + compB.early, mid: B.phases.mid + compB.mid, late: B.phases.late + compB.late };
-    if (STYLE_COUNTERS[A.style.id] === B.style.id) { phaseA.mid += 0.8; phaseA.late += 0.5; }
-    if (STYLE_COUNTERS[B.style.id] === A.style.id) { phaseB.mid += 0.8; phaseB.late += 0.5; }
-    const ctxA2 = Object.assign({}, A, { phases: phaseA });
-    const ctxB2 = Object.assign({}, B, { phases: phaseB });
-    const compFightA = compA.fight + ((STYLE_COUNTERS[A.style.id] === B.style.id) ? 0.3 : 0);
-    const compFightB = compB.fight + ((STYLE_COUNTERS[B.style.id] === A.style.id) ? 0.3 : 0);
+    if (STYLE_COUNTERS[A.style.id] === B.style.id) { phaseA.mid += 0.45; phaseA.late += 0.3; }
+    if (STYLE_COUNTERS[B.style.id] === A.style.id) { phaseB.mid += 0.45; phaseB.late += 0.3; }
+    const compressPh = (ph) => ({ early: 85 + (ph.early - 85) * 0.65, mid: 85 + (ph.mid - 85) * 0.65, late: 85 + (ph.late - 85) * 0.65 });
+    const compressRole = (pr) => {
+      if (!pr) return pr;
+      const out = { early: {}, mid: {}, late: {} };
+      ['early', 'mid', 'late'].forEach((k) => ROLES.forEach((r) => { out[k][r] = pr[k][r] != null ? 85 + (pr[k][r] - 85) * 0.65 : 85; }));
+      return out;
+    };
+    // 与 Rust read_team 一致的 0.65 实力差兑现平滑（本地副本，不污染 series 共享 ctx）
+    const ctxA2 = Object.assign({}, A, { phases: compressPh(phaseA), phaseRole: compressRole(A.phaseRole) });
+    const ctxB2 = Object.assign({}, B, { phases: compressPh(phaseB), phaseRole: compressRole(B.phaseRole) });
+    const compFightA = compA.fight + ((STYLE_COUNTERS[A.style.id] === B.style.id) ? 0.18 : 0);
+    const compFightB = compB.fight + ((STYLE_COUNTERS[B.style.id] === A.style.id) ? 0.18 : 0);
 
     const eraY = getEra();
     const hasGrubs = eraY >= 2024, hasSoulMech = eraY >= 2020, hasElderMech = eraY >= 2016;
@@ -2299,9 +2430,9 @@
 
       // ---- 被动对线与兵线经济 ----
       if (m <= 10) {
-        const jglDiff = playerCombatAt(A, 'JGL', m, formAdj.A.JGL) - playerCombatAt(B, 'JGL', m, formAdj.B.JGL);
+        const jglDiff = playerCombatAt(ctxA2, 'JGL', m, formAdj.A.JGL) - playerCombatAt(ctxB2, 'JGL', m, formAdj.B.JGL);
         ROLES.forEach((r) => {
-          const pDiff = playerCombatAt(A, r, m, formAdj.A[r]) - playerCombatAt(B, r, m, formAdj.B[r])
+          const pDiff = playerCombatAt(ctxA2, r, m, formAdj.A[r]) - playerCombatAt(ctxB2, r, m, formAdj.B[r])
             + (r !== 'JGL' ? jglDiff * 0.18 : 0) + gauss(rng) * 1.9;
           const laneW = r === 'SUP' ? 0.55 : r === 'JGL' ? 0.7 : 1.0;
           const gRate = pDiff * 1.45 * laneW;
@@ -2314,7 +2445,7 @@
         const pA = teamPowerAt(ctxA2, m, compA, adjMean('A'));
         const pB = teamPowerAt(ctxB2, m, compB, adjMean('B'));
         const superMinions = (curInhibDown('B') - curInhibDown('A')) * 28;
-        goldDiff += (pA - pB) * 1.5 + superMinions + gauss(rng) * 52 * varF;
+        goldDiff += (pA - pB) * 0.85 + superMinions + gauss(rng) * 52 * varF;
       }
 
       // ---- 1) 一血窗口（3–6 分钟）----
@@ -2394,7 +2525,7 @@
       // ---- 3) 虚空巢虫（第 8、14 分钟，共 6 层）----
       if (!fightThisMinute && (hasGrubs ? (m === 8 || m === 14) : false)) {
         const isSecond = m === 14;
-        const pA = logistic((teamPowerAt(ctxA2, m, compA, adjMean('A')) - teamPowerAt(ctxB2, m, compB, adjMean('B'))) / 6.0 + goldDiff / 2800 + (A.objectiveBias.early - B.objectiveBias.early) * 3.5);
+        const pA = logistic((teamPowerAt(ctxA2, m, compA, adjMean('A')) - teamPowerAt(ctxB2, m, compB, adjMean('B'))) / 9.5 + goldDiff / 2800 + (A.objectiveBias.early - B.objectiveBias.early) * 3.5);
         const side = rng() < pA ? 'A' : 'B';
         const take = 2 + Math.floor(rng() * 2);
         grubs[side] = Math.min(6, grubs[side] + take);
@@ -2408,7 +2539,7 @@
 
       // ---- 4) 峡谷先锋（第 10 分钟）并推塔 ----
       if (!fightThisMinute && m === 10) {
-        const pA = logistic((teamPowerAt(ctxA2, m, compA, adjMean('A')) - teamPowerAt(ctxB2, m, compB, adjMean('B'))) / 6.5 + goldDiff / 2500);
+        const pA = logistic((teamPowerAt(ctxA2, m, compA, adjMean('A')) - teamPowerAt(ctxB2, m, compB, adjMean('B'))) / 10.0 + goldDiff / 2500);
         const side = rng() < pA ? 'A' : 'B';
         const tm = side === 'A' ? A : B;
         const conv = pushStructures(side, m, 1, false);
@@ -2418,7 +2549,7 @@
       }
 
       if (!fightThisMinute && !hasGrubs && m === 14) {
-        const pA2 = logistic((teamPowerAt(ctxA2, m, compA, adjMean('A')) - teamPowerAt(ctxB2, m, compB, adjMean('B'))) / 6.5 + goldDiff / 2600);
+        const pA2 = logistic((teamPowerAt(ctxA2, m, compA, adjMean('A')) - teamPowerAt(ctxB2, m, compB, adjMean('B'))) / 10.0 + goldDiff / 2600);
         const side2 = rng() < pA2 ? 'A' : 'B';
         const tm2 = side2 === 'A' ? A : B;
         const cv2 = pushStructures(side2, m, 1, false);
@@ -2502,7 +2633,7 @@
       if (m >= 11) {
         const pMacro = clamp(0.2 + Math.abs(goldDiff) / 75000, 0.2, 0.38);
         if (rng() < pMacro) {
-          const pPushA = logistic((teamPowerAt(ctxA2, m, compA, adjMean('A')) - teamPowerAt(ctxB2, m, compB, adjMean('B'))) / 5.5 + goldDiff / 6500);
+          const pPushA = logistic((teamPowerAt(ctxA2, m, compA, adjMean('A')) - teamPowerAt(ctxB2, m, compB, adjMean('B'))) / 9.0 + goldDiff / 6500);
           pushStructures(rng() < pPushA ? 'A' : 'B', m, 1, false);
         }
       }
@@ -2709,14 +2840,14 @@
     });
     rng = rng || Math.random;
     const picks = pickChampPair(ctxA, ctxB, rng);
-    const compA = compPhaseDelta(ctxA, picks.A);
-    const compB = compPhaseDelta(ctxB, picks.B);
+    const compA = opts.expectedComp ? expectedCompPhaseDelta(ctxA) : compPhaseDelta(ctxA, picks.A);
+    const compB = opts.expectedComp ? expectedCompPhaseDelta(ctxB) : compPhaseDelta(ctxB, picks.B);
     const phaseA = { early: ctxA.phases.early + compA.early, mid: ctxA.phases.mid + compA.mid, late: ctxA.phases.late + compA.late };
     const phaseB = { early: ctxB.phases.early + compB.early, mid: ctxB.phases.mid + compB.mid, late: ctxB.phases.late + compB.late };
-    if (STYLE_COUNTERS[ctxA.style.id] === ctxB.style.id) { phaseA.mid += 0.8; phaseA.late += 0.5; }
-    if (STYLE_COUNTERS[ctxB.style.id] === ctxA.style.id) { phaseB.mid += 0.8; phaseB.late += 0.5; }
-    const compFightA = compA.fight + ((STYLE_COUNTERS[ctxA.style.id] === ctxB.style.id) ? 0.3 : 0);
-    const compFightB = compB.fight + ((STYLE_COUNTERS[ctxB.style.id] === ctxA.style.id) ? 0.3 : 0);
+    if (STYLE_COUNTERS[ctxA.style.id] === ctxB.style.id) { phaseA.mid += 0.45; phaseA.late += 0.3; }
+    if (STYLE_COUNTERS[ctxB.style.id] === ctxA.style.id) { phaseB.mid += 0.45; phaseB.late += 0.3; }
+    const compFightA = compA.fight + ((STYLE_COUNTERS[ctxA.style.id] === ctxB.style.id) ? 0.18 : 0);
+    const compFightB = compB.fight + ((STYLE_COUNTERS[ctxB.style.id] === ctxA.style.id) ? 0.18 : 0);
 
     const seedLo = (Math.floor(rng() * 4294967296)) >>> 0;
     const seedHi = (Math.floor(rng() * 4294967296)) >>> 0;
@@ -2739,6 +2870,8 @@
     inp[26] = compFightA; inp[27] = compFightB;
     inp[28] = clamp(((ctxA.varianceFactor || 1) + (ctxB.varianceFactor || 1)) / 2, 0.72, 1.4);
     inp[29] = (ctxA.tempo.kills + ctxB.tempo.kills) / 2;
+    inp[40] = (ctxA.style && ctxA.style.snowball) || 1;
+    inp[41] = (ctxB.style && ctxB.style.snowball) || 1;
 
     const formAdj = opts.formAdj || { A: {}, B: {} };
     ROLES.forEach((r, ri) => {
@@ -2747,12 +2880,14 @@
       [ctxA, ctxB].forEach((ctx, s) => {
         const p = ctx.players[r];
         const b = 64 + (s * 5 + ri) * 16;
+        const roleCore = p.role === r ? p.ovr : calcRoleOvr(p.attrs, r);
+        const anchor = ctx.rawRoleEff && ctx.rawRoleEff[r] != null ? ctx.rawRoleEff[r] : baseEffAtRole(p, r);
         const prE = ctx.phaseRole && ctx.phaseRole.early && ctx.phaseRole.early[r] != null
-          ? ctx.phaseRole.early[r] : (0.58 * p.attrs.lane + 0.42 * p.attrs.mech);
+          ? ctx.phaseRole.early[r] : (anchor + 0.32 * (0.56 * p.attrs.lane + 0.44 * p.attrs.mech - roleCore));
         const prM = ctx.phaseRole && ctx.phaseRole.mid && ctx.phaseRole.mid[r] != null
-          ? ctx.phaseRole.mid[r] : (0.55 * p.attrs.fight + 0.45 * p.attrs.macro);
+          ? ctx.phaseRole.mid[r] : (anchor + 0.32 * (0.55 * p.attrs.fight + 0.45 * p.attrs.macro - roleCore));
         const prL = ctx.phaseRole && ctx.phaseRole.late && ctx.phaseRole.late[r] != null
-          ? ctx.phaseRole.late[r] : (0.58 * p.attrs.fight + 0.42 * p.attrs.macro);
+          ? ctx.phaseRole.late[r] : (anchor + 0.32 * (0.62 * p.attrs.fight + 0.38 * p.attrs.macro - roleCore));
         inp[b] = prE; inp[b + 1] = prM; inp[b + 2] = prL;
         inp[b + 3] = p.attrs.consistency; inp[b + 4] = p.attrs.fight; inp[b + 5] = p.attrs.mech;
         inp[b + 6] = NATIVE_TRAIT_CODE[p.trait] || 0;
@@ -2960,7 +3095,7 @@
     const N = getNativeModule();
     const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     if (nativeEnabled && N && N.available && typeof N.simulateBatch === 'function') {
-      const { inp } = buildNativeInput(ctxA, ctxB, options.rng || Math.random, { isPlayoff: !!options.isPlayoff });
+      const { inp } = buildNativeInput(ctxA, ctxB, options.rng || Math.random, { isPlayoff: !!options.isPlayoff, expectedComp: true });
       const seedLo = (Math.floor(Math.random() * 4294967296)) >>> 0;
       const seedHi = (Math.floor(Math.random() * 4294967296)) >>> 0;
       const a = N.simulateBatch(inp, n, bestOf, seedLo, seedHi);
@@ -2982,6 +3117,11 @@
         const g = simulateGameJS(ctxA, ctxB, Math.random, { isPlayoff: !!options.isPlayoff, formAdj });
         if (g.winnerSide === 'A') wa++; else wb++;
         gamesSum++; durSum += g.duration; killsASum += g.killsA; killsBSum += g.killsB;
+        ROLES.forEach((r) => {
+          const rowA = g.players.A.find((x) => x.role === r), rowB = g.players.B.find((x) => x.role === r);
+          formAdj.A[r] = clamp(((rowA ? rowA.rating : 6.6) - 6.6) * 0.42 + (formAdj.A[r] || 0) * 0.3, -1.4, 1.4);
+          formAdj.B[r] = clamp(((rowB ? rowB.rating : 6.6) - 6.6) * 0.42 + (formAdj.B[r] || 0) * 0.3, -1.4, 1.4);
+        });
       }
       if (wa > wb) winsA++;
       const key = seriesLabel(wa, wb, bestOf);
@@ -3495,8 +3635,8 @@
       const nextAdj = { A: {}, B: {} };
       ROLES.forEach((r) => {
         const rowA = g.players.A.find((x) => x.role === r), rowB = g.players.B.find((x) => x.role === r);
-        nextAdj.A[r] = clamp(((rowA ? rowA.rating : 6.6) - 6.6) * 0.55 + formAdj.A[r] * 0.4, -2.2, 2.2);
-        nextAdj.B[r] = clamp(((rowB ? rowB.rating : 6.6) - 6.6) * 0.55 + formAdj.B[r] * 0.4, -2.2, 2.2);
+        nextAdj.A[r] = clamp(((rowA ? rowA.rating : 6.6) - 6.6) * 0.42 + formAdj.A[r] * 0.3, -1.4, 1.4);
+        nextAdj.B[r] = clamp(((rowB ? rowB.rating : 6.6) - 6.6) * 0.42 + formAdj.B[r] * 0.3, -1.4, 1.4);
       });
       formAdj = nextAdj;
     }
@@ -5618,9 +5758,14 @@
         p.value = marketValue(p);
       });
       state.aiChemistry[t.id] = clamp(t.initialChem + gauss(rng) * 2 - 1.5, 54, 72);
-      // AI 每季有概率调整战术
+      // AI 每季有概率调整战术：在契合当前首发属性前 3 的体系中切换，避免随机换入低契合体系自废武功
       if (rng() < 0.3) {
-        state.aiTactics[t.id].style = pick(Object.keys(STYLES), rng);
+        const startersAi = getStarterPlayers(state, t.id);
+        const avgAi = getTeamAttrAverages(startersAi);
+        const rankedStyles = Object.keys(STYLES).map((sid) => ({ sid, fit: rosterStyleFit(avgAi, STYLES[sid]) })).sort((a, b) => b.fit - a.fit);
+        const curStyle = state.aiTactics[t.id] && state.aiTactics[t.id].style;
+        const candStyles = rankedStyles.slice(0, 3).map((x) => x.sid).filter((sid) => sid !== curStyle);
+        if (candStyles.length) state.aiTactics[t.id].style = pick(candStyles, rng);
       }
     });
 
@@ -6104,7 +6249,7 @@
     // 阵容
     getRoster, getUserRoster, getStarterPlayers, getBestLineup, ensureLineup, resolvedUserLineup,
     getTeamAttrAverages, rosterStyleFit, getFacilityBonuses, getSynergy, computeTacticFit,
-    getTeamMatchContext, getMatchPreview, tacticalTip, seriesWinProb,
+    getTeamMatchContext, getMatchPreview, previewFeatureVector, tacticalTip, seriesWinProb,
     // 比赛
     simulateGame, simulateSeries, seriesScoreText, seriesKills, resolveCombatExchange,
     setNativeEnabled, nativeEngineInfo, simulateBatchMonteCarlo, simulateTacticalLab,

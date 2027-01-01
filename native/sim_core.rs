@@ -38,6 +38,7 @@ const EV_OUT: usize = 160;
 // 12..14 objBiasA (early,dragon,baron) | 15..17 objBiasB
 // 18 varFactorA | 19 varFactorB | 20..22 phaseA (含 comp 与克制) | 23..25 phaseB
 // 26 compFightA | 27 compFightB | 28 varF | 29 tempoKills(mean) | 30..34 baseFormAdjA | 35..39 baseFormAdjB
+// 40 snowballA | 41 snowballB（体系雪球兑现系数，<=0 时按 1.0 处理）
 // 玩家块: base 64 + pi*16: 0 pr.early | 1 pr.mid | 2 pr.late | 3 consistency | 4 fight | 5 mech | 6 traitCode | 7 eff
 
 static mut IN_BUF: [f64; IN_CAP] = [0.0; IN_CAP];
@@ -55,7 +56,7 @@ pub extern "C" fn output_ptr() -> *mut f64 {
 
 #[no_mangle]
 pub extern "C" fn kernel_version() -> i32 {
-    101 // v1.0.1 Rust 原生模拟内核
+    102 // v1.0.2 Rust 原生模拟内核（选手战力主导 + 风格均衡校准）
 }
 
 // ---------------- 纯数学函数（无 libm 依赖） ----------------
@@ -211,6 +212,7 @@ struct CtxTeam {
     eff_jgl: f64,
     obj_bias: [f64; 3],
     var_factor: f64,
+    snowball: f64,
     players: [PlayerCtx; 5],
 }
 
@@ -223,22 +225,27 @@ fn read_team(inp: &[f64], side: usize) -> CtxTeam {
     let var_factor = inp[18 + side];
     let ph = 20 + side * 3;
     let comp_fight = inp[26 + side];
+    // 实力差兑现平滑：以 85 为中心压缩相位与个人实战差，保留风格相对形状、避免 OVR 微差被复利放大成碾压局
+    const K_DIFF: f64 = 0.65;
+    const CENTER: f64 = 85.0;
     let mut players = [PlayerCtx {
         pr: [55.0, 55.0, 55.0], cons: 70.0, fight: 70.0, mech: 70.0, trait_c: 0, eff: 70.0,
     }; 5];
     for r in 0..5 {
         let b = PLAYER_BASE + (side * 5 + r) * PLAYER_IN_STRIDE;
         players[r] = PlayerCtx {
-            pr: [inp[b], inp[b + 1], inp[b + 2]],
+            pr: [CENTER + (inp[b] - CENTER) * K_DIFF, CENTER + (inp[b + 1] - CENTER) * K_DIFF, CENTER + (inp[b + 2] - CENTER) * K_DIFF],
             cons: inp[b + 3], fight: inp[b + 4], mech: inp[b + 5],
             trait_c: inp[b + 6] as i32, eff: inp[b + 7],
         };
     }
     CtxTeam {
-        phases: [inp[ph], inp[ph + 1], inp[ph + 2]],
+        phases: [CENTER + (inp[ph] - CENTER) * K_DIFF, CENTER + (inp[ph + 1] - CENTER) * K_DIFF, CENTER + (inp[ph + 2] - CENTER) * K_DIFF],
         comp_fight, style_id, tempo_kills, synergy, eff_jgl,
         obj_bias: [inp[ob], inp[ob + 1], inp[ob + 2]],
-        var_factor, players,
+        var_factor,
+        snowball: if inp[40 + side] > 0.0 { inp[40 + side] } else { 1.0 },
+        players,
     }
 }
 
@@ -270,7 +277,7 @@ fn team_fight_bonus(ctx: &CtxTeam, m: f64) -> f64 {
     let pw = team_power(ctx, m, &[0.0; 5]);
     let mut ar = 0.0;
     for r in 0..5 { ar += player_combat(ctx, r, m, 0.0); }
-    (pw - ar / 5.0) * 0.85
+    (pw - ar / 5.0) * 0.55
 }
 
 fn trait_bonus(tc: i32, gold_lead_sign: f64, size: usize, important: bool, is_playoff: bool) -> f64 {
@@ -340,22 +347,22 @@ fn resolve_exchange(ctxs: &[CtxTeam; 2], f_roles: &[[usize; 5]; 2], f_sizes: &[u
     };
     let ea = eval_side(0, pool_a);
     let eb = eval_side(1, pool_b);
-    let gold_power_a = clampf(cfg.gold_diff * 0.00032, -4.0, 4.0);
-    let base_diff = (ea.0 - eb.0) * 0.52;
+    let gold_power_a = clampf(cfg.gold_diff * 0.00032, -4.5, 4.5) * ctxs[0].snowball;
+    // 选手个人 combat 差直接决定团战上限（原 *0.52 再减半导致 OVR 几乎不决定胜负）
+    let base_diff = (ea.0 - eb.0) * 0.65;
 
     let calc_p = |s: usize, base: f64, trait_avg: f64, size: usize, foe_size: usize, gd_half: f64| -> f64 {
         let ctx = &ctxs[s];
-        50.0 + base + team_fight_bonus(ctx, cfg.m) + trait_avg + ctx.comp_fight * (if size >= 4 { 1.0 } else { 0.55 })
-            + (ctx.synergy - 60.0) * 0.035 + (if ctx.style_id == 3 { 1.2 } else { 0.0 })
+        50.0 + base + team_fight_bonus(ctx, cfg.m) + trait_avg + ctx.comp_fight * (if size >= 4 { 0.8 } else { 0.45 })
+            + (ctx.synergy - 60.0) * 0.035 + (if ctx.style_id == 3 { 0.35 } else { 0.0 })
             + ((size as f64) - (foe_size as f64)) * 1.5 + cfg.buff[s] + cfg.cmd[s]
             + (ctx.eff_jgl - 70.0) * 0.03 + gd_half
             // defSide 由调用方传入 cfg.def_side，下方加上
             + (if cfg.def_side == (s as i32) { 3.0 } else { 0.0 })
     };
-    let _ = base_diff;
 
-    let pa = calc_p(0, base_diff * 0.5, ea.1, size_a, size_b, gold_power_a * 0.5);
-    let pb = calc_p(1, -base_diff * 0.5, eb.1, size_b, size_a, -gold_power_a * 0.5);
+    let pa = calc_p(0, base_diff, ea.1, size_a, size_b, gold_power_a * 0.5);
+    let pb = calc_p(1, -base_diff, eb.1, size_b, size_a, -gold_power_a * 0.5);
 
     let avg_cons = (ea.2 + eb.2) / 2.0;
     let spread = cfg.spread * cfg.var_f * clampf(1.0 - (avg_cons - 68.0) * 0.01, 0.76, 1.26);
@@ -784,7 +791,7 @@ impl Sim {
                 let pa = team_power(&self.ctxs[0], m, &self.form_adj[0]);
                 let pb = team_power(&self.ctxs[1], m, &self.form_adj[1]);
                 let super_minions = (self.cur_inhib_down(1) - self.cur_inhib_down(0)) as f64 * 28.0;
-                self.gold_diff += (pa - pb) * 1.5 + super_minions + rng.gauss() * 52.0 * self.var_f;
+                self.gold_diff += (pa - pb) * 0.85 + super_minions + rng.gauss() * 52.0 * self.var_f;
             }
 
             // 1) 一血窗口
@@ -872,7 +879,7 @@ impl Sim {
                 let is_second = m_i == 14;
                 let tp_a = team_power(&self.ctxs[0], m, &self.form_adj[0]);
                 let tp_b = team_power(&self.ctxs[1], m, &self.form_adj[1]);
-                let pa = logistic((tp_a - tp_b) / 6.0 + self.gold_diff / 2800.0 + (self.ctxs[0].obj_bias[0] - self.ctxs[1].obj_bias[0]) * 3.5);
+                let pa = logistic((tp_a - tp_b) / 9.5 + self.gold_diff / 2800.0 + (self.ctxs[0].obj_bias[0] - self.ctxs[1].obj_bias[0]) * 3.5);
                 let side = if rng.chance(pa) { 0usize } else { 1 };
                 let take = 2 + (rng.f64() * 2.0) as i32;
                 self.grubs[side] = (self.grubs[side] + take).min(6);
@@ -884,14 +891,14 @@ impl Sim {
 
             // 4) 峡谷先锋 m=10 与旧年代二先锋 m=14
             if !self.fight_this_minute && m_i == 10 {
-                let pa = logistic((team_power(&self.ctxs[0], m, &self.form_adj[0]) - team_power(&self.ctxs[1], m, &self.form_adj[1])) / 6.5 + self.gold_diff / 2500.0);
+                let pa = logistic((team_power(&self.ctxs[0], m, &self.form_adj[0]) - team_power(&self.ctxs[1], m, &self.form_adj[1])) / 10.0 + self.gold_diff / 2500.0);
                 let side = if rng.chance(pa) { 0usize } else { 1 };
                 let (_, _, last_lane) = self.push_structures(side, m, 1, false, rng);
                 self.gold_diff += (if side == 0 { 1.0 } else { -1.0 }) * 160.0;
                 self.snapshot(m, 4.0, side as i32 + 1, lane_to_zone(last_lane), false, 1, 1.0, 0.0, 0.0, last_lane as f64);
             }
             if !self.fight_this_minute && !self.has_grubs && m_i == 14 {
-                let pa2 = logistic((team_power(&self.ctxs[0], m, &self.form_adj[0]) - team_power(&self.ctxs[1], m, &self.form_adj[1])) / 6.5 + self.gold_diff / 2600.0);
+                let pa2 = logistic((team_power(&self.ctxs[0], m, &self.form_adj[0]) - team_power(&self.ctxs[1], m, &self.form_adj[1])) / 10.0 + self.gold_diff / 2600.0);
                 let side2 = if rng.chance(pa2) { 0usize } else { 1 };
                 let (did_t, _, last_lane) = self.push_structures(side2, m, 1, false, rng);
                 self.snapshot(m, 4.0, side2 as i32 + 1, lane_to_zone(last_lane), false, 1, did_t as f64, 0.0, 1.0, last_lane as f64);
@@ -979,7 +986,7 @@ impl Sim {
             if m_i >= 11 {
                 let p_macro = clampf(0.2 + self.gold_diff.abs() / 75000.0, 0.2, 0.38);
                 if rng.chance(p_macro) {
-                    let p_push_a = logistic((team_power(&self.ctxs[0], m, &self.form_adj[0]) - team_power(&self.ctxs[1], m, &self.form_adj[1])) / 5.5 + self.gold_diff / 6500.0);
+                    let p_push_a = logistic((team_power(&self.ctxs[0], m, &self.form_adj[0]) - team_power(&self.ctxs[1], m, &self.form_adj[1])) / 9.0 + self.gold_diff / 6500.0);
                     self.push_structures(if rng.chance(p_push_a) { 0 } else { 1 }, m, 1, false, rng);
                 }
             }
@@ -1225,7 +1232,7 @@ fn run_batch(inp: &[f64], out: &mut [f64], n_series: i32, best_of: i32, seed_lo:
             let mut game_rng = Rng::new(s_lo, s_hi);
             let mut ctx_a = base_a;
             let mut ctx_b = base_b;
-            let d_jit = (game_rng.f64() - 0.5) * 0.5;
+            let d_jit = (game_rng.f64() - 0.5) * 1.6;
             ctx_a.comp_fight += d_jit;
             ctx_b.comp_fight -= d_jit;
             let mut sim = Sim::new(inp, [ctx_a, ctx_b], momentum, 0, 0, &mut game_rng);
@@ -1254,7 +1261,7 @@ fn run_batch(inp: &[f64], out: &mut [f64], n_series: i32, best_of: i32, seed_lo:
             let prev_momentum = momentum;
             for s in 0..2 {
                 for r in 0..5 {
-                    momentum[s][r] = clampf((sim.row_ratings[s][r] - 6.6) * 0.55 + prev_momentum[s][r] * 0.4, -2.2, 2.2);
+                    momentum[s][r] = clampf((sim.row_ratings[s][r] - 6.6) * 0.42 + prev_momentum[s][r] * 0.3, -1.4, 1.4);
                 }
             }
         }

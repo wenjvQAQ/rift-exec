@@ -224,7 +224,7 @@
     if (S) return;
     const p = E.makeCustomTeam(Object.assign({}, ui.customTeam, { managerName: ui.managerName, year: ui.startYear }));
     U.registerTeams(E.getStartClubs(ui.startYear).concat([p]));
-    const power = Math.round(p.baseOvr + 1.2);
+    const power = Number(p.baseOvr || 0).toFixed(1);
     const box = document.querySelector('.create-preview');
     if (box) {
       box.style.setProperty('--tc', p.colors.primary);

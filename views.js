@@ -117,7 +117,7 @@
     const customLocked = isCustom || !D.customClubAllowed(startYear);
     const t = isCustom ? customPreview : selected;
     const codeOf = (x) => x.code || x.id;
-    const basePower = Math.round(t.baseOvr + 1.2);
+    const basePower = Number(t.baseOvr || 0).toFixed(1);
     const league = D.leagueForYear(isCustom ? 'secondary' : 'lpl', startYear);
 
     const cards = clubs.map((team) => {
@@ -130,7 +130,7 @@
           <span class="cc-name"><strong>${esc(team.name)}</strong><small>${codeOf(team)} · ${esc(team.city)} · ${esc(team.tierLabel || '')}</small></span>
         </span>
         <span class="cc-meta">
-          <span class="cc-pwr"><b>${Math.round(team.baseOvr + 1.2)}</b> 纸面</span>
+          <span class="cc-pwr"><b>${Number(team.baseOvr || 0).toFixed(1)}</b> 纸面</span>
           <span>${icon('target', 13)} ${D.TARGET_FINISH_LABELS[team.targetFinish]}</span>
         </span>
       </button>`;

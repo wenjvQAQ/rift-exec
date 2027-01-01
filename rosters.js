@@ -26,7 +26,7 @@
       PE:  { TOP:'Aluka', JGL:'Ycc', MID:'JoJo', ADC:'LovC', SUP:'Dada7' },
       EP:  { TOP:'AmazingJ', JGL:'BuPing', MID:'SuperCat', ADC:'kane', SUP:'DomhoX' },
       WHY: { TOP:'Koro1', JGL:'ClearLove', MID:'U', ADC:'NaMei', SUP:'Fzzf' },
-      VG:  { TOP:'Loong', JGL:'DanDy', MID:'Easyhoon', ADC:'Vasilii', SUP:'Mata' },
+      VG:  { TOP:'Loong', JGL:'DanDy', MID:'Hetong', ADC:'Vasilii', SUP:'Mata' },
       YG:  { TOP:'Bear', JGL:'DianGun', MID:'YanSir', ADC:'YinFu', SUP:'ZhengLong' }
     },
     2015: {
@@ -55,7 +55,7 @@
       SHC: { TOP:'V', JGL:'Swift', MID:'dade', ADC:'HappyY', SUP:'MorZB' },
       CDR: { TOP:'Flandre', JGL:'Zzr', MID:'TANK', ADC:'kRYST4L', SUP:'Ella' },
       M3:  { TOP:'xy', JGL:'yolo', MID:'Raphael', ADC:'PentaQ', SUP:'Savoki' },
-      IM:  { TOP:'AmazingJ', JGL:'Avoidless', MID:'Athena', ADC:'Jinjiao', SUP:'Road' }
+      IM:  { TOP:'AmazingJ', JGL:'Avoidless', MID:'Athena', ADC:'Jinjiao', SUP:'Starlight' }
     },
     2017: {
       XAC: { TOP:'Duke', JGL:'Ning', MID:'Rookie', ADC:'West', SUP:'Megan' },
@@ -67,7 +67,7 @@
       VG:  { TOP:'Loong', JGL:'Bengi', MID:'Easyhoon', ADC:'XuanXuanPi', SUP:'Hetong' },
       SHC: { TOP:'Kabe', JGL:'Clid', MID:'Doinb', ADC:'Alone', SUP:'Ali' },
       CDR: { TOP:'Flandre', JGL:'SofM', MID:'Zz1tai', ADC:'Ohq', SUP:'Hudie' },
-      IM:  { TOP:'AmazingJ', JGL:'Avoidless', MID:'Athena', ADC:'Jinjiao', SUP:'Road' },
+      IM:  { TOP:'AmazingJ', JGL:'Flawless', MID:'Athena', ADC:'Jinjiao', SUP:'Starlight' },
       SZB: { TOP:'Lies', JGL:'Karin', MID:'Ggoong', ADC:'Qiuqiu', SUP:'Cat' }
     },
     2018: {
@@ -237,9 +237,27 @@
     }
   };
 
+  // 真实轮换/替补名单（LPL 外援名额合规：如 IM 三名韩援 Athena/Avoidless/Road 无法同时首发，中路另有轮换 Baeme、打野 Ben4、辅助 Starlight）
+  const BENCH = {
+    2016: { IM: { SUP: 'Road', MID: 'Baeme', JGL: 'Ben4' } },
+    2017: { IM: { SUP: 'Road', MID: 'Baeme', JGL: 'Ben4' } }
+  };
+  function getBench(teamId, year) {
+    const y = BENCH[String(year)];
+    const m = (y && y[teamId]) || null;
+    if (!m) return [];
+    return Object.keys(m).map(function (role) { return { role: role, name: m[role] }; });
+  }
+
   // 所有真实 ID 汇总，供虚构队伍 / 自由人 / 替补随机生成时复用，杜绝编造 ID
   const ALL_HANDLES = (function () {
     const s = new Set();
+    Object.keys(BENCH).forEach(function (y) {
+      Object.keys(BENCH[y]).forEach(function (id) {
+        const b = BENCH[y][id];
+        Object.keys(b).forEach(function (role) { if (b[role]) s.add(b[role]); });
+      });
+    });
     Object.keys(ROSTERS).forEach(function (y) {
       Object.keys(ROSTERS[y]).forEach(function (id) {
         const r = ROSTERS[y][id];
@@ -275,7 +293,7 @@
     return (name && CAREER_INDEX[name]) ? CAREER_INDEX[name].slice() : null;
   }
 
-  const api = { rosters: ROSTERS, allHandles: ALL_HANDLES, get: get, careerFor: careerFor };
+  const api = { rosters: ROSTERS, allHandles: ALL_HANDLES, get: get, getBench: getBench, careerFor: careerFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.RiftRosters = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

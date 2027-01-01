@@ -282,7 +282,7 @@
     'imp','Kakao','dade','DanDy','Mata','Looper','Spirit','Swift','Mystic','Easyhoon','Acorn','inSec','Zero',
     'Duke','GimGoon','Kuro','Peanut','Bengi','Kramer','LokeN','MaRin','Aiming','Life','Clid','Ben','Road',
     'Rain','TANK','Ohq','Beast','Ella','Athena','Raphael','Republic','Ggoong','UCAL','Burdol','Rich','deokdam',
-    'Kingen','Morgan','ADD','Avoidless','BuLLDoG','Chieftain','Croco','Flawless','Fury','gideon','Grizzly','Guwon',
+    'Kingen','Morgan','ADD','Avoidless','Baeme','Beame','BuLLDoG','Chieftain','Croco','Flawless','Fury','gideon','Grizzly','Guwon',
     'Hena','Heru','Holder','HOYA','Jinoo','Juhan','Kael','Karis','Moham','Plex','Poss','Ray','Ruby','SamD',
     'SeTab','Taeyoon','Yoon','Zet','VicLa','yolo'
   ];
@@ -397,7 +397,7 @@
       desc: '攻守均衡，没有明显短板，适合仍在磨合期的阵容。',
       long: '前中后期都不吃亏，容错率最高，但缺少一锤定音的杀手锏。',
       color: '#9AA8C2',
-      phase: { early: 0.9, mid: 0.9, late: 0.9 }, variance: 1.0, snowball: 1.0, objective: 1.0,
+      phase: { early: 1.3, mid: 1.4, late: 1.4 }, variance: 1.0, snowball: 1.0, objective: 1.0,
       weights: { mech: 0.22, lane: 0.18, fight: 0.22, macro: 0.24, consistency: 0.14 }
     },
     macro: {
@@ -405,7 +405,7 @@
       desc: '以资源置换、视野布控与兵线运营滚大雪球，中后期决策更稳。',
       long: '前期略弱，中期开始发力，后期通过大龙与远古龙逼团终结比赛；节奏偏慢，害怕被前期打穿。',
       color: '#5AA9FF',
-      phase: { early: -1.2, mid: 2.0, late: 2.2 }, variance: 0.9, snowball: 0.85, objective: 1.12,
+      phase: { early: -0.6, mid: 1.7, late: 1.7 }, variance: 0.97, snowball: 0.95, objective: 1.06,
       weights: { mech: 0.08, lane: 0.08, fight: 0.14, macro: 0.46, consistency: 0.24 }
     },
     teamfight: {
@@ -413,23 +413,23 @@
       desc: '围绕小龙与先锋逼团，用正面执行力与配合击溃对手。',
       long: '中期团战强度极高，资源团胜率明显提升；后期略显乏力，需要在前中期建立足够优势。',
       color: '#FF8A4A',
-      phase: { early: 0, mid: 2.2, late: 0.5 }, variance: 1.08, snowball: 1.0, objective: 0.98,
+      phase: { early: -0.3, mid: 1.9, late: 0.6 }, variance: 1.0, snowball: 1.0, objective: 1.0,
       weights: { mech: 0.18, lane: 0.10, fight: 0.46, macro: 0.12, consistency: 0.14 }
     },
     early: {
       id: 'early', name: '前期进攻', en: 'EARLY AGGRESSION', glyph: '攻',
       desc: '从对线期就疯狂施压，一旦滚起雪球便能迅速终结比赛。',
-      long: '前期战力与滚雪球能力极强，但后期曲线明显下滑；若前期没打出优势，容易被翻盘。',
+      long: '前期战力与滚雪球能力极强，前中期都能保持压制，但后期上限略逊；若前期没打出优势，容易被拖入决胜团。',
       color: '#EE5B63',
-      phase: { early: 4.8, mid: 0.6, late: -3.0 }, variance: 1.22, snowball: 1.35, objective: 1.05,
+      phase: { early: 3.4, mid: 1.3, late: -0.4 }, variance: 1.03, snowball: 1.18, objective: 1.03,
       weights: { mech: 0.30, lane: 0.36, fight: 0.16, macro: 0.04, consistency: 0.14 }
     },
     scaling: {
       id: 'scaling', name: '后期大核', en: 'LATE GAME', glyph: '核',
       desc: '前期避战保发育，把胜负押注在双 C 的后期接管能力上。',
-      long: '前期抗压能力差，但后期上限最高；只要把比赛拖进 30 分钟，就有机会一波翻盘。',
+      long: '前期对线需要抗压，但后期上限最高；只要把比赛拖进 30 分钟，就有机会一波翻盘。',
       color: '#9C8FFF',
-      phase: { early: -3.4, mid: -0.5, late: 4.8 }, variance: 0.95, snowball: 0.8, objective: 1.02,
+      phase: { early: -1.9, mid: -0.1, late: 3.3 }, variance: 1.0, snowball: 0.92, objective: 1.01,
       weights: { mech: 0.16, lane: 0.10, fight: 0.24, macro: 0.22, consistency: 0.28 }
     }
   };
@@ -438,13 +438,13 @@
     standard: {
       id: 'standard', name: '稳健运营', en: 'CONTROLLED', glyph: '稳',
       desc: '控制节奏、减少失误，降低比赛波动，后期更值得信赖。',
-      phase: { early: 0, mid: 0.5, late: 1.0 }, variance: 0.85, snowball: 0.9, kills: 0.9,
+      phase: { early: 0.2, mid: 0.5, late: 0.8 }, variance: 0.96, snowball: 0.95, kills: 0.95,
       weights: { mech: 0.10, lane: 0.10, fight: 0.15, macro: 0.35, consistency: 0.30 }
     },
     aggressive: {
       id: 'aggressive', name: '激进压制', en: 'AGGRESSIVE', glyph: '压',
       desc: '主动接团、入侵野区，用更高的击杀数换取前期主动权，但波动更大。',
-      phase: { early: 1.8, mid: 0.0, late: -1.0 }, variance: 1.25, snowball: 1.2, kills: 1.25,
+      phase: { early: 1.4, mid: 0.5, late: 0.0 }, variance: 1.04, snowball: 1.08, kills: 1.12,
       weights: { mech: 0.45, lane: 0.35, fight: 0.20, macro: 0.0, consistency: 0.0 }
     },
     flexible: {
@@ -693,7 +693,77 @@
     2014: ['XAC', 'NJL', 'QDH', 'GZH', 'LGD', 'WHY', 'PE', 'EP']
   };
 
-  // 该年份活跃的俱乐部模板（不含阵容）；baseOvr 随年代演进，不是写死的固定值
+  /* ------------------------------ 年度真实实力基准表（五人首发平均 OVR 目标） ------------------------------
+     依据：LPL 官方赛历与维基/Leaguepedia 公开赛果——各年春夏常规赛最终排名、季后赛冠军/亚军/四强、
+     MSI/世界赛成绩与当年常规赛最佳阵容（一阵/二阵/三阵）交叉校准；不再用静态声望 base 线性插值，
+     避免“没落豪门虚高压过当季黑马”“世界赛亚军排第九”等错位。
+     键为内部稳定 club id（与 rosters.js 一致），值为该赛季开局五名首发的目标平均 OVR（区间约 70.5–90）。 */
+  const SEASON_TEAM_POWER = {
+    2013: { XAC: 82.8, NJL: 88.6, QDH: 83.6, GZH: 85.8, PE: 84.8, EP: 72.2, LMQ: 75.4, YG: 74.0 },
+    2014: { XAC: 79.4, NJL: 87.4, QDH: 80.6, GZH: 86.4, LGD: 80.0, WHY: 89.0, PE: 73.4, EP: 72.4 },
+    2015: { XAC: 84.4, NJL: 82.0, QDH: 77.6, GZH: 76.8, LGD: 86.4, EP: 72.0, M3: 80.2, WHY: 90.0, VG: 82.6, SHC: 84.6, CDR: 82.8 },
+    2016: { XAC: 78.4, NJL: 74.6, QDH: 83.6, GZH: 88.0, LGD: 79.0, M3: 72.4, WHY: 90.0, VG: 81.4, SHC: 83.4, IM: 81.6, CDR: 80.4 },
+    2017: { XAC: 84.6, NJL: 83.0, QDH: 87.4, GZH: 88.0, LGD: 76.2, WHY: 88.0, VG: 76.0, SHC: 80.0, IM: 78.4, CDR: 79.4, SZB: 73.6 },
+    2018: { XAC: 89.8, NJL: 74.4, QDH: 78.2, GZH: 89.2, LGD: 77.0, WHY: 85.0, VG: 70.6, SHC: 85.6, BJD: 80.0, CDR: 80.2, SZB: 82.4, CSX: 80.0, RW: 83.8, SN: 79.0 },
+    2019: { XAC: 88.0, NJL: 73.0, QDH: 81.0, GZH: 86.8, LGD: 76.0, WHY: 82.4, VG: 70.4, SHC: 83.0, BJD: 83.0, CDR: 81.4, SZB: 86.2, CSX: 89.6, RW: 74.6, SN: 79.6, V5: 75.4, DMO: 80.4 },
+    2020: { XAC: 85.0, NJL: 76.4, QDH: 82.0, GZH: 79.0, LGD: 83.4, WHY: 79.6, VG: 78.0, SHC: 89.0, BJD: 78.0, CDR: 74.6, SZB: 89.6, CSX: 80.6, RW: 74.0, SN: 86.4, V5: 82.4, DMO: 74.4, ES: 77.4 },
+    2021: { XAC: 79.0, NJL: 80.0, QDH: 84.0, GZH: 88.6, LGD: 78.4, WHY: 89.4, SHC: 81.4, BJD: 81.0, CDR: 84.8, SZB: 84.4, CSX: 88.2, RW: 74.0, SN: 81.4, V5: 71.4, TT: 73.4, RA: 84.2, UP: 75.0 },
+    2022: { XAC: 77.0, NJL: 80.4, QDH: 73.0, GZH: 87.4, LGD: 75.4, WHY: 86.0, SHC: 88.8, BJD: 81.8, CDR: 84.0, SZB: 87.0, CSX: 79.4, V5: 84.8, TT: 78.2, HZX: 83.6, XME: 77.4, RA: 79.0, UP: 75.8 },
+    // 2023 大小王：JDG（春夏双冠+MSI 冠军）与 BLG（春亚+MSI 亚+夏常规赛 15-1 第一+S13 四强）断层前二
+    2023: { SHC: 89.6, BJD: 89.4, CDR: 85.6, HZX: 85.4, SZB: 84.2, NJL: 82.8, WHY: 82.4, GZH: 81.0, TT: 79.8, QDH: 79.4, V5: 78.6, XAC: 78.0, CSX: 77.6, UP: 75.4, RA: 74.8, XME: 74.4, LGD: 72.6 },
+    2024: { BJD: 90.0, SZB: 87.2, HZX: 85.2, CDR: 84.8, SHC: 84.4, V5: 82.0, XME: 82.0, CSX: 81.4, NJL: 80.0, TT: 78.6, QDH: 78.4, XAC: 78.4, RA: 77.4, LGD: 76.4, GZH: 74.4, UP: 73.8, WHY: 72.4 },
+    2025: { BJD: 89.0, SZB: 88.2, XME: 87.2, SHC: 84.6, XAC: 85.4, HZX: 83.6, QDH: 79.8, V5: 79.4, WHY: 78.6, TT: 78.4, LGD: 78.0, CSX: 76.0, GZH: 75.0, NJL: 75.0, UP: 74.4, CDR: 74.2 },
+    2026: { BJD: 90.0, XME: 87.8, SZB: 85.2, XAC: 84.8, SHC: 84.4, HZX: 83.0, V5: 79.4, LGD: 79.4, QDH: 79.0, WHY: 77.4, TT: 76.0, CDR: 75.4, NJL: 74.6, UP: 74.0 }
+  };
+
+  // 年度多核心位置（首位为主核心；未列出的队伍由 starRole + 资源重心自动推导双核心）
+  const SEASON_STAR_ROLES = {
+    2018: { XAC: ['MID', 'TOP', 'ADC'], GZH: ['ADC', 'JGL', 'TOP'], SHC: ['TOP', 'MID', 'JGL'] },
+    2019: { CSX: ['MID', 'JGL', 'SUP'], XAC: ['TOP', 'MID', 'ADC'], GZH: ['ADC', 'JGL', 'MID'], SZB: ['MID', 'TOP'] },
+    2020: { SZB: ['MID', 'ADC', 'TOP'], SHC: ['JGL', 'TOP', 'MID'], SN: ['JGL', 'TOP', 'ADC'], XAC: ['TOP', 'MID'], V5: ['MID', 'JGL'] },
+    2021: { WHY: ['ADC', 'MID', 'JGL'], GZH: ['TOP', 'ADC', 'JGL'], CSX: ['TOP', 'MID', 'JGL'], CDR: ['JGL', 'TOP', 'ADC'], QDH: ['TOP', 'ADC', 'MID'], RA: ['MID', 'ADC', 'JGL'] },
+    2022: { SHC: ['JGL', 'TOP', 'ADC'], GZH: ['ADC', 'MID', 'TOP'], SZB: ['MID', 'ADC', 'JGL'], V5: ['MID', 'JGL', 'ADC'], CDR: ['MID', 'JGL', 'ADC'], WHY: ['ADC', 'MID'] },
+    2023: {
+      SHC: ['MID', 'ADC', 'JGL', 'TOP'],
+      BJD: ['TOP', 'ADC'],
+      CDR: ['MID', 'JGL'],
+      HZX: ['TOP', 'MID', 'ADC'],
+      SZB: ['MID', 'ADC', 'JGL'],
+      NJL: ['TOP', 'ADC', 'MID'],
+      WHY: ['JGL', 'MID', 'TOP'],
+      GZH: ['ADC', 'TOP', 'JGL'],
+      XAC: ['TOP', 'MID'],
+      CSX: ['ADC', 'MID'],
+      V5: ['ADC', 'MID']
+    },
+    2024: {
+      BJD: ['MID', 'TOP', 'ADC'], SZB: ['TOP', 'JGL', 'ADC'], HZX: ['JGL', 'ADC', 'TOP'],
+      CDR: ['MID', 'ADC'], SHC: ['ADC', 'JGL', 'TOP'], V5: ['MID', 'TOP'], XME: ['TOP', 'JGL', 'ADC']
+    },
+    2025: {
+      BJD: ['MID', 'TOP', 'ADC'], SZB: ['JGL', 'ADC', 'TOP'], XME: ['JGL', 'TOP', 'MID'],
+      XAC: ['TOP', 'MID', 'ADC'], SHC: ['MID', 'ADC', 'JGL'], HZX: ['JGL', 'MID', 'ADC']
+    },
+    2026: {
+      BJD: ['MID', 'TOP', 'ADC'], XME: ['JGL', 'TOP', 'MID'], SZB: ['JGL', 'ADC', 'MID'],
+      XAC: ['TOP', 'MID'], SHC: ['ADC', 'JGL'], HZX: ['JGL', 'ADC']
+    }
+  };
+
+  function defaultStarRoles(starRole, focusId, explicitRoles) {
+    if (Array.isArray(explicitRoles) && explicitRoles.length) {
+      const clean = explicitRoles.filter((r) => ROLES.indexOf(r) >= 0).filter((r, i, arr) => arr.indexOf(r) === i).slice(0, 4);
+      if (clean.length) return clean;
+    }
+    const out = [ROLES.indexOf(starRole) >= 0 ? starRole : 'MID'];
+    const f = FOCUSES[focusId] || null;
+    const fitRoles = f && f.fitRoles ? Object.keys(f.fitRoles).sort((a, b) => f.fitRoles[b] - f.fitRoles[a]) : [];
+    for (const r of fitRoles) { if (out.indexOf(r) < 0 && out.length < 2) out.push(r); }
+    for (const r of ['MID', 'JGL', 'ADC', 'TOP', 'SUP']) { if (out.length < 2 && out.indexOf(r) < 0) out.push(r); }
+    return out;
+  }
+
+  // 该年份活跃的俱乐部模板（不含阵容）；baseOvr 即五人首发目标平均 OVR（2013–2026 取真实赛季实力表）
   function leaguePoolForYear(year) {
     const tplById = {};
     TEAMS.concat(SECONDARY_TEAMS).forEach((t) => { tplById[t.id] = t; });
@@ -709,14 +779,18 @@
       const rep = a.rep != null ? a.rep : e.rep;
       const base = a.base != null ? a.base : e.base;
       const wobble = ((year * 7 + e.id.charCodeAt(0) * 13 + e.id.charCodeAt(1) * 3) % 11 - 5) * 0.14;
-      const baseOvr = Math.max(60, Math.min(90, base + era * 0.55 + wobble + curveAt(e.curve, year)));
-      const tierScore = baseOvr;
+      const powMap = SEASON_TEAM_POWER[year] || null;
+      const tableOvr = powMap && powMap[e.id] != null ? powMap[e.id] : null;
+      const rawOvr = tableOvr != null ? tableOvr : (base + era * 0.55 + wobble + curveAt(e.curve, year));
+      const baseOvr = Math.round(Math.max(60, Math.min(90.5, rawOvr)) * 10) / 10;
+      const starRole = a.star || e.star;
+      const starRoles = defaultStarRoles(starRole, a.focus || e.focus, (SEASON_STAR_ROLES[year] || {})[e.id] || (powMap ? null : a.starRoles));
       out.push({
         id: e.id, code: a.code, name: a.name, en: String(a.name).toUpperCase(), city: a.city, glyph: a.glyph,
         colors: a.colors || e.colors || tpl.colors || EXPANSION_COLORS[e.id.charCodeAt(0) % EXPANSION_COLORS.length],
-        tier: tierScore >= 83 ? 'S' : tierScore >= 79 ? 'A' : tierScore >= 75 ? 'B' : 'C',
-        tierLabel: tierScore >= 83 ? '争冠豪门' : tierScore >= 79 ? '冠军挑战者' : tierScore >= 75 ? '中游劲旅' : '联赛新军',
-        rep: rep, baseOvr: Math.round(baseOvr * 10) / 10, starRole: a.star || e.star,
+        tier: baseOvr >= 84 ? 'S' : baseOvr >= 80.5 ? 'A' : baseOvr >= 77 ? 'B' : 'C',
+        tierLabel: baseOvr >= 87.5 ? '争冠豪门' : baseOvr >= 83.5 ? '冠军挑战者' : baseOvr >= 78.5 ? '中游劲旅' : '联赛新军',
+        rep: rep, baseOvr, starRole, starRoles,
         cash: Math.round((900 + rep * 620 + era * 34 + wobble * 90) / 10) * 10,
         fanbase: Math.round(30 + rep * 12 + era * 0.7),
         initialChem: Math.round(62 + (rep - 3) * 1.4),
@@ -727,8 +801,22 @@
         desc: tpl.desc || `${a.name} 是 ${year} 赛季 LPL 的参赛俱乐部，阵容与经营状态会随赛季推进变化。`,
         tactics: { style: a.style || e.style, tempo: a.tempo || e.tempo, focus: a.focus || e.focus },
         subRoles: tpl.subRoles || ['JGL', 'MID', 'SUP'],
-        foundedYear: e.from, lineage: true
+        foundedYear: e.from, lineage: true, seasonPowerRanked: true
       });
+    });
+    // 按当年真实实力排序校准联赛定位、档位标签与董事会预期（非旧静态声望）
+    const sorted = out.slice().sort((x, y) => y.baseOvr - x.baseOvr || x.id.localeCompare(y.id));
+    const n = sorted.length || 1;
+    sorted.forEach((t, i) => {
+      const rank = i + 1;
+      t.tier = t.baseOvr >= 84 ? 'S' : t.baseOvr >= 80.5 ? 'A' : t.baseOvr >= 77 ? 'B' : 'C';
+      t.tierLabel = t.baseOvr >= 87.5 ? '争冠豪门' : t.baseOvr >= 83.5 ? '冠军挑战者' : t.baseOvr >= 78.5 ? '中游劲旅' : '联赛中下游';
+      t.powerRank = rank;
+      if (rank === 1) { t.targetRank = 1; t.targetFinish = 1; }
+      else if (rank <= 3) { t.targetRank = 2; t.targetFinish = rank === 2 ? 1 : 2; }
+      else if (rank <= Math.max(4, Math.round(n * 0.28))) { t.targetRank = Math.min(4, rank + 1); t.targetFinish = 3; }
+      else if (rank <= Math.max(6, Math.round(n * 0.55))) { t.targetRank = Math.min(6, Math.max(4, Math.round(n * 0.38))); t.targetFinish = 4; }
+      else { t.targetRank = Math.min(n, Math.max(8, Math.round(n * 0.65))); t.targetFinish = 4; }
     });
     return out;
   }
@@ -906,7 +994,7 @@
     ACADEMY_TIERS, ACADEMY_COACHES, ACADEMY_FOCUS, ACADEMY_BUDGETS, ACADEMY_SCOUTING, YOUTH,
     MAP_ZONES, LIVE_COMMANDS, LIVE_COMMAND_LIMIT,
     SPONSORS, SOCIAL_ACTIONS, SALARY_CAP_FACTOR, SALARY_CAP_WARN, RETIRE_POST_CAREERS,
-    YEAR_MIN, YEAR_MAX, YEAR_LIST, LEAGUE_SIZE, DEFAULT_START_YEAR, CLUB_LINEAGE, LPL_SEASON_CLUB_IDS,
+    YEAR_MIN, YEAR_MAX, YEAR_LIST, LEAGUE_SIZE, DEFAULT_START_YEAR, CLUB_LINEAGE, LPL_SEASON_CLUB_IDS, SEASON_TEAM_POWER, SEASON_STAR_ROLES,
     EXPANSION_CITIES, EXPANSION_WORDS, EXPANSION_COLORS, handlesForYear, CN_HANDLE_FALLBACK, eraLabel,
     clubAtYear, leaguePoolForYear, leagueTeamCountForYear, expansionClubsForYear
   };

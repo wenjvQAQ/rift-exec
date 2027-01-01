@@ -778,7 +778,7 @@
     const side = `<div class="pd-box">
         <div class="pd-box-head"><span>俱乐部档案</span></div>
         <div class="cd-facts">
-          ${fact('纸面战力', `<span class="num">${Math.round(t.baseOvr + 1.2)}</span>`)}
+          ${fact('纸面战力', `<span class="num">${Number(t.baseOvr || 0).toFixed(1)}</span>`)}
           ${fact('联赛定位', `${esc(t.tierLabel)} · ${'★'.repeat(Math.max(1, Math.round(t.rep || 1)))}`)}
           ${fact('联盟简称', esc(t.code || t.id))}
           ${fact('所在城市', esc(t.city))}

@@ -2228,7 +2228,7 @@
       const p = starters[r];
       const pool = (p && Array.isArray(p.champs) && p.champs.length ? p.champs : (CHAMPIONS[r] || []));
       let chosen = pool.find((c) => !usedChamps[c]);
-      if (!chosen) chosen = (CHAMPIONS[r] || ['Ahri']).find((c) => !usedChamps[c]) || (pool[0] || 'Ahri');
+      if (!chosen) chosen = (CHAMPIONS[r] || ['阿狸']).find((c) => !usedChamps[c]) || (pool[0] || '阿狸');
       usedChamps[chosen] = true;
       nerfedChamps.push({
         name: chosen,
@@ -4109,12 +4109,12 @@
     const add = (list, tags) => list.forEach((n) => {
       m[n] = Object.assign({ tf: 1.2, scale: 1.2, early: 1.2, engage: 1.0 }, m[n] || {}, tags);
     });
-    add(['Ornn', 'Malphite', 'Sejuani', 'Wukong', 'Gragas', 'Galio', '洛', '蕾欧娜', '布隆', '塔姆', '芮尔'], { tf: 2.3, engage: 2.3, early: 1.2, scale: 1.3 });
-    add(['Aphelios', 'Jinx', 'Zeri', 'Smolder', 'Viktor', 'Corki', 'Kai\'Sa', 'Kindred', 'Gwen', 'Jax'], { scale: 2.4, early: 0.9 });
-    add(['Renekton', 'Lee Sin', 'Xin Zhao', 'Rek\'Sai', 'Lucian', 'Caitlyn', 'Ashe', 'LeBlanc', 'Nidalee', 'Rumble'], { early: 2.2, scale: 1.0 });
-    add(['Lillia', 'Camille', 'Vi', 'Ahri', 'Sylas', 'Akali', 'Yone', 'Aurora', 'Ekko', 'Viego'], { tf: 1.6, engage: 1.7, early: 1.5, scale: 1.2 });
-    add(['Aatrox', 'Jayce', 'Gnar', 'Mordekaiser', 'K\'Sante'], { tf: 1.5, early: 1.4 });
-    add(['Orianna', 'Syndra', 'Taliyah', 'Xayah', 'Jhin', 'Varus', 'Ezreal'], { tf: 1.5, scale: 1.5 });
+    add(['奥恩', '石头人', '猪妹', '猴子', '酒桶', '加里奥', '洛', '蕾欧娜', '布隆', '塔姆', '芮尔'], { tf: 2.3, engage: 2.3, early: 1.2, scale: 1.3 });
+    add(['厄斐琉斯', '金克丝', '泽丽', '小火龙', '维克托', '飞机', '卡莎', '千珏', '格温', '贾克斯'], { scale: 2.4, early: 0.9 });
+    add(['鳄鱼', '盲僧', '赵信', '雷克塞', '卢锡安', '女警', '寒冰', '妖姬', '豹女', '兰博'], { early: 2.2, scale: 1.0 });
+    add(['莉莉娅', '卡蜜尔', '蔚', '阿狸', '塞拉斯', '阿卡丽', '永恩', '阿萝拉', '艾克', '佛耶戈'], { tf: 1.6, engage: 1.7, early: 1.5, scale: 1.2 });
+    add(['剑魔', '杰斯', '纳尔', '铁男', '奎桑提'], { tf: 1.5, early: 1.4 });
+    add(['发条', '辛德拉', '塔莉垭', '霞', '烬', '韦鲁斯', '伊泽瑞尔'], { tf: 1.5, scale: 1.5 });
     add(['锤石', '娜美', '烈娜塔', '米利欧', '璐璐', '卡尔玛', '巴德'], { tf: 1.5, engage: 1.5 });
     return m;
   })();

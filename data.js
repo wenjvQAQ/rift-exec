@@ -248,7 +248,7 @@
     defaultEn: 'DAYBREAK VANGUARDS',
     defaultGlyph: 'D',
     cities: ['Shanghai','Beijing','Guangzhou','Shenzhen','Chengdu','Hangzhou','Wuhan',"Xi'an",'Nanjing','Chongqing','Suzhou','Changsha','Qingdao','Xiamen','Tianjin','Zhengzhou'],
-    namePrefix: ['Daybreak','Starfall','Thunder','Crimson','Obsidian','Lightchase','Skyline','Frost','Aurora','Tempest','Solar','Vortex'],
+    namePrefix: ['Daybreak','Starfall','Thunder','Crimson','Obsidian','Lightchase','Skyline','Frost','阿萝拉','Tempest','Solar','Vortex'],
     nameSuffix: ['Vanguards','Gaming','Wings','Knights','Hunters','Beacon','Surge','Blades','Starship','Resolve'],
     colors: [
       { name: '曜金', primary: '#C9971F', secondary: '#33280C' },
@@ -580,10 +580,10 @@
 
   /* ------------------------------ 英雄池 ------------------------------ */
   const CHAMPIONS = {
-    TOP: ['Aatrox', 'Jayce', 'Gnar', 'Renekton', 'Jax', 'Ornn', 'K\'Sante', 'Rumble', 'Gragas', 'Camille', 'Mordekaiser', 'Gwen'],
-    JGL: ['Lee Sin', 'Vi', 'Xin Zhao', 'Viego', 'Sejuani', 'Malphite', 'Kindred', 'Nidalee', 'Wukong', 'Ekko', 'Rek\'Sai', 'Lillia'],
-    MID: ['Ahri', 'Akali', 'Sylas', 'Syndra', 'Orianna', 'Taliyah', 'Yone', 'LeBlanc', 'Galio', 'Corki', 'Viktor', 'Aurora'],
-    ADC: ['Kai\'Sa', 'Ezreal', 'Aphelios', 'Zeri', 'Xayah', 'Lucian', 'Jinx', 'Varus', 'Jhin', 'Caitlyn', 'Smolder', 'Ashe'],
+    TOP: ['剑魔', '杰斯', '纳尔', '鳄鱼', '贾克斯', '奥恩', '奎桑提', '兰博', '酒桶', '卡蜜尔', '铁男', '格温'],
+    JGL: ['盲僧', '蔚', '赵信', '佛耶戈', '猪妹', '石头人', '千珏', '豹女', '猴子', '艾克', '雷克塞', '莉莉娅'],
+    MID: ['阿狸', '阿卡丽', '塞拉斯', '辛德拉', '发条', '塔莉垭', '永恩', '妖姬', '加里奥', '飞机', '维克托', '阿萝拉'],
+    ADC: ['卡莎', '伊泽瑞尔', '厄斐琉斯', '泽丽', '霞', '卢锡安', '金克丝', '韦鲁斯', '烬', '女警', '小火龙', '寒冰'],
     SUP: ['洛', '璐璐', '娜美', '蕾欧娜', '锤石', '布隆', '塔姆', '烈娜塔', '米利欧', '芮尔', '卡尔玛', '巴德']
   };
 
@@ -657,7 +657,7 @@
 
   // 次级联赛新军补位池：次级联赛轮换或特殊缺口时按年份确定性生成（LPL 常规年份不使用）
   const EXPANSION_CITIES = ['Hangzhou','Chengdu','Wuhan','Nanjing','Shenzhen','Guangzhou','Xiamen','Qingdao','Changsha','Zhengzhou','Tianjin','Chongqing','Suzhou','Jinan','Hefei','Fuzhou','Kunming','Shenyang','Ningbo','Foshan','Wuxi','Nanchang','Dalian','Harbin'];
-  const EXPANSION_WORDS = ['Vanguard','Nexus','Tempest','Aurora','Sentinels','Titans','Echo','Horizon','Vertex','Pulse','Crown','Rift','Legion','Apex','Nova','Onyx','Zenith','Mirage','Ember','Falcon'];
+  const EXPANSION_WORDS = ['Vanguard','Nexus','Tempest','阿萝拉','Sentinels','Titans','Echo','Horizon','Vertex','Pulse','Crown','Rift','Legion','Apex','Nova','Onyx','Zenith','Mirage','Ember','Falcon'];
   const EXPANSION_COLORS = [
     { primary: '#3B7FD4', secondary: '#12253F' }, { primary: '#D1453F', secondary: '#361210' },
     { primary: '#2FA98C', secondary: '#0E312A' }, { primary: '#C9971F', secondary: '#33280C' },

@@ -1,0 +1,418 @@
+/* ==========================================================================
+   RIFT EXEC · 直播弹窗「演播室」深色统一主题
+   仅作用于 .modal-dialog.live-dialog，覆盖 06 / 08 / 09 / 10 的浅色残留
+   ========================================================================== */
+.modal-dialog.live-dialog {
+  --txt: #eef3fb;
+  --txt-2: #c4d3e8;
+  --muted: #8fa4c2;
+  --faint: #6d82a0;
+  --line: rgba(176, 204, 240, 0.14);
+  --line-2: rgba(176, 204, 240, 0.26);
+  --panel-2: rgba(255, 255, 255, 0.045);
+  --panel-3: rgba(255, 255, 255, 0.08);
+  --gold: #f2c65c;
+  --gold-2: #f2c65c;
+  --gold-soft: rgba(242, 198, 92, 0.12);
+  --gold-line: rgba(242, 198, 92, 0.35);
+  --blue: #4d9bff;
+  --blue-soft: rgba(77, 155, 255, 0.16);
+  --red: #ef6576;
+  --red-soft: rgba(239, 101, 118, 0.16);
+  --green: #48d79a;
+  --green-soft: rgba(72, 215, 154, 0.14);
+  --orange: #f08a45;
+  --orange-soft: rgba(240, 138, 69, 0.14);
+  --shadow-sm: 0 8px 22px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 14px 34px rgba(0, 0, 0, 0.45);
+  width: calc(100vw - 40px);
+  max-width: 1180px;
+  background: radial-gradient(120% 90% at 88% -10%, rgba(242, 198, 92, 0.10), transparent 56%), linear-gradient(180deg, #0c1729, #070e1a 72%);
+  border: 1px solid rgba(242, 198, 92, 0.24);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.66), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: var(--txt);
+}
+
+/* ---- 顶部标题栏 ---- */
+.modal-dialog.live-dialog .live-head {
+  padding: 12px 18px;
+  background: linear-gradient(90deg, rgba(16, 30, 54, 0.96), rgba(9, 18, 33, 0.96));
+  border-bottom: 1px solid rgba(242, 198, 92, 0.20);
+}
+.modal-dialog.live-dialog .lh-title .kicker { color: var(--gold); font-size: 9.5px; letter-spacing: 0.16em; }
+.modal-dialog.live-dialog .lh-title h3 {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+  margin-top: 3px; font-size: 19px; font-weight: 800; color: #f7faff;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.5);
+}
+.modal-dialog.live-dialog .lh-title h3 em {
+  font-style: normal; font-family: var(--font-num); font-size: 10px; font-weight: 800;
+  letter-spacing: 0.14em; color: var(--gold); padding: 2px 7px; border-radius: 999px;
+  border: 1px solid rgba(242, 198, 92, 0.36); background: rgba(242, 198, 92, 0.10);
+}
+.modal-dialog.live-dialog .live-series {
+  font-family: var(--font-num); font-size: 10.5px; font-weight: 800; letter-spacing: 0.1em;
+  color: var(--gold); padding: 4px 10px; border-radius: 999px;
+  border: 1px solid rgba(242, 198, 92, 0.34); background: rgba(242, 198, 92, 0.10);
+}
+.modal-dialog.live-dialog .live-head .btn.ghost {
+  background: rgba(255, 255, 255, 0.05); border-color: rgba(176, 204, 240, 0.22); color: #cad9ed;
+}
+.modal-dialog.live-dialog .live-head .btn.ghost:hover { border-color: var(--gold); color: var(--gold); background: rgba(242, 198, 92, 0.10); }
+.modal-dialog.live-dialog .live-head .icon-btn { color: #cad9ed; }
+.modal-dialog.live-dialog .live-head .icon-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+
+/* ---- 弹窗主体滚动区 ---- */
+.modal-dialog.live-dialog .live-body {
+  padding: 14px 18px 18px;
+  scrollbar-width: thin; scrollbar-color: rgba(242, 198, 92, 0.32) transparent;
+}
+.modal-dialog.live-dialog .live-body::-webkit-scrollbar { width: 8px; }
+.modal-dialog.live-dialog .live-body::-webkit-scrollbar-thumb { background: rgba(242, 198, 92, 0.28); border-radius: 99px; }
+.modal-dialog.live-dialog .live-body::-webkit-scrollbar-track { background: transparent; }
+
+/* ---- 顶部状态行 ---- */
+.modal-dialog.live-dialog .ls-topline { margin-bottom: 10px; gap: 10px; flex-wrap: wrap; }
+.modal-dialog.live-dialog .pill.gold {
+  background: rgba(242, 198, 92, 0.14); color: var(--gold); border: 1px solid rgba(242, 198, 92, 0.34);
+}
+.modal-dialog.live-dialog .ls-round { color: var(--muted); font-size: 11.5px; }
+
+/* ---- 气势条 ---- */
+.modal-dialog.live-dialog .v12-ls-momentum {
+  padding: 7px 12px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(176, 204, 240, 0.16);
+}
+.modal-dialog.live-dialog .v12-ls-momentum-head { color: #a9bcd6; font-size: 11px; }
+.modal-dialog.live-dialog .v12-ls-momentum-val { color: #f4f8fe; }
+.modal-dialog.live-dialog .v12-ls-momentum-track {
+  background: linear-gradient(90deg, rgba(77, 155, 255, 0.30), rgba(255, 255, 255, 0.06) 50%, rgba(239, 101, 118, 0.30));
+  border-color: rgba(176, 204, 240, 0.14);
+}
+.modal-dialog.live-dialog .v12-ls-momentum-center { background: rgba(255, 255, 255, 0.24); }
+.modal-dialog.live-dialog .v12-ls-momentum-pin { background: var(--gold); box-shadow: 0 0 8px rgba(242, 198, 92, 0.7); }
+.modal-dialog.live-dialog .v12-ls-crowd { background: rgba(242, 198, 92, 0.12); color: var(--gold); border-color: rgba(242, 198, 92, 0.32); }
+.modal-dialog.live-dialog .v12-ls-crowd.hot { background: rgba(240, 138, 69, 0.16); color: #ffa366; border-color: rgba(240, 138, 69, 0.36); }
+.modal-dialog.live-dialog .v12-ls-crowd.cold { background: rgba(255, 255, 255, 0.05); color: var(--muted); border-color: rgba(176, 204, 240, 0.16); }
+.modal-dialog.live-dialog .v12-live-pause-btn { background: rgba(242, 198, 92, 0.12); border-color: rgba(242, 198, 92, 0.34); color: var(--gold); }
+.modal-dialog.live-dialog .v12-live-pause-btn:hover:not(:disabled) { background: rgba(242, 198, 92, 0.20); }
+
+/* ---- 记分牌 ---- */
+.modal-dialog.live-dialog .ls-board {
+  margin-top: 10px; padding: 12px 16px; border-radius: 14px;
+  background: linear-gradient(90deg, rgba(77, 155, 255, 0.16), rgba(12, 24, 42, 0.88) 42%, rgba(12, 24, 42, 0.88) 58%, rgba(239, 101, 118, 0.16));
+  border: 1px solid rgba(176, 204, 240, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.modal-dialog.live-dialog .ls-team strong { color: #f7faff; font-size: 16px; }
+.modal-dialog.live-dialog .ls-team small { color: #9db2cf; }
+.modal-dialog.live-dialog .ls-kills b.home { color: #6db0ff; }
+.modal-dialog.live-dialog .ls-kills b.away { color: #ff7a8b; }
+.modal-dialog.live-dialog .ls-kills span { color: rgba(255, 255, 255, 0.32); }
+.modal-dialog.live-dialog .ls-clock { color: #b9c9df; }
+.modal-dialog.live-dialog .ls-series { color: var(--gold); }
+
+/* ---- 经济条与资源 ---- */
+.modal-dialog.live-dialog .ls-gold { margin: 10px 0 8px; }
+.modal-dialog.live-dialog .ls-gold-team { color: #b9c9df; }
+.modal-dialog.live-dialog .ls-bar { background: rgba(255, 255, 255, 0.09); height: 10px; }
+.modal-dialog.live-dialog .ls-bar em { background: rgba(255, 255, 255, 0.35); }
+.modal-dialog.live-dialog .ls-gold-text { color: #c8d6ea; }
+.modal-dialog.live-dialog .ls-gold-text.home { color: #6db0ff; }
+.modal-dialog.live-dialog .ls-gold-text.away { color: #ff7a8b; }
+.modal-dialog.live-dialog .ls-objs { justify-content: flex-start; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.modal-dialog.live-dialog .ls-objs > span {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 7px;
+  background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(176, 204, 240, 0.12);
+  color: #8fa4c2; font-size: 11.5px;
+}
+.modal-dialog.live-dialog .ls-objs b { color: #f2f6fc; }
+
+/* ---- BP 对位面板 ---- */
+.modal-dialog.live-dialog .v12-bp-panel {
+  margin: 10px 0; border-radius: 12px;
+  border: 1px solid rgba(176, 204, 240, 0.14); background: rgba(255, 255, 255, 0.03);
+}
+.modal-dialog.live-dialog .v12-bp-head {
+  padding: 7px 12px; font-size: 11.5px; color: var(--gold);
+  background: rgba(255, 255, 255, 0.03); border-bottom: 1px solid rgba(176, 204, 240, 0.10);
+}
+.modal-dialog.live-dialog .v12-bp-head small { color: var(--muted); font-weight: 500; font-size: 10.5px; }
+.modal-dialog.live-dialog .v12-bp-head:hover { background: rgba(255, 255, 255, 0.06); }
+.modal-dialog.live-dialog .v12-bp-body { padding: 5px 12px 9px; }
+.modal-dialog.live-dialog .lv2-bp-row {
+  grid-template-columns: 40px minmax(0, 1fr) 76px minmax(0, 1fr); gap: 8px;
+  padding: 5px 0; border-bottom: 1px dashed rgba(176, 204, 240, 0.10); font-size: 12px;
+}
+.modal-dialog.live-dialog .v12-bp-role { color: #8fa4c2; font-size: 11px; }
+.modal-dialog.live-dialog .lv2-bp-pick { gap: 7px; color: #eef3fb; font-size: 12px; }
+.modal-dialog.live-dialog .lv2-bp-pick .lv2-champ-icon { width: 28px; height: 28px; border-radius: 6px; border-color: rgba(242, 198, 92, 0.30); }
+.modal-dialog.live-dialog .lv2-bp-pick.nerfed { color: #ff8b98; }
+.modal-dialog.live-dialog .lv2-bp-edge { color: var(--muted); font-size: 11px; }
+.modal-dialog.live-dialog .lv2-bp-edge.good { color: #5fd6a5; }
+.modal-dialog.live-dialog .lv2-bp-edge.bad { color: #ff8b98; }
+.modal-dialog.live-dialog .lv2-bp-headrow { color: var(--muted) !important; border-bottom: 1px solid rgba(176, 204, 240, 0.10) !important; }
+.modal-dialog.live-dialog .lv2-ban-line { padding: 6px 0; border-bottom: 1px solid rgba(176, 204, 240, 0.10); color: var(--muted); font-size: 10.5px; }
+.modal-dialog.live-dialog .lv2-ban-chip .lv2-champ-icon.sm { width: 18px; height: 18px; border-radius: 4px; }
+.modal-dialog.live-dialog .lv2-ban-none { color: var(--faint); }
+
+/* ---- 更衣室 / 待命条 ---- */
+.modal-dialog.live-dialog .v12-ls-interval {
+  margin: 9px 0; padding: 9px 12px; border-radius: 10px; font-size: 11.5px;
+  background: rgba(242, 198, 92, 0.10); border: 1px solid rgba(242, 198, 92, 0.30); color: var(--gold);
+}
+.modal-dialog.live-dialog .v12-ls-interval.danger { background: rgba(239, 101, 118, 0.12); border-color: rgba(239, 101, 118, 0.32); color: #ff8b98; }
+.modal-dialog.live-dialog .v12-ls-interval span { color: #c9d8ec; }
+.modal-dialog.live-dialog .v12-ls-interval .btn.ghost { background: rgba(255, 255, 255, 0.06); border-color: rgba(176, 204, 240, 0.24); color: #eef3fb; }
+.modal-dialog.live-dialog .v12-ls-interval .btn.ghost:hover { border-color: var(--gold); color: var(--gold); }
+
+/* ---- 地图 + 战报双栏 ---- */
+.modal-dialog.live-dialog .ls-live-grid {
+  grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr); gap: 12px; align-items: stretch; margin-top: 2px;
+}
+.modal-dialog.live-dialog .lm-panel,
+.modal-dialog.live-dialog .lf-panel {
+  display: flex; flex-direction: column; min-width: 0; padding: 12px 13px 11px; border-radius: 14px;
+  background: linear-gradient(165deg, rgba(16, 30, 52, 0.94), rgba(8, 16, 30, 0.96));
+  border: 1px solid rgba(176, 204, 240, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.modal-dialog.live-dialog .lm-head { margin-bottom: 10px; align-items: baseline; gap: 8px; }
+.modal-dialog.live-dialog .lm-head .kicker { color: var(--gold); font-size: 8.5px; letter-spacing: 0.16em; }
+.modal-dialog.live-dialog .lm-head strong { color: #eef3fb; font-size: 12.5px; font-weight: 700; }
+.modal-dialog.live-dialog .lv2-map-hint { color: var(--faint); font-size: 10px; margin-left: auto; }
+.modal-dialog.live-dialog .lm-canvas {
+  height: 336px; border-radius: 10px; border: 1px solid rgba(176, 204, 240, 0.12); background: #081120;
+}
+.modal-dialog.live-dialog .lm-legend { margin-top: 9px; gap: 12px; color: #a9bcd6; font-size: 11px; }
+.modal-dialog.live-dialog .lm-zone {
+  margin-left: auto; padding: 2px 8px; border-radius: 6px; font-size: 10px;
+  background: rgba(242, 198, 92, 0.12); color: var(--gold); border: 1px solid rgba(242, 198, 92, 0.24);
+}
+
+/* ---- 实时战报列表 ---- */
+.modal-dialog.live-dialog .ls-feed-head {
+  margin-bottom: 8px; padding-bottom: 7px; border-bottom: 1px solid rgba(176, 204, 240, 0.10);
+  color: #a9bcd6; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em;
+}
+.modal-dialog.live-dialog .live-pulse { color: #ff7a8b; }
+.modal-dialog.live-dialog .live-pulse i { background: #ff556b; box-shadow: 0 0 8px rgba(255, 85, 107, 0.85); }
+.modal-dialog.live-dialog .live-feed {
+  max-height: 262px; height: 262px; gap: 6px; padding-right: 5px;
+  scrollbar-width: thin; scrollbar-color: rgba(176, 204, 240, 0.28) transparent;
+}
+.modal-dialog.live-dialog .live-feed::-webkit-scrollbar { width: 6px; }
+.modal-dialog.live-dialog .live-feed::-webkit-scrollbar-thumb { background: rgba(176, 204, 240, 0.24); border-radius: 99px; }
+.modal-dialog.live-dialog .live-ev {
+  padding: 7px 9px; gap: 8px; border-radius: 9px;
+  background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255, 255, 255, 0.04);
+}
+.modal-dialog.live-dialog .live-ev.important {
+  background: linear-gradient(90deg, rgba(242, 198, 92, 0.10), rgba(255, 255, 255, 0.02));
+  border-color: rgba(242, 198, 92, 0.18);
+}
+.modal-dialog.live-dialog .le-min { width: 26px; color: var(--gold); font-size: 11px; }
+.modal-dialog.live-dialog .le-dot {
+  width: 22px; height: 22px; border-radius: 6px; font-size: 10px;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.10); color: #cfe0f5;
+}
+.modal-dialog.live-dialog .le-text p { color: #e8effa; font-size: 12px; line-height: 1.55; }
+.modal-dialog.live-dialog .le-text small { color: var(--muted); font-size: 10.5px; }
+.modal-dialog.live-dialog .live-intro,
+.modal-dialog.live-dialog .live-gameover {
+  padding: 7px 9px; border-radius: 9px; font-size: 12px; color: #eef3fb;
+  background: rgba(242, 198, 92, 0.09); border-color: rgba(242, 198, 92, 0.28);
+}
+.modal-dialog.live-dialog .live-gameover { background: rgba(72, 215, 154, 0.08); border-color: rgba(72, 215, 154, 0.28); }
+
+/* ---- 临场指挥 ---- */
+.modal-dialog.live-dialog .live-cmd { margin-top: 10px; }
+.modal-dialog.live-dialog .lc-idle {
+  padding: 8px 10px; border-radius: 9px; font-size: 11.5px;
+  background: rgba(255, 255, 255, 0.03); border: 1px dashed rgba(176, 204, 240, 0.20); color: #9db2cf;
+}
+.modal-dialog.live-dialog .lc-head { color: var(--gold); font-size: 12px; margin-bottom: 8px; }
+.modal-dialog.live-dialog .lc-head span { color: var(--muted); }
+.modal-dialog.live-dialog .lc-grid { gap: 8px; }
+.modal-dialog.live-dialog .lc-card {
+  padding: 10px 10px 9px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(176, 204, 240, 0.16); color: #eef3fb;
+}
+.modal-dialog.live-dialog .lc-card:hover {
+  border-color: var(--gold); background: rgba(242, 198, 92, 0.10);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+.modal-dialog.live-dialog .lc-glyph { background: rgba(242, 198, 92, 0.16); color: var(--gold); }
+.modal-dialog.live-dialog .lc-card strong { color: #f4f8fe; font-size: 12.5px; }
+.modal-dialog.live-dialog .lc-card small { color: var(--muted); font-size: 10px; }
+.modal-dialog.live-dialog .lc-card p { color: #a9bcd6; font-size: 11px; line-height: 1.5; }
+.modal-dialog.live-dialog .lc-tip { color: var(--faint); font-size: 10.5px; }
+
+/* ---- 底部与采访条 ---- */
+.modal-dialog.live-dialog .live-foot {
+  padding: 11px 18px; background: linear-gradient(0deg, rgba(7, 14, 26, 0.98), rgba(12, 24, 42, 0.96));
+  border-top: 1px solid rgba(242, 198, 92, 0.18);
+}
+.modal-dialog.live-dialog .live-foot .foot-hint { color: var(--muted); font-size: 11.5px; }
+.modal-dialog.live-dialog .v12-ls-interview {
+  background: rgba(255, 255, 255, 0.04); border-color: rgba(176, 204, 240, 0.16);
+}
+.modal-dialog.live-dialog .v12-ls-interview-head { color: var(--gold); }
+.modal-dialog.live-dialog .v12-ls-interview-actions .btn.ghost {
+  background: rgba(255, 255, 255, 0.05); border-color: rgba(176, 204, 240, 0.22); color: #e6eefb;
+}
+.modal-dialog.live-dialog .v12-ls-interview-actions .btn.ghost:hover { border-color: var(--gold); color: var(--gold); }
+.modal-dialog.live-dialog .live-foot .btn.ghost { background: rgba(255, 255, 255, 0.05); border-color: rgba(176, 204, 240, 0.22); color: #dbe6f6; }
+.modal-dialog.live-dialog .live-foot .btn.ghost:hover { border-color: var(--gold); color: var(--gold); }
+
+/* ---- 赛后结果页（单局战报）深色化 ---- */
+.modal-dialog.live-dialog .live-result { color: var(--txt); }
+.modal-dialog.live-dialog .lr-summary {
+  background: linear-gradient(90deg, rgba(242, 198, 92, 0.13), rgba(255, 255, 255, 0.03));
+  border: 1px solid rgba(242, 198, 92, 0.28); border-radius: 14px;
+}
+.modal-dialog.live-dialog .lr-winner h3 { color: var(--gold) !important; }
+.modal-dialog.live-dialog .lr-winner p { color: #b9c9df; }
+.modal-dialog.live-dialog .lr-winner p b { color: #f4f8fe; }
+.modal-dialog.live-dialog .lr-verdict.win { background: rgba(72, 215, 154, 0.14); border-color: rgba(72, 215, 154, 0.32); color: #5fd6a5; }
+.modal-dialog.live-dialog .lr-verdict.loss { background: rgba(239, 101, 118, 0.14); border-color: rgba(239, 101, 118, 0.32); color: #ff8b98; }
+.modal-dialog.live-dialog .lr-verdict.neutral { background: rgba(255, 255, 255, 0.05); color: #c9d8ec; }
+.modal-dialog.live-dialog .gd-tabs { gap: 7px; }
+.modal-dialog.live-dialog .game-tab {
+  background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(176, 204, 240, 0.14); color: #e6eefb;
+}
+.modal-dialog.live-dialog .game-tab:hover { border-color: rgba(242, 198, 92, 0.4); }
+.modal-dialog.live-dialog .game-tab span { color: #b9c9df; }
+.modal-dialog.live-dialog .game-tab small { color: var(--muted); }
+.modal-dialog.live-dialog .game-tab.active { background: rgba(242, 198, 92, 0.12); border-color: rgba(242, 198, 92, 0.34); }
+.modal-dialog.live-dialog .game-tab b.home { color: var(--gold); }
+.modal-dialog.live-dialog .game-tab b.away { color: #6db0ff; }
+.modal-dialog.live-dialog .gd-scoreline {
+  background: linear-gradient(90deg, rgba(77, 155, 255, 0.14), rgba(255, 255, 255, 0.03) 50%, rgba(239, 101, 118, 0.14));
+  border-color: rgba(176, 204, 240, 0.14);
+}
+.modal-dialog.live-dialog .gd-team strong { color: #f4f8fe; }
+.modal-dialog.live-dialog .gd-team small { color: var(--gold); }
+.modal-dialog.live-dialog .gd-kills b.home { color: #6db0ff; }
+.modal-dialog.live-dialog .gd-kills b.away { color: #ff7a8b; }
+.modal-dialog.live-dialog .gd-meta {
+  background: rgba(255, 255, 255, 0.025); border-color: rgba(176, 204, 240, 0.12); color: #b9c9df;
+}
+.modal-dialog.live-dialog .gd-meta .gd-mvp { color: var(--gold) !important; }
+.modal-dialog.live-dialog .gd-stars { background: rgba(255, 255, 255, 0.025); border-color: rgba(176, 204, 240, 0.12); }
+.modal-dialog.live-dialog .gd-star { color: #e6eefb; }
+.modal-dialog.live-dialog .gd-star small { color: var(--muted); }
+.modal-dialog.live-dialog .gd-boards { background: rgba(255, 255, 255, 0.025); border-color: rgba(176, 204, 240, 0.12); }
+.modal-dialog.live-dialog .gd-board { background: rgba(255, 255, 255, 0.02); border-color: rgba(176, 204, 240, 0.12); }
+.modal-dialog.live-dialog .gd-board-head { background: rgba(77, 155, 255, 0.14); color: #eef3fb; }
+.modal-dialog.live-dialog .gd-board-head.away { background: rgba(239, 101, 118, 0.14); }
+.modal-dialog.live-dialog .gd-board-head small { color: var(--gold); }
+.modal-dialog.live-dialog .gd-table th { color: var(--muted); border-color: rgba(176, 204, 240, 0.10); }
+.modal-dialog.live-dialog .gd-table td { color: #dbe6f6; border-color: rgba(176, 204, 240, 0.07); }
+.modal-dialog.live-dialog .gd-table tr.mvp-row { background: rgba(242, 198, 92, 0.08); }
+.modal-dialog.live-dialog .gd-bottom { background: rgba(255, 255, 255, 0.025); border-color: rgba(176, 204, 240, 0.12); }
+.modal-dialog.live-dialog .gd-subhead { color: #b9c9df; }
+.modal-dialog.live-dialog .gd-subhead small { color: var(--muted); }
+.modal-dialog.live-dialog .lane-row { background: rgba(255, 255, 255, 0.03); }
+.modal-dialog.live-dialog .lane-role { color: #b9c9df; }
+.modal-dialog.live-dialog .lane-bar { background: rgba(255, 255, 255, 0.08); }
+.modal-dialog.live-dialog .tl-text p { color: #dbe6f6; }
+.modal-dialog.live-dialog .tl-text small { color: var(--muted); }
+.modal-dialog.live-dialog .rating-badge { background: rgba(255, 255, 255, 0.07); color: #c9d8ec; }
+.modal-dialog.live-dialog .rating-badge.r-great { background: rgba(242, 198, 92, 0.16); color: var(--gold); }
+.modal-dialog.live-dialog .rating-badge.r-good { background: rgba(72, 215, 154, 0.16); color: #5fd6a5; }
+.modal-dialog.live-dialog .rating-badge.r-mid { background: rgba(77, 155, 255, 0.16); color: #7db9ff; }
+.modal-dialog.live-dialog .rating-badge.r-bad { background: rgba(240, 138, 69, 0.16); color: #ffa366; }
+
+/* ---- 响应式 ---- */
+@media (max-height: 820px) {
+  .modal-dialog.live-dialog .lm-canvas { height: 296px; }
+  .modal-dialog.live-dialog .live-feed { max-height: 224px; height: 224px; }
+}
+@media (max-width: 1080px) {
+  .modal-dialog.live-dialog .ls-live-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+  .modal-dialog.live-dialog .lm-canvas { height: 280px; }
+  .modal-dialog.live-dialog .live-feed { max-height: 210px; height: 210px; }
+  .modal-dialog.live-dialog .lc-grid { gap: 6px; }
+}
+@media (max-width: 860px) {
+  .modal-dialog.live-dialog { width: calc(100vw - 16px); }
+  .modal-dialog.live-dialog .ls-live-grid { grid-template-columns: 1fr; }
+  .modal-dialog.live-dialog .lm-canvas { height: 250px; }
+  .modal-dialog.live-dialog .live-feed { max-height: 200px; height: auto; }
+  .modal-dialog.live-dialog .lc-grid { grid-template-columns: 1fr; }
+}
+
+/* ---- 首屏适配与细节 ---- */
+.modal-dialog.live-dialog .ls-board { padding: 10px 15px; }
+.modal-dialog.live-dialog .ls-kills b { font-size: 32px; }
+.modal-dialog.live-dialog .ls-gold { margin: 8px 0 6px; }
+.modal-dialog.live-dialog .ls-objs { margin-top: 6px; }
+.modal-dialog.live-dialog .lm-canvas { height: 318px; }
+.modal-dialog.live-dialog .live-feed { height: 226px; max-height: 226px; }
+.modal-dialog.live-dialog .lv2-bp-edge.even { color: #b9c9df; }
+.modal-dialog.live-dialog .v12-bp-panel { margin-top: 12px; }
+.modal-dialog.live-dialog .lc-card { padding: 9px 9px 8px; }
+.modal-dialog.live-dialog .lc-card p { line-height: 1.45; }
+
+@media (max-height: 820px) {
+  .modal-dialog.live-dialog .lm-canvas { height: 268px; }
+  .modal-dialog.live-dialog .live-feed { height: 184px; max-height: 184px; }
+  .modal-dialog.live-dialog .ls-board { padding: 8px 13px; }
+  .modal-dialog.live-dialog .ls-kills b { font-size: 28px; }
+  .modal-dialog.live-dialog .v12-ls-momentum { padding: 5px 10px; }
+}
+@media (max-width: 1080px) {
+  .modal-dialog.live-dialog .lm-canvas { height: 268px; }
+  .modal-dialog.live-dialog .live-feed { height: 196px; max-height: 196px; }
+}
+
+/* ---- 地图按正方形比例呈现，战报列自适应填满 ---- */
+.modal-dialog.live-dialog .ls-live-grid { grid-template-columns: minmax(280px, 336px) minmax(0, 1fr); align-items: stretch; }
+.modal-dialog.live-dialog .lm-canvas {
+  width: 100%; height: auto; aspect-ratio: 1 / 1; min-height: 0;
+}
+.modal-dialog.live-dialog .lf-panel { min-height: 0; }
+.modal-dialog.live-dialog .ls-feed-head { flex: none; }
+.modal-dialog.live-dialog .live-feed {
+  flex: 1 1 auto; height: auto; max-height: none; min-height: 176px;
+}
+.modal-dialog.live-dialog .live-cmd { flex: none; }
+@media (max-height: 820px) {
+  .modal-dialog.live-dialog .lm-canvas { width: 100%; height: auto; aspect-ratio: 1 / 1; }
+  .modal-dialog.live-dialog .live-feed { height: auto; max-height: none; min-height: 150px; }
+}
+@media (max-width: 1080px) {
+  .modal-dialog.live-dialog .lm-canvas { width: 100%; height: auto; aspect-ratio: 1 / 1; }
+  .modal-dialog.live-dialog .live-feed { height: auto; max-height: none; min-height: 150px; }
+}
+@media (max-width: 860px) {
+  .modal-dialog.live-dialog .ls-live-grid { grid-template-columns: 1fr; }
+  .modal-dialog.live-dialog .lm-canvas { width: 100%; max-width: 340px; height: auto; aspect-ratio: 1 / 1; margin: 0 auto; }
+  .modal-dialog.live-dialog .live-feed { height: 200px; max-height: 200px; }
+}
+
+/* 窄地图列时标题不换行 */
+.modal-dialog.live-dialog .lm-head { flex-wrap: nowrap; align-items: center; }
+.modal-dialog.live-dialog .lm-head .kicker { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.modal-dialog.live-dialog .lm-head strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.modal-dialog.live-dialog .lv2-map-hint { white-space: nowrap; flex: none; }
+@media (max-width: 1180px), (max-height: 820px) {
+  .modal-dialog.live-dialog .ls-live-grid { grid-template-columns: minmax(250px, 292px) minmax(0, 1fr); }
+  .modal-dialog.live-dialog .lm-head .kicker { display: none; }
+}
+
+/* ---- 压缩顶部信息密度，把更多空间留给战场 ---- */
+.modal-dialog.live-dialog .ls-topline { margin-bottom: 7px; }
+.modal-dialog.live-dialog .v12-ls-momentum { padding: 5px 10px; }
+.modal-dialog.live-dialog .ls-board { padding: 8px 14px; margin-top: 7px; }
+.modal-dialog.live-dialog .ls-team > svg, .modal-dialog.live-dialog .ls-team > span.crest { width: 38px; height: 38px; }
+.modal-dialog.live-dialog .ls-kills b { font-size: 30px; }
+.modal-dialog.live-dialog .ls-gold { margin: 6px 0 4px; }
+.modal-dialog.live-dialog .ls-objs { margin-top: 4px; }
+.modal-dialog.live-dialog .ls-objs > span { padding: 3px 9px; }
+.modal-dialog.live-dialog .ls-live-grid { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); }
+@media (max-height: 820px) {
+  .modal-dialog.live-dialog .ls-live-grid { grid-template-columns: minmax(290px, 336px) minmax(0, 1fr); }
+  .modal-dialog.live-dialog .ls-kills b { font-size: 27px; }
+}

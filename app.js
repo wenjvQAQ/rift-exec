@@ -839,6 +839,7 @@
       series, opts, running: !opts.replay, finished: !!opts.replay, gameIdx: 0, selectedGame: series.games.length - 1
     };
     if (AU) { AU.stopAll(); if (!opts.replay) AU.unlock(); }
+    resetLiveScroll();
     if (opts.replay) {
       showLiveResult();
     } else if (shouldRunDraft(ui.liveData)) {
@@ -846,6 +847,11 @@
     } else {
       playLiveGame(0);
     }
+  }
+
+  function resetLiveScroll() {
+    const lb = document.querySelector('#modal-root .live-body');
+    if (lb) lb.scrollTop = 0;
   }
 
   function liveRefs() {
@@ -900,9 +906,15 @@
     const rows = D.ROLES.map((r) => {
       const pa = g.picks.A[r] || '—', pb = g.picks.B[r] || '—';
       const na = hasNerf(nerfA, pa), nb = hasNerf(nerfB, pb);
+      const ta = (E.champTag ? E.champTag(pa) : null), tb = (E.champTag ? E.champTag(pb) : null);
+      let re = 0;
+      if (ta && tb) re = ((ta.early || 0) + (ta.tf || 0) - (tb.early || 0) - (tb.tf || 0)) * 0.35;
+      if (na) re -= 0.25; if (nb) re += 0.25;
+      const reTxt = Math.abs(re) < 0.08 ? '均势' : (re > 0 ? '蓝 +' + re.toFixed(2) : '红 +' + Math.abs(re).toFixed(2));
+      const reCls = Math.abs(re) < 0.08 ? 'even' : (re > 0 ? 'good' : 'bad');
       return `<div class="v12-bp-row lv2-bp-row"><span class="v12-bp-role">${D.ROLE_META[r].name}</span>
         <span class="v12-bp-pick lv2-bp-pick ${na ? 'nerfed' : ''}">${champIconHtml(pa)}<b>${U.esc(pa)}</b>${na ? '<i class="lv2-nerf">削</i>' : ''}</span>
-        <span class="v12-bp-edge ${edge >= 0 ? 'good' : 'bad'}">${edge >= 0 ? '蓝 +' : '红 +'}${Math.abs(edge).toFixed(2)}</span>
+        <span class="v12-bp-edge ${reCls}">${reTxt}</span>
         <span class="v12-bp-pick lv2-bp-pick ${nb ? 'nerfed' : ''}">${champIconHtml(pb)}<b>${U.esc(pb)}</b>${nb ? '<i class="lv2-nerf">削</i>' : ''}</span></div>`;
     }).join('');
     const bans = g.draftBans || {};
@@ -956,6 +968,7 @@
       bans: { A: [], B: [] }, picks: { A: {}, B: {} },
       used: new Set(), banned: new Set(), tab: 'ALL', timer: 0
     };
+    resetLiveScroll();
     renderDraftStage();
     scheduleDraftStep();
   }
@@ -1160,10 +1173,10 @@
         <span class="ls-gold-team away">${U.esc(away.id)}</span>
       </div>
       <div class="ls-objs" id="lsObjs"><span>小龙 <b id="lsDr">0 : 0</b></span><span>大龙 <b id="lsBar">0 : 0</b></span><span>推塔 <b id="lsTw">0 : 0</b></span></div>
-      ${liveBpHtml(series, gi)}${liveIntervalHtml(series, d, gi)}
+      ${liveIntervalHtml(series, d, gi)}
       <div class="ls-live-grid lv2-ls-map">
         <div class="lm-panel">
-          <div class="lm-head"><span class="kicker">LIVE TACTICAL MAP v2</span><strong>召唤师峡谷 · 实时动态</strong><span class="lv2-map-hint">点击地图/时间轴回看</span></div>
+          <div class="lm-head"><span class="kicker">LIVE TACTICAL MAP v2</span><strong>召唤师峡谷 · 实时动态</strong><span class="lv2-map-hint">可点击回看</span></div>
           <canvas id="liveMapCanvas" class="lm-canvas" aria-label="实时战术地图"></canvas>
           <div class="lm-legend">
             <span><i class="lm-dot" style="background:${home.colors.primary}"></i>${U.esc(home.id)} 蓝色方</span>
@@ -1177,6 +1190,7 @@
           <div id="liveCmd" class="live-cmd"></div>
         </div>
       </div>
+      ${liveBpHtml(series, gi)}
     </div>`;
   }
 
@@ -1186,6 +1200,7 @@
     d.gameIdx = gi;
     const g = series.games[gi];
     const home = U.TEAM_INDEX[series.homeId], away = U.TEAM_INDEX[series.awayId];
+    resetLiveScroll();
     renderLiveStage(gi);
     d.queue = g.timeline.slice();
     d.ei = 0;
@@ -1272,6 +1287,9 @@
           <small>${U.esc(D.MAP_ZONES[c.zone] ? D.MAP_ZONES[c.zone].name : '')} · 风险 ${Math.round(c.risk * 100)}%</small>
           <p>${U.esc(c.desc)}</p></button>`).join('')}</div>
         <div class="lc-tip">3 秒内未选择将自动跳过，比赛继续</div>`;
+      if (box.scrollIntoView) {
+        try { box.scrollIntoView({ block: 'nearest' }); } catch (err) { /* noop */ }
+      }
     }
     if (window.RiftMap) window.RiftMap.pulse(ev.zone, ev.side, true);
     cmdTimer = setTimeout(() => {

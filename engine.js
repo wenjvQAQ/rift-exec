@@ -9050,7 +9050,7 @@
     setNativeEnabled, nativeEngineInfo, simulateBatchMonteCarlo, simulateTacticalLab,
     buildMapFrames, pathPoint, zonePos, getLiveCommandChoices, applyLiveCommand, resumeSeries,
     computeSeriesMomentum, computeMomentumInjection, buildSeriesGameContexts, applyInterview, substitutePlayer,
-    compPhaseDelta, pickChampPair, draftCandidates, aiDraftPick, aiDraftBan, commitDraft,
+    compPhaseDelta, pickChampPair, champTag, draftCandidates, aiDraftPick, aiDraftBan, commitDraft,
     // 财务/训练
     getWeeklyFinance, applyWeeklyFinances, applyWeeklyTraining,
     // 事件

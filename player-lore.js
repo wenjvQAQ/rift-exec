@@ -1013,7 +1013,21 @@
     if (lore && lore.h) {
       lore.h.forEach(function (h) {
         if (!h || h.length < 3) return;
-        honors.push({ year: Number(h[0]), type: h[1], title: h[2], team: h[3] || '', manual: true });
+        const yearN = Number(h[0]), typeN = h[1], rawTitle = String(h[2] || ''), teamN = h[3] || '';
+        // 合并书写的多冠（如「2024 LPL 春季赛、夏季赛冠军」「LCK 春季赛、夏季赛冠军」）拆成独立荣誉，便于逐项统计与展示
+        if (typeN === 'league' && rawTitle.slice(-2) === '冠军' && rawTitle.indexOf('、') > 0) {
+          const core = rawTitle.slice(0, -2);
+          const cut = core.indexOf('、');
+          const left = core.slice(0, cut), right = core.slice(cut + 1);
+          const sp = left.lastIndexOf(' ');
+          const prefix = sp >= 0 ? left.slice(0, sp + 1) : '';
+          const partA = sp >= 0 ? left.slice(sp + 1) : left;
+          [partA, right].forEach(function (part) {
+            honors.push({ year: yearN, type: 'league', title: prefix + part + '冠军', team: teamN, manual: true });
+          });
+          return;
+        }
+        honors.push({ year: yearN, type: typeN, title: rawTitle, team: teamN, manual: true });
       });
     }
     (AUTO_HONORS[ck] || []).forEach(function (h) {

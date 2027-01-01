@@ -2242,7 +2242,7 @@
     let w = 0, m = 0, l = 0, f = 0, fsN = 0;
     const seen = {};
     list.forEach((h) => {
-      const k = h.type === 'award' ? h.year + h.title : h.year + h.type;
+      const k = h.year + '|' + h.type + '|' + h.title;
       if (seen[k]) return; seen[k] = 1;
       if (h.type === 'worlds') w++; else if (h.type === 'firststand') fsN++; else if (h.type === 'msi' || h.type === 'msc') m++; else if (h.type === 'league') l++; else if (/FMVP/i.test(h.title)) f++;
     });

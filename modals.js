@@ -225,15 +225,41 @@
   }
 
   function mergedHonors(p, name, year) {
-    const limit = (year || (S_yearSafe(year))) + 1;
+    // 真实生涯荣誉统一展示至最新已核实赛季（2026）：避免默认 2024 开局时看不到 Bin / Xun 等人的 2026 冠军。
+    // 防剧透仍作用于「LPL 史册」历史层，以及 honorsFor(name, beforeYear) 的显式过滤调用。
+    const limit = ((D && D.YEAR_MAX) || 2026) + 1;
     const realHs = L ? L.honorsFor(name, limit) : [];
     const HL = global.RiftHistoryLore;
-    const loreAwards = (HL && HL.awardBadges) ? HL.awardBadges(name, limit) : [];
+    const loreAwards = ((HL && HL.awardBadges) ? HL.awardBadges(name, limit) : []).map((h) => {
+      const t = String(h.title || '');
+      if (!/FMVP/i.test(t) && /MVP/i.test(t) && !/常规赛 MVP/.test(t)) return Object.assign({}, h);
+      if (/FMVP/i.test(t)) {
+        const stem = t.replace(/\s*FMVP\s*$/i, '');
+        return Object.assign({}, h, { title: `${h.year} LPL ${stem} FMVP` });
+      }
+      return Object.assign({}, h, { title: `${h.year} 常规赛 MVP` });
+    });
     const inGame = (p && p.honors ? p.honors : []).filter((h) => h.inGame || !L);
     const out = [];
     const seen = {};
+    const normTitle = (t) => String(t || '').replace(/\s+/g, '').replace(/LPL/gi, '');
+    const fmvpEvent = (h) => {
+      const t = String(h.title || '');
+      if (!/FMVP/i.test(t)) return '';
+      if (/先锋赛/.test(t)) return 'firststand';
+      if (/季中|MSI/i.test(t)) return 'msi';
+      if (/全球总决赛|S赛/.test(t)) return 'worlds';
+      if (/第一赛段/.test(t)) return 'lpl1';
+      if (/第二赛段/.test(t)) return 'lpl2';
+      if (/第三赛段|总决赛/.test(t)) return 'lplfinals';
+      if (/春季/.test(t)) return 'spring';
+      if (/夏季/.test(t)) return 'summer';
+      return normTitle(t);
+    };
     realHs.concat(loreAwards, inGame).forEach((h) => {
-      const key = h.type === 'award' ? `${h.year}|award|${h.title}` : `${h.year}|${h.type}`;
+      // 联赛冠军按「年份+类型+标题」保留多个赛段；FMVP 按「年份+赛事」去重，避免史册徽章与选手档案同一奖项重复
+      const isFmvp = h.type === 'award' && /FMVP/i.test(String(h.title || ''));
+      const key = isFmvp ? `${h.year}|fmvp|${fmvpEvent(h)}` : `${h.year}|${h.type}|${normTitle(h.title)}`;
       if (seen[key]) return;
       seen[key] = true;
       out.push(Object.assign({}, h));
@@ -321,8 +347,8 @@
       if (hsSum.worlds) titles.push(`${hsSum.worlds} 次全球总决赛冠军`);
       if (hsSum.msi) titles.push(`${hsSum.msi} 次季中冠军赛冠军`);
       if (hsSum.league) titles.push(`${hsSum.league} 次联赛冠军`);
-      if (titles.length) bits.push(`截至 ${S.year} 赛季前已累计夺得 ${titles.join('、')}`);
-      else bits.push(`截至 ${S.year} 赛季仍在为冠军奖杯冲击`);
+      if (titles.length) bits.push(`真实生涯已累计夺得 ${titles.join('、')}`);
+      else bits.push('生涯仍在为冠军奖杯冲击');
       bio = bits.join('，') + '。';
     } else if (L) {
       bio = L.bioFor(name) || '';
@@ -461,7 +487,7 @@
         const cns = []; cr.forEach((c) => { const n = String(c.code || c.label).split('（')[0]; if (cns.indexOf(n) < 0) cns.push(n); });
         const sm = summary; const tt = [];
         if (sm.worlds) tt.push(`${sm.worlds} 次 S 冠`); if (sm.msi) tt.push(`${sm.msi} 次 MSI 冠军`); if (sm.league) tt.push(`${sm.league} 次联赛冠军`);
-        bio = `职业生涯始于 ${L.debutYearFor(displayName) || cr[0].year} 年，曾效力 ${cns.slice(0, 5).join('、')}${cns.length > 5 ? ' 等队' : ''}${tt.length ? '；生涯荣誉包括 ' + tt.join('、') : ''}（统计截至 ${year} 赛季）。`;
+        bio = `职业生涯始于 ${L.debutYearFor(displayName) || cr[0].year} 年，曾效力 ${cns.slice(0, 5).join('、')}${cns.length > 5 ? ' 等队' : ''}${tt.length ? '；真实生涯荣誉包括 ' + tt.join('、') : ''}（统计至 2026 赛季）。`;
       } else bio = '';
     }
     const attrsHtml = p && p.attrs ? `<div class="pd-box"><div class="pd-box-head"><span>能力属性</span><small>综合能力 ${p.ovr} · 潜力上限 ${p.potential}</small></div><div class="pd-attrs">${['mech', 'lane', 'fight', 'macro', 'consistency', 'leadership'].map((a) => {
@@ -1063,7 +1089,7 @@
       return `<tr class="${name ? 'clickable-row' : ''}">
         <td>${roleCell(r)}</td>
         ${name
-          ? `<td><div class="tbl-player"><button class="link-btn strong" data-action="playerDetail" data-name="${esc(name)}"><strong>${esc(name)}</strong>${L ? `<small class="cd-honor-sub">${(() => { const s = L.summaryFor(name, year + 1); return s.totalTitles ? `${s.totalTitles} 冠履历` : '生涯档案'; })()}</small>` : ''}</button></div></td><td class="muted" style="border:none"><span class="mini-btn" data-action="playerDetail" data-name="${esc(name)}">查看生涯档案</span></td>`
+          ? `<td><div class="tbl-player"><button class="link-btn strong" data-action="playerDetail" data-name="${esc(name)}"><strong>${esc(name)}</strong>${L ? `<small class="cd-honor-sub">${(() => { const s = L.summaryFor(name, (D.YEAR_MAX || 2026) + 1); return s.totalTitles ? `${s.totalTitles} 冠履历` : '生涯档案'; })()}</small>` : ''}</button></div></td><td class="muted" style="border:none"><span class="mini-btn" data-action="playerDetail" data-name="${esc(name)}">查看生涯档案</span></td>`
           : `<td colspan="2" class="muted"><small>该年份暂无真实首发记录，开局将按名录随机生成。</small></td>`}
       </tr>`;
     }).join('');

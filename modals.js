@@ -288,7 +288,7 @@
     return `<div class="ct-list">${segsClean.slice().reverse().map((s) => `<div class="ct-row">
       <div class="ct-year">${s.from === s.to ? s.from : `${s.from}–${s.to}`}</div>
       <div class="ct-body">
-        <div class="ct-head"><strong title="${esc(s.fullLabel)}">${esc(s.code)}</strong><span class="ct-full">${esc(s.label)}</span><span class="pill subtle sm">${esc(s.region)}</span>${s.note ? `<span class="ct-note">${esc(s.note)}</span>` : ''}</div>
+        <div class="ct-head"><strong title="${esc(s.fullLabel)}">${esc(s.code)}</strong>${String(s.label).toLowerCase() !== String(s.code).toLowerCase() ? `<span class="ct-full">${esc(s.label)}</span>` : ''}<span class="pill subtle sm">${esc(s.region)}</span>${s.note ? `<span class="ct-note">${esc(s.note)}</span>` : ''}</div>
         ${s.events.length ? `<div class="ct-events">${s.events.map((e) => `<span class="ev-pill ev-${e === 'S赛' ? 's' : 'm'}">${e} 出场</span>`).join('')}</div>` : ''}
       </div>
     </div>`).join('')}</div>`;
@@ -331,7 +331,7 @@
         ${honorWallHTML(hs)}
       </div>
       <div class="pd-box">
-        <div class="pd-box-head"><span>${icon('book', 15)} 真实职业经历</span><small>${L ? `出道年份 ${L.debutYearFor(name) || (careerRows[0] && careerRows[0].year) || '—'}` : ''}</small></div>
+        <div class="pd-box-head"><span>${icon('book', 15)} 真实职业经历</span><small>生涯时间线 · ${L ? `出道年份 ${L.debutYearFor(name) || (careerRows[0] && careerRows[0].year) || '—'}` : ''}</small></div>
         ${bio ? `<p class="pd-bio">${esc(bio)}</p>` : ''}
         ${careerTimelineHTML(S, name, S ? S.year : null)}
         ${gameCareerHTML(S, p)}
@@ -374,6 +374,7 @@
             ${U.originTag(p) ? `<span class="pill subtle">${U.originTag(p)}</span>` : ''}
           </div>
         </div>
+        ${loreBox}
         <div class="pd-grid">
           <div class="pd-col">
             <div class="pd-box"><div class="pd-box-head"><span>能力属性</span><small>综合能力 ${p.ovr} · 潜力上限 ${p.potential}</small></div><div class="pd-attrs">${attrs}</div></div>
@@ -423,8 +424,7 @@
               <button class="btn ghost sm danger" data-action="releasePlayer" data-pid="${p.id}">${icon('trash', 14)} 买断并解约</button>
             </div>
           </div>
-        </div>
-        ${loreBox}`;
+        </div>`;
       const foot = `<button class="btn ghost" data-action="closeModal">关闭</button>
         ${!isStarter && p.injuryWeeks === 0 ? `<button class="btn primary" data-action="startSub" data-pid="${p.id}">${icon('arrowUp', 15)} 设为首发（${D.ROLE_META[p.role].name}）</button>` : ''}`;
       return shell({ kicker: 'PLAYER PROFILE · 生涯全档案', title: '选手详情', body, foot, bodyCls: 'player-modal-body' });

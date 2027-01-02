@@ -1400,40 +1400,102 @@
   }
 
   function settingsModal(cfg) {
-    const c = Object.assign({ reduceMotion: false, autoSave: true, fastLive: false, sfxEnabled: true, sfxVolume: 0.45, ttsEnabled: false, ttsVoiceURI: 'auto', ttsRate: 1.08, ttsPitch: 1.0, ttsVolume: 0.9, customVoiceEnabled: true, customVoiceVolume: 0.85 }, cfg || {});
+    const c = Object.assign({ reduceMotion: false, autoSave: true, fastLive: false, simplifyLiveFx: false, uiTheme: 'light', sfxEnabled: true, sfxVolume: 0.45, ttsEnabled: false, ttsVoiceURI: 'auto', ttsRate: 1.08, ttsPitch: 1.0, ttsVolume: 0.9, customVoiceEnabled: true, customVoiceVolume: 0.85 }, cfg || {});
     const pct = (v) => `${Math.round((Number(v) || 0) * 100)}%`;
     const A = global.RiftAudio;
     const ttsOk = A ? A.isSpeechSupported() : false;
-    const body = `<div class="settings-body audio-settings">
-      <div class="set-section-title"><h4>基础与节奏</h4></div>
-      <label class="set-row"><span><strong>精简动效</strong><small>关闭界面过渡动画，低配设备更流畅</small></span><input type="checkbox" data-setting="reduceMotion" ${c.reduceMotion ? 'checked' : ''}/></label>
-      <label class="set-row"><span><strong>简化现场动效</strong><small>关闭直播气势条动画与奖杯升起等现场特效</small></span><input type="checkbox" data-setting="simplifyLiveFx" ${c.simplifyLiveFx ? 'checked' : ''}/></label>
-      <label class="set-row"><span><strong>自动存档</strong><small>每周比赛结束后自动写入「自动存档」槽位</small></span><input type="checkbox" data-setting="autoSave" ${c.autoSave ? 'checked' : ''}/></label>
-      <label class="set-row"><span><strong>快速直播</strong><small>加快实时比赛推进节奏（每步间隔缩短至 35%）</small></span><input type="checkbox" data-setting="fastLive" ${c.fastLive ? 'checked' : ''}/></label>
+    const toggle = (key, label, disabled) => `<span class="set-switch ${c[key] ? 'on' : ''} ${disabled ? 'is-disabled' : ''}">
+      <input type="checkbox" class="set-switch-input" data-setting="${key}" aria-label="${esc(label)}" ${c[key] ? 'checked' : ''} ${disabled ? 'disabled' : ''}/>
+      <span class="set-switch-track"><i></i></span>
+      <em class="set-switch-state">${c[key] ? 'ON' : 'OFF'}</em>
+    </span>`;
+    const row = (key, title, desc, extra = '', disabled = false) => `<label class="set-row ${extra}">
+      <span class="set-copy"><strong>${title}</strong><small>${desc}</small></span>
+      <span class="set-ctrl">${toggle(key, title, disabled)}</span>
+    </label>`;
+    const slider = (key, title, desc, val, min, max, step, fmtVal, extra = '') => `<label class="set-row range-row ${extra}">
+      <span class="set-copy"><strong>${title}</strong><small>${desc}</small></span>
+      <span class="set-ctrl"><b class="set-range-val" data-set-val="${key}">${fmtVal}</b><input type="range" min="${min}" max="${max}" step="${step}" value="${val}" data-setting="${key}"/></span>
+    </label>`;
 
-      <div class="set-section-title"><h4>${icon('volume', 15)} 比赛音效（WebAudio 合成，零外部文件）</h4><button class="btn sm ghost" data-action="testSfx">试听音效</button></div>
-      <label class="set-row"><span><strong>启用比赛音效</strong><small>一血、团战、推塔、大龙、远古龙、五杀与胜负各有专属合成音效</small></span><input type="checkbox" data-setting="sfxEnabled" ${c.sfxEnabled ? 'checked' : ''}/></label>
-      <label class="set-row range-row"><span><strong>音效音量</strong><small>当前 <b data-set-val="sfxVolume">${pct(c.sfxVolume)}</b></small></span><input type="range" min="0" max="1" step="0.05" value="${c.sfxVolume}" data-setting="sfxVolume"/></label>
+    const body = `<div class="settings-console">
+      <aside class="sc-nav">
+        <div class="sc-brand"><span class="sc-brand-mark">${icon('settings', 18)}</span><div><span class="kicker">SYSTEM CONFIG</span><strong>指挥台设置</strong></div></div>
+        <nav class="sc-nav-list" aria-label="设置分类">
+          <button class="sc-nav-item active" data-action="settingsJump" data-target="sc-gameplay">${icon('bolt', 15)}<span>玩法与节奏</span><small>01</small></button>
+          <button class="sc-nav-item" data-action="settingsJump" data-target="sc-visual">${icon('dashboard', 15)}<span>画面与动效</span><small>02</small></button>
+          <button class="sc-nav-item" data-action="settingsJump" data-target="sc-audio">${icon('volume', 15)}<span>音频与解说</span><small>03</small></button>
+          <button class="sc-nav-item" data-action="settingsJump" data-target="sc-voicepack">${icon('mic', 15)}<span>自定义语音包</span><small>04</small></button>
+          <button class="sc-nav-item" data-action="settingsJump" data-target="sc-data">${icon('save', 15)}<span>存档维护</span><small>05</small></button>
+        </nav>
+        <div class="sc-presets">
+          <span class="kicker">QUICK PRESET · 快捷方案</span>
+          <button class="sc-preset" data-action="settingsPreset" data-preset="balanced"><b>${icon('star', 13)} 均衡推荐</b><small>默认平衡体验</small></button>
+          <button class="sc-preset" data-action="settingsPreset" data-preset="smooth"><b>${icon('bolt', 13)} 流畅省电</b><small>精简动效 · 快速直播</small></button>
+          <button class="sc-preset" data-action="settingsPreset" data-preset="immersive"><b>${icon('volume', 13)} 沉浸解说</b><small>全音效 · 语音播报</small></button>
+        </div>
+        <div class="sc-nav-foot"><span class="sc-dot"></span> 本机实时保存 · 兼容旧存档</div>
+      </aside>
 
-      <div class="set-section-title"><h4>${icon('mic', 15)} TTS 语音解说（浏览器本地 Web Speech）</h4><div class="set-head-btns"><button class="btn sm ghost" data-action="refreshVoices">刷新声音</button><button class="btn sm ghost" data-action="testTts">试听解说</button></div></div>
-      <label class="set-row"><span><strong>启用语音解说</strong><small>${ttsOk ? '重点节点自动播报；上一条未读完会自动跳过普通播报，保证解说不落后比赛' : '当前浏览器不支持 speechSynthesis，建议用最新版 Chrome / Edge'}</small></span><input type="checkbox" data-setting="ttsEnabled" ${c.ttsEnabled ? 'checked' : ''} ${!ttsOk ? 'disabled' : ''}/></label>
-      <label class="set-row"><span><strong>解说声音</strong><small>可选中文普通话、粤语、英语等；可用声音取决于你的系统和浏览器</small></span><select data-setting="ttsVoiceURI" id="ttsVoiceSelect" ${!ttsOk ? 'disabled' : ''}>${ttsVoiceOptionsHTML(c.ttsVoiceURI)}</select></label>
-      <div class="set-range-grid">
-        <label class="set-row range-row"><span><strong>语速</strong><small><b data-set-val="ttsRate">${Number(c.ttsRate).toFixed(2)}x</b></small></span><input type="range" min="0.8" max="1.4" step="0.02" value="${c.ttsRate}" data-setting="ttsRate"/></label>
-        <label class="set-row range-row"><span><strong>音调</strong><small><b data-set-val="ttsPitch">${Number(c.ttsPitch).toFixed(2)}</b></small></span><input type="range" min="0.7" max="1.3" step="0.05" value="${c.ttsPitch}" data-setting="ttsPitch"/></label>
-        <label class="set-row range-row"><span><strong>解说音量</strong><small><b data-set-val="ttsVolume">${pct(c.ttsVolume)}</b></small></span><input type="range" min="0" max="1" step="0.05" value="${c.ttsVolume}" data-setting="ttsVolume"/></label>
+      <div class="settings-body sc-main">
+        <div class="sc-hero">
+          <div class="sc-hero-text"><span class="kicker">PREFERENCES · 1.2</span><h4>系统设置</h4><p>所有选项即时生效并自动写入本机，随时可切换快捷方案或恢复单项。</p></div>
+          <div class="sc-hero-side">
+            <div class="sc-theme-switch" role="group" aria-label="设置界面主题">
+              <button class="sc-theme-btn ${c.uiTheme !== 'dark' ? 'on' : ''}" data-action="settingsTheme" data-theme="light">${icon('star', 12)} 明亮</button>
+              <button class="sc-theme-btn ${c.uiTheme === 'dark' ? 'on' : ''}" data-action="settingsTheme" data-theme="dark">${icon('settings', 12)} 深色</button>
+            </div>
+            <div class="sc-hero-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+        </div>
+
+        <section class="sc-section" id="sc-gameplay">
+          <div class="sc-sec-head">${icon('bolt', 15)}<div><strong>玩法与节奏</strong><small>存档策略与比赛推进速度</small></div><span class="sc-sec-tag">GAMEPLAY</span></div>
+          ${row('autoSave', '自动存档', '每周比赛结束后自动写入「自动存档」槽位', 'set-featured')}
+          ${row('fastLive', '快速直播', '加快实时比赛推进节奏（每步间隔缩短至 35%）')}
+          <div class="sc-hint">${icon('info', 13)} 想一口气打完整个赛季？开启快速直播可显著缩短观赛等待，BP 与临场指挥仍完整保留。</div>
+        </section>
+
+        <section class="sc-section" id="sc-visual">
+          <div class="sc-sec-head">${icon('dashboard', 15)}<div><strong>画面与动效</strong><small>界面过渡与现场转播特效</small></div><span class="sc-sec-tag">DISPLAY</span></div>
+          ${row('reduceMotion', '精简动效', '关闭界面过渡动画，低配设备更流畅')}
+          ${row('simplifyLiveFx', '简化现场动效', '关闭直播气势条动画与奖杯升起等现场特效')}
+          <div class="sc-visual-preview"><span>转播画面预览</span><div class="sc-vp-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><small>深色演播室主题 · 官方峡谷地图</small></div>
+        </section>
+
+        <section class="sc-section" id="sc-audio">
+          <div class="sc-sec-head">${icon('volume', 15)}<div><strong>音频与解说</strong><small>WebAudio 合成音效与浏览器本地语音解说</small></div><span class="sc-sec-tag">AUDIO</span></div>
+          <div class="sc-audio-demo">
+            <div class="sc-ad-info"><span class="kicker">LIVE AUDIO ENGINE</span><strong>比赛音效 &amp; 语音解说</strong><small>${ttsOk ? '一血 / 团战 / 大龙 / 五杀专属音效 · 语音合成就绪' : '当前浏览器不支持 speechSynthesis，建议使用 Chrome / Edge'}</small></div>
+            <div class="sc-ad-actions"><button class="btn sm ghost" data-action="testSfx">${icon('volume', 13)} 试听音效</button><button class="btn sm ghost" data-action="testTts">${icon('mic', 13)} 试听解说</button></div>
+          </div>
+          ${row('sfxEnabled', '启用比赛音效', '一血、团战、推塔、大龙、远古龙、五杀与胜负各有专属合成音效')}
+          ${slider('sfxVolume', '音效音量', '实时调节合成音效输出强度', c.sfxVolume, 0, 1, 0.05, pct(c.sfxVolume))}
+          <div class="sc-subhead"><span>${icon('mic', 13)} TTS 语音解说</span><div class="set-head-btns"><button class="btn sm ghost" data-action="refreshVoices">${icon('refresh', 12)} 刷新声音</button></div></div>
+          ${row('ttsEnabled', '启用语音解说', ttsOk ? '重点节点自动播报；上一条未读完会自动跳过普通播报，保证解说不落后比赛' : '当前浏览器不支持 speechSynthesis，建议用最新版 Chrome / Edge', '', !ttsOk)}
+          <label class="set-row"><span class="set-copy"><strong>解说声音</strong><small>可选中文普通话、粤语、英语等；可用声音取决于你的系统和浏览器</small></span><span class="set-ctrl"><select data-setting="ttsVoiceURI" id="ttsVoiceSelect" ${!ttsOk ? 'disabled' : ''}>${ttsVoiceOptionsHTML(c.ttsVoiceURI)}</select></span></label>
+          <div class="set-range-grid">
+            ${slider('ttsRate', '语速', '解说播报速度', c.ttsRate, 0.8, 1.4, 0.02, `${Number(c.ttsRate).toFixed(2)}x`)}
+            ${slider('ttsPitch', '音调', '声线高低', c.ttsPitch, 0.7, 1.3, 0.05, Number(c.ttsPitch).toFixed(2))}
+            ${slider('ttsVolume', '解说音量', '语音输出强度', c.ttsVolume, 0, 1, 0.05, pct(c.ttsVolume))}
+          </div>
+        </section>
+
+        <section class="sc-section" id="sc-voicepack">
+          <div class="sc-sec-head">${icon('upload', 15)}<div><strong>自定义语音包</strong><small>导入你自己的解说录音</small></div><span class="sc-sec-tag">VOICE PACK</span></div>
+          ${row('customVoiceEnabled', '优先播放自定义语音', '对应场景已上传音频时优先播放录音，不叠加 TTS')}
+          ${slider('customVoiceVolume', '自定义语音音量', '录音播放强度', c.customVoiceVolume, 0, 1, 0.05, pct(c.customVoiceVolume))}
+          <div id="voicePackSection">${voicePackSectionHTML()}</div>
+        </section>
+
+        <section class="sc-section" id="sc-data">
+          <div class="sc-sec-head">${icon('save', 15)}<div><strong>存档维护</strong><small>本地槽位与数据安全</small></div><span class="sc-sec-tag">DATA</span></div>
+          <div class="set-row"><span class="set-copy"><strong>清除浏览器存档</strong><small>仅清空本浏览器的自动存档与手动槽位，不影响已导出文件</small></span><span class="set-ctrl"><button class="btn sm danger-solid" data-action="clearSavesConfirm">${icon('trash', 13)} 清除存档</button></span></div>
+          <p class="set-note">设置保存在本机浏览器 localStorage（与游戏存档独立），对旧存档完全兼容。浏览器首次播放声音前需要你点击页面一次（浏览器自动播放策略）。</p>
+        </section>
       </div>
-
-      <div class="set-section-title"><h4>${icon('volume', 15)} 自定义语音包（导入你自己的解说录音）</h4></div>
-      <label class="set-row"><span><strong>优先播放自定义语音</strong><small>对应场景已上传音频时优先播放录音，不叠加 TTS</small></span><input type="checkbox" data-setting="customVoiceEnabled" ${c.customVoiceEnabled ? 'checked' : ''}/></label>
-      <label class="set-row range-row"><span><strong>自定义语音音量</strong><small>当前 <b data-set-val="customVoiceVolume">${pct(c.customVoiceVolume)}</b></small></span><input type="range" min="0" max="1" step="0.05" value="${c.customVoiceVolume}" data-setting="customVoiceVolume"/></label>
-      <div id="voicePackSection">${voicePackSectionHTML()}</div>
-
-      <div class="set-section-title"><h4>存档维护</h4></div>
-      <div class="set-row"><span><strong>清除浏览器存档</strong><small>仅清空本浏览器的自动存档与手动槽位，不影响已导出文件</small></span><button class="btn sm danger-solid" data-action="clearSavesConfirm">清除存档</button></div>
-      <p class="set-note">设置保存在本机浏览器 localStorage（与游戏存档独立），对旧存档完全兼容。浏览器首次播放声音前需要你点击页面一次（浏览器自动播放策略）。</p>
     </div>`;
-    return shell({ kicker: 'PREFERENCES', title: '游戏设置', body, bodyCls: 'settings-modal-body audio-settings-modal', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 完成</button>` });
+    return shell({ kicker: 'SYSTEM CONFIGURATION', title: '游戏设置', body, bodyCls: 'settings-modal-body audio-settings-modal settings-console-modal', foot: `<span class="sc-foot-note">${icon('shield', 13)} 设置即时写入本机 · 无需重启</span><button class="btn primary" data-action="closeModal">${icon('check', 16)} 完成</button>` });
   }
 
   /* ------------------------------ 拳头平衡蓝贴（冠军削弱） ------------------------------ */

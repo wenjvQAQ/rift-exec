@@ -68,7 +68,7 @@
     catch (e) { toast('本地存储写入失败（可能空间不足），请导出存档备份。', 'error', 4200); return false; }
   }
   function defaultSettings() {
-    return Object.assign({ reduceMotion: false, autoSave: true, fastLive: false, simplifyLiveFx: false }, AU ? AU.DEFAULTS : {});
+    return Object.assign({ reduceMotion: false, autoSave: true, fastLive: false, simplifyLiveFx: false, uiTheme: 'light' }, AU ? AU.DEFAULTS : {});
   }
   function loadSettings() {
     const base = defaultSettings();
@@ -1756,8 +1756,41 @@
     openHelp() { openModal(M.helpModal(), { size: 'xl', cls: 'help-modal' }); },
     openSettings() {
       if (AU) { AU.refreshClips().then(() => refreshVoicePackSection()); AU.listVoices(); }
-      openModal(M.settingsModal(settings), { size: 'lg' });
+      openModal(M.settingsModal(settings), { size: 'lg', cls: 'settings-console-dialog ' + (settings.uiTheme === 'dark' ? 'theme-dark' : '') });
       refreshTtsVoiceSelect();
+    },
+    settingsTheme(el) {
+      const theme = el.dataset.theme === 'dark' ? 'dark' : 'light';
+      settings.uiTheme = theme;
+      applySettings();
+      const dlg = modalRoot.querySelector('.settings-console-dialog');
+      if (dlg) dlg.classList.toggle('theme-dark', theme === 'dark');
+      modalRoot.querySelectorAll('[data-action="settingsTheme"]').forEach((btn) => {
+        btn.classList.toggle('on', btn.dataset.theme === theme);
+      });
+      toast(`设置界面主题：${theme === 'dark' ? '深色演播室' : '明亮指挥台'}`, 'info', 1500);
+    },
+    settingsJump(el) {
+      const main = modalRoot.querySelector('.sc-main');
+      const target = modalRoot.querySelector('#' + (el.dataset.target || ''));
+      if (!main || !target) return;
+      main.scrollTop = Math.max(0, target.offsetTop - main.offsetTop - 8);
+      modalRoot.querySelectorAll('.sc-nav-item').forEach((x) => x.classList.toggle('active', x === el));
+    },
+    settingsPreset(el) {
+      const name = el.dataset.preset;
+      const presets = {
+        balanced: { reduceMotion: false, simplifyLiveFx: false, autoSave: true, fastLive: false, sfxEnabled: true, sfxVolume: 0.45, ttsEnabled: false, customVoiceEnabled: true, customVoiceVolume: 0.85 },
+        smooth: { reduceMotion: true, simplifyLiveFx: true, autoSave: true, fastLive: true, sfxEnabled: true, sfxVolume: 0.35, ttsEnabled: false, customVoiceEnabled: true, customVoiceVolume: 0.7 },
+        immersive: { reduceMotion: false, simplifyLiveFx: false, autoSave: true, fastLive: false, sfxEnabled: true, sfxVolume: 0.65, ttsEnabled: !!(AU && AU.isSpeechSupported()), customVoiceEnabled: true, customVoiceVolume: 0.9 }
+      };
+      if (!presets[name]) return;
+      Object.assign(settings, presets[name]);
+      applySettings();
+      openModal(M.settingsModal(settings), { size: 'lg', cls: 'settings-console-dialog ' + (settings.uiTheme === 'dark' ? 'theme-dark' : '') });
+      refreshTtsVoiceSelect();
+      const label = { balanced: '均衡推荐', smooth: '流畅省电', immersive: '沉浸解说' }[name];
+      toast(`已切换设置方案：${label}`, 'success', 2000);
     },
     setSetting(el) {
       const key = el.dataset.setting;
@@ -2443,6 +2476,19 @@
     render();
   });
 
+  // 设置控制台：右侧滚动时同步高亮左侧分类
+  document.addEventListener('scroll', (e) => {
+    const main = e.target;
+    if (!main || !main.classList || !main.classList.contains('sc-main')) return;
+    const sections = Array.from(main.querySelectorAll('.sc-section'));
+    let active = sections[0];
+    sections.forEach((sec) => { if (sec.offsetTop - main.offsetTop - 28 <= main.scrollTop) active = sec; });
+    if (!active) return;
+    modalRoot.querySelectorAll('.sc-nav-item').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.target === active.id);
+    });
+  }, true);
+
   document.addEventListener('click', (e) => {
     const actionEl = e.target.closest('[data-action]');
     if (!actionEl || actionEl.disabled) return;
@@ -2456,6 +2502,13 @@
 
   document.addEventListener('input', (e) => {
     const t = e.target;
+    if (t.dataset && t.dataset.setting && t.type === 'range') {
+      const key = t.dataset.setting;
+      if (key in settings) {
+        document.querySelectorAll(`[data-set-val="${key}"]`).forEach((el) => { el.textContent = formatSettingLabel(key, settingValueFromInput(t)); });
+      }
+      return;
+    }
     const field = t.dataset && t.dataset.field;
     if (!field) return;
     if (field === 'negIntensity') {
@@ -2510,6 +2563,13 @@
       if (key in settings) {
         settings[key] = settingValueFromInput(t);
         applySettings();
+        document.querySelectorAll(`[data-setting="${key}"]`).forEach((el) => {
+          const sw = el.closest('.set-switch');
+          if (!sw) return;
+          sw.classList.toggle('on', !!el.checked);
+          const st = sw.querySelector('.set-switch-state');
+          if (st) st.textContent = el.checked ? 'ON' : 'OFF';
+        });
         document.querySelectorAll(`[data-set-val="${key}"]`).forEach((el) => { el.textContent = formatSettingLabel(key, settings[key]); });
         if (key === 'sfxEnabled' && settings.sfxEnabled && AU) { AU.unlock(); AU.playSfx('ui'); }
         if (t.type !== 'range') toast('设置已保存。', 'info', 1500);

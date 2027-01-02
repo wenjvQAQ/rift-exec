@@ -107,6 +107,7 @@ v1.2 在完全保留 1.1.x 存档（`rift_exec_saves_v1`）与已验证平衡的
 - **BP 真正影响赛果**：`engine.js commitDraft` 用玩家锁定的 10 个英雄重算本局模拟并同步续算后续局，选角与 `players[].champ`、赛后数据、地图英雄头像完全同源；被拳头蓝贴削弱的英雄会标红「削」并按削弱系数降低阵容收益。
 - **Riot 官方图标本地化**：全部 95 个游戏内中文英雄名（LPL 常用俗称）通过 `champion-assets.js` 映射到 Data Dragon 英文 ID，图标与召唤师峡谷底图已下载到 `assets/`，运行期零 CDN 请求、`file://` 与 GitHub Pages 均可直接使用。
 - **实时战术地图 v2**：以 Data Dragon `map11` 官方底图（外缘透明化、2× 锐化）为基底，叠加高 DPI 防御塔、大龙/小龙、英雄头像单位、事件涟漪、指挥标记与可点击时间轴；保留 `RiftMap.mount / seek / auto / pulse / setCommand / destroy` 全部 API。
+- **游戏化系统设置指挥台**：设置弹窗重构为双栏控制台（左侧「玩法与节奏 / 画面与动效 / 音频与解说 / 自定义语音包 / 存档维护」分类导航 + 快捷方案「均衡推荐 / 流畅省电 / 沉浸解说」，右侧分组卡片、游戏拨动开关 ON/OFF、实时读数滑块、音频状态卡与画面预览）；默认明亮浅色主题，可在顶部一键切换「明亮 / 深色」并持久化；`css/13-settings-console.css` 独立作用域，原有 14 项设置与自定义语音包全部保留。
 - **演播室深色直播界面**：直播弹窗整体统一为深色转播台视觉（记分牌、气势条、官方地图、实时战报、临场指挥、赛后战报与采访条），1366×768 首屏完整呈现地图与战报；BP 面板移至战场之后并可折叠；`css/12-live-studio.css` 独立作用域，不污染其它弹窗。
 - **离线资源管线（Python）**：`tools/build_champion_assets.py` 使用 Python 3 + Pillow 从官方 CDN 拉取并生成 `assets/champions/*.webp`、`assets/map/map11-clean.png` 与 `champion-assets.js`；仅开发期使用，游戏运行本身零构建、零外部依赖。
 
@@ -124,7 +125,7 @@ v1.2 在完全保留 1.1.x 存档（`rift_exec_saves_v1`）与已验证平衡的
 - `sim-wasm.js`：**自动生成**的 Rust WASM 内联包与加载器（暴露全局 `RiftSimNative`）
 - `native/sim_core.rs`：Rust 原生模拟内核源码（单场 `simulate_game` 与批量系列赛 `simulate_batch`）
 - `native/build-wasm.mjs`：Rust → WASM 编译与 base64 内联打包脚本
-- `css/01-base.css` … `css/09-v12.css` / `css/10-live-refactor.css` / `css/11-start-epic.css` / `css/12-live-studio.css`：模块化样式
+- `css/01-base.css` … `css/09-v12.css` / `css/10-live-refactor.css` / `css/11-start-epic.css` / `css/12-live-studio.css` / `css/13-settings-console.css`：模块化样式
 - `data.js` / `rosters.js` / `intl-rosters.js` / `player-lore.js` / `logos.js` / `intl-logos.js`：静态数据、生涯荣誉档案库与队标索引
 - `engine.js`：生涯、经济、转会、退役、原生桥接（含 JS 回退）、涌现式团战与临场指挥引擎
 - `audio.js`：WebAudio 音效、TTS 语音与 IndexedDB 自定义语音包

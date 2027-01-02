@@ -1,0 +1,153 @@
+/* ==========================================================================
+   RIFT EXEC · v1.2.3 手机端适配（最终层）
+   仅作用于 <=760px 视口：修复历史级联中桌面宽度覆盖窄屏规则的问题，
+   统一触控尺寸、安全区、开局页、直播演播室与 1.2.x 新模块布局。
+   ========================================================================== */
+@media (max-width: 760px) {
+  /* ---- 视口、安全区与触控 ---- */
+  html { -webkit-text-size-adjust: 100%; }
+  body { overscroll-behavior-y: contain; }
+  .topbar { padding-top: calc(9px + env(safe-area-inset-top)); }
+  .modal-overlay { padding-bottom: env(safe-area-inset-bottom); }
+  .modal-dialog:not(.live-dialog) { padding-bottom: env(safe-area-inset-bottom); }
+  .live-foot, .modal-foot { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  #toast-root { bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .btn, .cta, .icon-btn, .seg-tab, .sc-nav-item, .nav-item, .lv2-tab, .year-chip { min-height: 36px; }
+  .btn.xs { min-height: 30px; }
+  .btn.sm { min-height: 34px; }
+  .side-close { min-height: 36px; min-width: 36px; }
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+  /* ---- 开局页：修复 crest-rail 撑宽网格导致右侧整片裁切 ---- */
+  .start-screen { overflow-x: hidden; overflow-y: visible; }
+  .start-main { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 10px 14px 20px; }
+  .start-main > *, .start-setup, .club-picker, .crest-rail-wrap, .crest-rail { min-width: 0; max-width: 100%; }
+  .start-top, .start-foot { padding-left: 14px; padding-right: 14px; }
+  .start-top-right { gap: 8px; }
+  .start-top-right .btn { min-height: 36px; padding: 0 10px; font-size: 11.5px; }
+  .hero h1 { font-size: clamp(27px, 8vw, 36px); line-height: 1.2; margin: 12px 0 10px; }
+  .hero-lead { font-size: 13.5px; line-height: 1.65; }
+  .selected-summary, .difficulty-picker { padding: 12px 13px; }
+  .ss-facts { gap: 5px 10px; }
+  .club-picker { padding: 14px 12px 12px; }
+  .court-stage { padding: 12px !important; min-height: 0; }
+  .court-main { gap: 10px; }
+  .court-crest svg { width: 64px; height: 64px; }
+  .court-name { font-size: 20px; white-space: normal; }
+  .court-motto { margin-top: 5px; font-size: 11.5px; }
+  .court-power { gap: 3px; }
+  .power-ring { width: 76px; height: 76px; padding: 4px; }
+  .power-ring-in b { font-size: 19px; }
+  .power-ring-in span { font-size: 8px; }
+  .court-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+  .court-facts > div { padding: 6px 8px; }
+  .court-desc { font-size: 11.2px; }
+  .court-actions { gap: 7px; }
+  .crest-rail { gap: 6px; padding: 6px 2px; }
+  .rail-item .cc-name strong { font-size: 11px; }
+  .year-picker .yp-list { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-height: none; padding-bottom: 4px; scrollbar-width: thin; }
+  .year-chip { flex: none; height: 34px; }
+  .start-footer .btn { width: 100%; min-height: 46px; }
+  .nf-input { min-height: 44px; }
+}
+
+@media (max-width: 460px) {
+  .start-top-right { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: 8px; }
+  .start-top-right .btn { width: 100%; font-size: 11.5px; padding: 0 8px; }
+  .mode-card { padding: 12px; }
+  .court-title .court-meta { font-size: 10.5px; }
+}
+
+/* ---- 直播演播室：修复后置级联覆盖窄屏单列 ---- */
+@media (max-width: 760px) {
+  .modal-dialog.live-dialog .ls-live-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .modal-dialog.live-dialog .lm-canvas { width: 100%; max-width: 100%; aspect-ratio: 1 / 1; height: auto; }
+  .modal-dialog.live-dialog .lm-head { flex-wrap: wrap; gap: 4px 8px; }
+  .modal-dialog.live-dialog .lv2-map-hint { display: none; }
+  .modal-dialog.live-dialog .live-feed { height: 180px; max-height: 180px; }
+  .modal-dialog.live-dialog .live-head { flex-direction: column; align-items: stretch; gap: 8px; }
+  .modal-dialog.live-dialog .lh-actions { justify-content: flex-start; flex-wrap: wrap; }
+  .modal-dialog.live-dialog .lh-title h3 { font-size: 16px; line-height: 1.3; }
+  .modal-dialog.live-dialog .lh-title h3 em { margin: 0 4px; }
+  .modal-dialog.live-dialog .ls-board { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); padding: 8px 9px; gap: 5px; }
+  .modal-dialog.live-dialog .ls-team { gap: 6px; min-width: 0; }
+  .modal-dialog.live-dialog .ls-team > svg, .modal-dialog.live-dialog .ls-team > span.crest { width: 30px; height: 30px; flex: none; }
+  .modal-dialog.live-dialog .ls-team strong { font-size: 12px; line-height: 1.2; white-space: normal; word-break: break-word; }
+  .modal-dialog.live-dialog .ls-team small { font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .modal-dialog.live-dialog .ls-kills b { font-size: 26px; }
+  .modal-dialog.live-dialog .ls-series { font-size: 10px; }
+  .modal-dialog.live-dialog .ls-topline { flex-wrap: wrap; gap: 5px; }
+  .modal-dialog.live-dialog .ls-round { font-size: 10.5px; }
+  .modal-dialog.live-dialog .v12-ls-momentum-head { font-size: 10px; gap: 4px; flex-wrap: wrap; }
+
+  /* BP：选角池前置，减少上下往返滚动 */
+  .lv2-draft-top { gap: 6px 8px; padding: 7px 9px; }
+  .lv2-draft-progress { font-size: 11px; }
+  .lv2-draft-stage { gap: 8px; }
+  .lv2-draft-stage > .lv2-draft-top { order: 1; }
+  .lv2-draft-stage > .lv2-draft-prev { order: 2; }
+  .lv2-draft-stage > .lv2-draft-pool { order: 3; }
+  .lv2-draft-stage > .lv2-draft-cols { order: 4; }
+  .lv2-champ-grid { grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); max-height: 210px; }
+  .lv2-draft-pool-head { flex-direction: column; align-items: stretch; gap: 6px; }
+  .lv2-draft-quick { display: flex; gap: 6px; }
+  .lv2-draft-quick .btn { flex: 1; }
+  .lv2-draft-tabs { overflow-x: auto; flex-wrap: nowrap; }
+  .lv2-draft-tabs .lv2-tab { flex: none; }
+  .lv2-draft-cols { grid-template-columns: minmax(0, 1fr); }
+  .lv2-draft-center { flex-direction: row; gap: 6px; }
+  .lv2-draft-comp { flex: 1; min-width: 0; }
+  .lv2-draft-slot { min-height: 38px; }
+  .v12-bp-row, .lv2-bp-row { grid-template-columns: 32px minmax(0, 1fr) 52px minmax(0, 1fr); gap: 4px; font-size: 10.5px; }
+  .v12-bp-pick b { font-size: 10px; }
+  .lv2-ban-line { flex-wrap: wrap; gap: 4px; }
+  .v12-live-pause-btn { min-height: 30px; }
+  .lr-summary { flex-direction: column; align-items: stretch; }
+  .lr-winner { gap: 10px; }
+  .lr-verdict { align-self: flex-start; }
+}
+
+/* ---- 1.2.x 新模块手机布局 ---- */
+@media (max-width: 760px) {
+  .ldl-stage-bar { flex-direction: column; align-items: stretch; gap: 10px; padding: 11px 12px; }
+  .ldl-stage-actions { justify-content: stretch; }
+  .ldl-stage-actions .btn { flex: 1; min-height: 38px; }
+  .ldl-head-actions .btn { flex: 1 1 auto; }
+  .ldl-summary { gap: 7px; }
+  .ldl-badge { padding: 8px 6px; }
+  .ldl-fact { padding: 8px 9px; }
+  .ldl-lineup { gap: 7px; }
+  .ldl-slot { padding: 9px 6px; }
+  .ldl-slot strong { font-size: 11.5px; }
+  .ldl-slot small { font-size: 9.5px; }
+  .ldl-highlights em { font-size: 10px; }
+  .ldl-finale-hero { flex-direction: column; align-items: flex-start; gap: 12px; padding: 14px; }
+  .ldl-finale-seal { width: 84px; height: 84px; }
+  .ldl-finale-seal strong { font-size: 18px; }
+  .ldl-finale-copy h3 { font-size: 16px; }
+  .ldl-finale-grid { grid-template-columns: 1fr; }
+  .ldl-five-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ldl-finale-hl ul { grid-template-columns: 1fr; }
+  .ldl-honor-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ya-hero { gap: 12px; }
+  .ya-brief { gap: 6px; }
+  .ya-hero-actions .btn { flex: 1 1 auto; }
+  .ya-pipeline { flex-direction: column; align-items: stretch; }
+  .ya-pipeline > svg { display: none; }
+  .ya-pipeline > div { flex: none; }
+  .ya-ready-grid { grid-template-columns: 1fr; }
+  .ya-ceremony-grid { grid-template-columns: 1fr; }
+  .pn-hero { padding: 16px; }
+  .pn-hero h3 { font-size: 19px; }
+  .pn-hero-tags { gap: 6px; }
+  .pn-card { padding: 13px; }
+  .sc-nav-item { padding: 7px 10px; font-size: 12px; }
+  .sc-hero { flex-direction: column; align-items: stretch; gap: 10px; }
+  .sc-theme-btn { flex: 1; }
+  .settings-console .set-row.range-row .set-ctrl { width: 100%; }
+  .ob-hero { flex-direction: column; align-items: flex-start; }
+  .modal-dialog.settings-console-dialog,
+  .modal-dialog.patch-notes-dialog,
+  .modal-dialog.ldl-finale-dialog,
+  .modal-dialog.ldl-honors-dialog { width: 100%; max-width: 100%; }
+}

@@ -465,10 +465,13 @@
 
   let farewellTimer = null;
   let farewellSnap = null;
+  let arrivalTimer = null;
+  let arrivalSnap = null;
   function clearLiveTimer() {
     if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
     if (cmdTimer) { clearTimeout(cmdTimer); cmdTimer = null; }
     if (farewellTimer) { clearTimeout(farewellTimer); farewellTimer = null; }
+    if (arrivalTimer) { clearTimeout(arrivalTimer); arrivalTimer = null; }
     if (ui.liveData) ui.liveData.cmdPending = false;
     if (AU) AU.stopAll();
   }
@@ -490,6 +493,27 @@
     };
     openModal(M.farewellModal(S, farewellSnap), { size: 'xl', cls: 'farewell-dialog' });
     farewellTimer = setTimeout(() => { farewellTimer = null; closeModal(true); }, settings.reduceMotion ? 2200 : 4600);
+  }
+  // 签约买入 / 青训晋升成功后播放「Welcome」欢迎入队小动画
+  function playArrival(type, p, opts) {
+    if (!p || !S) return;
+    const o = opts || {};
+    arrivalSnap = {
+      type, player: p, name: p.name, role: p.role, age: p.age, ovr: p.ovr,
+      potential: p.potential, salary: o.salary != null ? o.salary : p.salary,
+      years: o.years != null ? o.years : (p.contractYears || 1),
+      fee: o.fee || 0, fromName: o.fromName || '',
+      clubName: U.TEAM_INDEX[S.clubId] ? U.TEAM_INDEX[S.clubId].name : S.clubId,
+      year: S.year || (S.season || 1)
+    };
+    openModal(M.arrivalModal(S, arrivalSnap), { size: 'xl', cls: 'arrival-dialog' });
+    arrivalTimer = setTimeout(() => { arrivalTimer = null; closeModal(true); }, settings.reduceMotion ? 2200 : 4600);
+  }
+  function replayArrival() {
+    if (!S || !arrivalSnap) return;
+    if (arrivalTimer) { clearTimeout(arrivalTimer); arrivalTimer = null; }
+    openModal(M.arrivalModal(S, arrivalSnap), { size: 'xl', cls: 'arrival-dialog' });
+    arrivalTimer = setTimeout(() => { arrivalTimer = null; closeModal(true); }, settings.reduceMotion ? 2200 : 4600);
   }
   function scrollTop() { window.scrollTo(0, 0); }
 
@@ -1617,6 +1641,10 @@
       if (res.ok) {
         closeModal(true); autosave(); render();
         toast(`${res.message} 转会费 ${res.fee} 万，年薪 ${res.salary} 万，合同 ${res.years} 年。`, 'success', 3600);
+        playArrival('transfer', res.player, {
+          fee: res.fee, salary: res.salary, years: res.years,
+          fromName: res.fromTeam && U.TEAM_INDEX[res.fromTeam] ? U.TEAM_INDEX[res.fromTeam].name : ''
+        });
       } else {
         openOfferModal(pid, vals, { status: 'reject', message: res.message });
       }
@@ -1632,6 +1660,10 @@
     if (res.ok) {
       closeModal(true); autosave(); render();
       toast(`${res.message} 转会费 ${res.fee} 万，年薪 ${res.salary} 万，合同 ${res.years} 年。`, 'success', 3600);
+      playArrival('transfer', res.player, {
+        fee: res.fee, salary: res.salary, years: res.years,
+        fromName: res.fromTeam && U.TEAM_INDEX[res.fromTeam] ? U.TEAM_INDEX[res.fromTeam].name : ''
+      });
     } else {
       openOfferModal(pid, terms, { status: 'reject', message: res.message });
     }
@@ -2166,6 +2198,7 @@
       openModal(M.farewellModal(S, farewellSnap), { size: 'xl', cls: 'farewell-dialog' });
       farewellTimer = setTimeout(() => { farewellTimer = null; closeModal(true); }, settings.reduceMotion ? 2200 : 4600);
     },
+    replayArrival() { replayArrival(); },
 
     setStyle(el) { S.tactics.style = el.dataset.id; autosave(); render(); },
     setFocus(el) { S.tactics.focus = el.dataset.id; autosave(); render(); },
@@ -2237,8 +2270,10 @@
     },
     signYouth(el) {
       const res = E.signYouth(S, el.dataset.pid);
-      if (res.ok) { autosave(); render(); toast(res.message, 'success'); }
-      else toast(res.message, 'error');
+      if (res.ok) {
+        autosave(); render(); toast(res.message, 'success');
+        playArrival('youth', res.player, { fee: res.cost });
+      } else toast(res.message, 'error');
     },
     youthDetail(el) {
       openModal(M.youthDetailModal(S, el.dataset.pid), { size: 'lg', cls: 'player-modal' });
@@ -2261,8 +2296,10 @@
     },
     doPromoteYouth(el) {
       const res = E.promoteYouth(S, el.dataset.pid);
-      if (res.ok) { closeModal(true); autosave(); render(); toast(res.message, 'success', 3600); }
-      else toast(res.message, 'error');
+      if (res.ok) {
+        closeModal(true); autosave(); render(); toast(res.message, 'success', 3600);
+        playArrival('promotion', res.player, { fee: res.cost, salary: res.player.salary, years: res.player.contractYears });
+      } else toast(res.message, 'error');
     },
     releaseYouth(el) {
       const pid = el.dataset.pid;

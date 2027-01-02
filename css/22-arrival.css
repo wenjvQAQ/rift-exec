@@ -1,0 +1,166 @@
+/* 欢迎入队小动画 · Welcome Arrival Video */
+.arrival-body { padding: 0 !important; overflow: hidden; }
+.modal-dialog.arrival-dialog { max-width: 800px; width: 100%; }
+.modal-dialog.arrival-dialog .modal-foot { justify-content: flex-end; gap: 8px; }
+
+.ar-stage {
+  position: relative;
+  width: 100%;
+  min-height: 400px;
+  aspect-ratio: 16 / 9;
+  max-height: 480px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at 50% 30%, #12344b 0%, #0b1a2e 55%, #070d18 100%);
+  color: #f8fafc;
+  isolation: isolate;
+}
+.ar-stage.ar-transfer { background: radial-gradient(ellipse at 50% 30%, #16334e 0%, #0b1a2e 55%, #070d18 100%); }
+.ar-stage.ar-promotion { background: radial-gradient(ellipse at 50% 30%, #1e3348 0%, #0d1d2d 55%, #070d18 100%); }
+.ar-stage.ar-youth { background: radial-gradient(ellipse at 50% 30%, #163c40 0%, #0b2027 55%, #070d18 100%); }
+.ar-spotlight {
+  position: absolute; inset: -30%;
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(212,175,55,.12) 24deg, transparent 52deg, transparent 180deg, rgba(56,189,248,.14) 210deg, transparent 240deg);
+  animation: ar-spin 7s linear infinite;
+  pointer-events: none;
+}
+.ar-crest {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  opacity: .10; filter: blur(1px);
+  animation: ar-crest-drift 4.2s ease-out forwards;
+  pointer-events: none;
+}
+.ar-crest svg { width: 220px !important; height: 220px !important; }
+.ar-ring {
+  position: absolute; left: 50%; top: 46%;
+  width: 190px; height: 190px; margin: -95px 0 0 -95px;
+  border: 1px solid rgba(212, 175, 55, .35);
+  border-radius: 50%;
+  box-shadow: 0 0 0 16px rgba(212, 175, 55, .04), inset 0 0 32px rgba(212, 175, 55, .08);
+  opacity: 0;
+  animation: ar-ring-in 1.2s cubic-bezier(.2,.9,.25,1) .25s forwards;
+  pointer-events: none;
+}
+.ar-particles { position: absolute; inset: 0; pointer-events: none; }
+.ar-particles i {
+  position: absolute; left: calc(3% + var(--i) * 6.2%); bottom: -12px;
+  width: 4px; height: 4px; border-radius: 50%;
+  background: rgba(248, 228, 160, .9);
+  box-shadow: 0 0 8px rgba(212, 175, 55, .85);
+  animation: ar-rise 3.6s ease-out calc(var(--i) * 0.1s) forwards;
+  opacity: 0;
+}
+.ar-frame {
+  position: relative; z-index: 2;
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  gap: 5px; padding: 18px 26px;
+  width: 100%;
+}
+.ar-kicker {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase;
+  color: rgba(226, 232, 240, .74);
+  opacity: 0; animation: ar-fade-up .6s ease .12s forwards;
+}
+.ar-cn {
+  font-size: 12px; font-weight: 700; letter-spacing: .42em; text-indent: .42em;
+  color: #f4d88c;
+  opacity: 0; animation: ar-fade-up .6s ease .28s forwards;
+}
+.ar-portrait {
+  margin-top: 2px;
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, .5));
+  opacity: 0; transform: scale(.72);
+  animation: ar-portrait-in .9s cubic-bezier(.2,.9,.25,1) .35s forwards;
+}
+.ar-portrait .portrait { border-radius: 50%; border: 2px solid rgba(212, 175, 55, .7); }
+.ar-welcome {
+  display: flex; flex-wrap: nowrap; justify-content: center;
+  font-size: clamp(24px, 4.8vw, 44px); font-weight: 900; letter-spacing: .14em; line-height: 1.1;
+  background: linear-gradient(180deg, #fffbe8 0%, #f4d88c 48%, #c8962f 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 3px 12px rgba(212, 175, 55, .32));
+}
+.ar-welcome span {
+  display: inline-block; opacity: 0; transform: translateY(14px) scale(.82);
+  animation: ar-letter-in .55s cubic-bezier(.18,.9,.3,1) forwards;
+}
+.ar-welcome span:nth-child(1) { animation-delay: .6s; }
+.ar-welcome span:nth-child(2) { animation-delay: .67s; }
+.ar-welcome span:nth-child(3) { animation-delay: .74s; }
+.ar-welcome span:nth-child(4) { animation-delay: .81s; }
+.ar-welcome span:nth-child(5) { animation-delay: .88s; }
+.ar-welcome span:nth-child(6) { animation-delay: .95s; }
+.ar-welcome span:nth-child(7) { animation-delay: 1.02s; }
+.ar-name {
+  font-size: clamp(17px, 2.4vw, 22px); font-weight: 800; letter-spacing: .04em;
+  opacity: 0; animation: ar-fade-up .6s ease 1.2s forwards;
+}
+.ar-sub {
+  font-size: 12px; color: rgba(226, 232, 240, .84);
+  opacity: 0; animation: ar-fade-up .6s ease 1.35s forwards;
+}
+.ar-terms {
+  display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 3px;
+  opacity: 0; animation: ar-fade-up .6s ease 1.5s forwards;
+}
+.ar-term {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px;
+  border: 1px solid rgba(212, 175, 55, .28);
+  background: rgba(212, 175, 55, .08);
+  font-size: 11px;
+}
+.ar-term em { font-style: normal; color: rgba(203, 213, 225, .72); }
+.ar-term b { color: #f8e4a0; font-weight: 700; }
+.ar-quote {
+  margin-top: 3px; font-size: 13px; color: #f4d88c; font-weight: 600;
+  opacity: 0; animation: ar-fade-up .6s ease 1.7s forwards;
+}
+.ar-sign {
+  font-size: 11px; color: rgba(203, 213, 225, .62);
+  opacity: 0; animation: ar-fade-up .6s ease 1.9s forwards;
+}
+.ar-progress {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+  background: rgba(255, 255, 255, .08); z-index: 3;
+}
+.ar-progress i {
+  display: block; height: 100%; width: 0;
+  background: linear-gradient(90deg, #38bdf8, #f8e4a0);
+  animation: ar-progress 4.3s linear forwards;
+}
+.ar-static .ar-spotlight, .ar-static .ar-crest, .ar-static .ar-ring,
+.ar-static .ar-particles i, .ar-static .ar-progress i { animation: none; }
+.ar-static .ar-kicker, .ar-static .ar-cn, .ar-static .ar-portrait, .ar-static .ar-welcome span,
+.ar-static .ar-name, .ar-static .ar-sub, .ar-static .ar-terms,
+.ar-static .ar-quote, .ar-static .ar-sign { animation: none; opacity: 1; transform: none; }
+.ar-static .ar-progress i { width: 100%; }
+body.reduce-motion .ar-stage * { animation: none !important; }
+body.reduce-motion .ar-kicker, body.reduce-motion .ar-cn, body.reduce-motion .ar-portrait,
+body.reduce-motion .ar-welcome span, body.reduce-motion .ar-name, body.reduce-motion .ar-sub,
+body.reduce-motion .ar-terms, body.reduce-motion .ar-quote, body.reduce-motion .ar-sign {
+  opacity: 1 !important; transform: none !important;
+}
+
+@keyframes ar-spin { to { transform: rotate(360deg); } }
+@keyframes ar-crest-drift { from { transform: scale(.86); opacity: .04; } to { transform: scale(1.12); opacity: .14; } }
+@keyframes ar-ring-in { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes ar-rise { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: .9; } 100% { transform: translateY(-360px); opacity: 0; } }
+@keyframes ar-portrait-in { to { opacity: 1; transform: scale(1); } }
+@keyframes ar-letter-in { to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes ar-fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ar-progress { to { width: 100%; } }
+
+@media (max-width: 760px) {
+  .ar-stage { min-height: 340px; aspect-ratio: auto; max-height: none; padding: 10px 0; }
+  .ar-frame { padding: 16px 14px; gap: 4px; }
+  .ar-welcome { letter-spacing: .08em; }
+  .ar-cn { letter-spacing: .3em; text-indent: .3em; }
+  .ar-terms { gap: 5px; }
+  .ar-term { padding: 3px 8px; }
+}

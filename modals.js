@@ -2643,6 +2643,53 @@
       body, foot: `<button class="btn ghost" data-action="closeModal">${icon('close', 15)} 跳过采访</button>` });
   }
 
+  /* ------------------------------ 欢迎入队小动画（Welcome） ------------------------------ */
+  function arrivalModal(S, snap) {
+    const s = snap || {};
+    const p = s.player || {};
+    const type = s.type || 'transfer';
+    const isPromotion = type === 'promotion';
+    const isYouth = type === 'youth';
+    const club = s.clubName || (U.TEAM_INDEX[S && S.clubId] ? U.TEAM_INDEX[S.clubId].name : '俱乐部');
+    const role = s.role || p.role || 'MID';
+    const roleMeta = D.ROLE_META[role] || D.ROLE_META.MID;
+    const staticMode = typeof document !== 'undefined' && document.body && document.body.classList.contains('reduce-motion');
+    const letters = ['W', 'E', 'L', 'C', 'O', 'M', 'E'];
+    const feeLabel = isPromotion ? '转正签约' : '转会费';
+    const termsHtml = isYouth
+      ? `<span class="ar-term"><em>签约费</em><b>${fmt(s.fee || 0)} 万</b></span><span class="ar-term"><em>潜力</em><b>${s.potential || p.potential || 0}</b></span><span class="ar-term"><em>所属</em><b>青训梯队</b></span>`
+      : `<span class="ar-term"><em>${feeLabel}</em><b>${fmt(s.fee || 0)} 万</b></span><span class="ar-term"><em>年薪</em><b>${fmt(s.salary || p.salary || 0)} 万</b></span><span class="ar-term"><em>合同</em><b>${s.years || p.contractYears || 1} 年</b></span>`;
+    const source = isPromotion ? '青训梯队晋升一队' : isYouth ? '青训试训签约 · 梯队' : (s.fromName ? `自 ${s.fromName} 加盟` : '自由市场加盟');
+    const quote = isPromotion
+      ? '从青训营到一队更衣室，这一刻属于天赋与坚持'
+      : isYouth
+        ? '欢迎来到青训梯队，故事从今天正式开始'
+        : `新战袍已就绪，与 ${club} 一起奔赴下一座奖杯`;
+    const body = `<div class="ar-stage ${staticMode ? 'ar-static' : ''} ar-${type}">
+      <div class="ar-spotlight"></div>
+      <div class="ar-crest">${crest(S && S.clubId, 220)}</div>
+      <div class="ar-ring"></div>
+      <div class="ar-particles">${Array.from({ length: 16 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>
+      <div class="ar-frame">
+        <div class="ar-kicker">${icon('star', 13)} ${esc(club)} · ${s.year || ''} NEW ARRIVAL</div>
+        <div class="ar-cn">欢迎入队</div>
+        <div class="ar-portrait">${avatar(p, 90)}</div>
+        <div class="ar-welcome">${letters.map((ch) => `<span>${ch}</span>`).join('')}</div>
+        <div class="ar-name">${esc(s.name || p.name || '')}</div>
+        <div class="ar-sub">${esc(roleMeta.name)} · OVR ${s.ovr || p.ovr || 0} · ${s.age || p.age || 0} 岁${isYouth || isPromotion ? ` · 潜力 ${s.potential || p.potential || 0}` : ''}</div>
+        <div class="ar-terms">${termsHtml}</div>
+        <div class="ar-quote">${esc(quote)}</div>
+        <div class="ar-sign">${esc(source)} · 官宣加盟 ${esc(club)}</div>
+      </div>
+      <div class="ar-progress"><i></i></div>
+    </div>`;
+    return shell({
+      kicker: 'ARRIVAL VIDEO · 欢迎入队', title: 'Welcome', body,
+      bodyCls: 'arrival-body',
+      foot: `<span class="foot-hint">${icon('info', 14)} 官宣完成 · 动画结束自动关闭</span><button class="btn ghost sm" data-action="replayArrival">${icon('refresh', 14)} 重播</button><button class="btn primary sm" data-action="closeModal">${icon('check', 14)} 跳过</button>`
+    });
+  }
+
   /* ------------------------------ 离队致谢小动画（Thank You） ------------------------------ */
   function farewellModal(S, snap) {
     const s = snap || {};
@@ -2680,6 +2727,6 @@
   global.RiftModals = {
     shell, patchNotesSwitcher, onboardingModal, youthDetailModal, eventModal, eventOutcomeModal, lineupPickerModal, playerDetailModal, offerModal,
     confirmModal, scoutModal, simLabModal, teamInfoModal, regularEndModal, roundReadyModal, seasonSummaryModal,
-    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, patchNotes122Modal, patchNotes123Modal, patchNotes124Modal, reviewModal, reviewModulesHTML, promotionCeremonyModal, ldlLineupModal, ldlStandingsModal, ldlSeasonFinaleModal, ldlHonorsModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, renamePlayerModal, identityAuditModal, farewellModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
+    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, patchNotes122Modal, patchNotes123Modal, patchNotes124Modal, reviewModal, reviewModulesHTML, promotionCeremonyModal, ldlLineupModal, ldlStandingsModal, ldlSeasonFinaleModal, ldlHonorsModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, renamePlayerModal, identityAuditModal, arrivalModal, farewellModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
   };
 })(typeof window !== 'undefined' ? window : globalThis);

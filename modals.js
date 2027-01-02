@@ -1789,7 +1789,8 @@
       ['121', '1.2.1', 'openPatch121Notes'],
       ['122', '1.2.2', 'openPatch122Notes'],
       ['123', '1.2.3', 'openPatch123Notes'],
-      ['124', '1.2.4', 'openPatch124Notes']
+      ['124', '1.2.4', 'openPatch124Notes'],
+      ['125', '1.2.5', 'openPatch125Notes']
     ];
     return `<div class="pn-version-switch"><span>历届版本</span>${vers.map(([k, label, action]) =>
       `<button class="pn-ver-chip ${active === k ? 'active' : ''}" data-action="${action}">${label}</button>`).join('')}</div>`;
@@ -2239,6 +2240,65 @@
     return shell({ kicker: 'PATCH NOTES · V1.2.4', title: '1.2.4 复盘数据中心更新说明', body, bodyCls: 'patch-notes-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 前往数据中心</button>` });
   }
 
+  function patchNotes125Modal() {
+    const notes = [
+      {
+        en: 'WEEKLY GROWTH', icon: 'trend', tag: '一队成长',
+        title: '一队每周都有能力变化',
+        desc: '一队不再只看到四舍五入后的整数能力：每周训练都会结算两位小数的精确能力变化，并写进与二队同源的成长轨迹。',
+        bullets: ['周报「训练成果」显示每名选手的每周能力增量与属性变化', '一队选手详情新增「每周成长轨迹」，逐周回看能力走势', '伤员周照常休整不训练，体能与伤病逻辑保持原样']
+      },
+      {
+        en: 'THIRD TEAM', icon: 'shield', tag: '可选三队',
+        title: '三队预备队 · 青训纵深',
+        desc: '在青训基地 Lv.2 之后可选择性开设三队，用更低成本沉淀 15–18 岁的年轻苗子，形成「三队 → 二队 → 一队」完整梯队。',
+        bullets: ['260 万启动、45 万/周运营；可随时停用与免费恢复，名单与档案保留', '6 人名额、每 8 周一次球探试训，原创 ID 与真实名宿严格隔离', '每周与二队打内部对抗赛，达标苗子可选拔进二队并播放欢迎入队动画']
+      },
+      {
+        en: 'GROWTH PACE', icon: 'clock', tag: '慢速曲线',
+        title: '全队成长曲线整体放慢',
+        desc: '统一引入成长节奏系数，一队、二队、三队、LDL 加成、重点特训与休赛期成长同步放缓，让阵容沉淀更有分量。',
+        bullets: ['一队 ×0.58、二队 ×0.60、三队 ×0.42、休赛期 ×0.62、突破概率 ×0.55', '整数 OVR 跳变更克制，但每周精确能力波动依旧可见', '青训基地效能条同步显示当前成长节奏，数值口径透明']
+      },
+      {
+        en: 'LONG GAME', icon: 'star', tag: '长线体验',
+        title: '仪式感与存档兼容一并补齐',
+        desc: '三队签约、晋升与离队接入出入队动画；所有新字段随本地存档自动迁移，老档打开即可继续经营。',
+        bullets: ['旧存档自动补齐三队状态，不影响阵容、合同、战绩与历史', '欢迎入队与 Thank You 离队动画覆盖一队、二队、三队全部流转', '手机端三队面板、周报与成长轨迹完整适配，无横向溢出']
+      }
+    ];
+    const cards = notes.map((n, i) => `<article class="pn-card">
+      <div class="pn-card-top"><span class="pn-icon">${icon(n.icon, 18)}</span><span class="pn-en">${n.en}</span><span class="pn-badge">${n.tag}</span></div>
+      <h4><em>${String(i + 1).padStart(2, '0')}</em> ${n.title}</h4>
+      <p>${n.desc}</p>
+      <ul>${n.bullets.map((b) => `<li>${icon('check', 12)}<span>${b}</span></li>`).join('')}</ul>
+    </article>`).join('');
+    const body = `<div class="pn-body">
+      ${patchNotesSwitcher('125')}
+      <div class="pn-hero">
+        <div class="pn-hero-copy">
+          <span class="kicker">VERSION 1.2.5 · LONG GAME</span>
+          <h3>峡谷操盘手 <b>v1.2.5</b>「长线根基」</h3>
+          <p>冠军是一时的，梯队是一代代的。让每周成长看得见，让三队蓄水可选，把节奏放慢，把根基扎深。</p>
+          <div class="pn-hero-tags"><span>${icon('trend', 12)} 每周成长</span><span>${icon('shield', 12)} 可选三队</span><span>${icon('clock', 12)} 慢速曲线</span><span>${icon('star', 12)} 长线经营</span></div>
+        </div>
+        <div class="pn-version-seal"><span>RELEASE</span><strong>1.2.5</strong><small>ROOTS</small></div>
+      </div>
+      <div class="pn-grid">${cards}</div>
+      <div class="pn-core">
+        <div class="pn-core-head">${icon('shield', 15)}<strong>存档与玩法兼容</strong></div>
+        <div class="pn-core-items">
+          <span>旧存档自动补齐 thirdTeam 状态，无需清档，恢复三队不重复收费</span>
+          <span>直播、每局独立 BP、LDL 新秀舞台、数据中心与出入队动画全部保持原样</span>
+          <span>三队苗子走原创起名与真实身份隔离，绝不套用名宿 ID</span>
+          <span>纯静态零构建，双击 index.html 或在线页面均可运行</span>
+        </div>
+      </div>
+      <div class="pn-foot"><p>${icon('save', 13)} <b>存档兼容：</b>v1.2.5 沿用合并式迁移，新增三队与每周精确能力轨迹字段；既有存档读取后自动生效。</p></div>
+    </div>`;
+    return shell({ kicker: 'PATCH NOTES · V1.2.5', title: '1.2.5 长线根基更新说明', body, bodyCls: 'patch-notes-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 前往青训体系</button>` });
+  }
+
   function reviewModal(S, key, gameIdx) {
     const list = E.getReviewArchive(S);
     const m = list.find((x) => x.key === key) || list[0];
@@ -2287,6 +2347,7 @@
       <section><h4><span>13</span> 音效、语音解说与自定义语音包</h4><p>右上角「设置」可开启三类声音：① <strong>WebAudio 合成音效</strong>（纯代码生成，无需下载音频文件，GitHub Pages 与本地 file:// 均可用）；② <strong>TTS 语音解说</strong>（调用浏览器本地 speechSynthesis，支持切换普通话、粤语、英语等系统声音，可调语速/音调/音量；解说自动跳过低优先级节点避免落后于直播）；③ <strong>自定义语音包</strong>（为「一血、团战、大龙、龙魂远古龙、五杀、临场指挥、胜利、落败」8 个场景上传你自己的解说录音，优先于 TTS 播放）。录音只保存在你浏览器的 IndexedDB 本地库中，不上传任何服务器；你也可以直接把喜欢的英文/粤语/日语解说片段导入对应槽位。比赛直播顶栏有「音效」「解说」快捷开关，关闭比赛弹窗、跳过动画或进入结算页会自动停止所有声音。</p></section>
       <section><h4><span>14</span> Rust WASM 原生引擎与实战推演实验室</h4><p>正式比赛默认由使用 <strong>Rust 编写并编译为 WebAssembly（WASM）</strong>的原生模拟内核驱动：逐分钟对线经济、双向减员团战解算、小龙/龙魂/远古龙、虚空巢虫与先锋、大龙逼团与高地决胜团都在原生内核中以纯数值方式高速推进，再由界面层组装中文战报、BP 英雄与战术地图帧。WASM 二进制已内联在页面脚本中，因此双击本地文件（file://）或部署到 GitHub Pages 都能直接运行；若浏览器不支持 WebAssembly 或运行异常，会自动无缝回退到内置 JavaScript 引擎。战术页右上角或「赛前情报」弹窗中的<strong>「实战推演实验室」</strong>可利用原生批量蒙特卡洛能力，在几百毫秒内对比 5 套战术风格针对指定对手的数千个系列赛胜率、大比分与时长分布，并支持一键采用推荐战术。</p></section>
       <section><h4><span>15</span> 数据中心与复盘室（1.2.4）</h4><p>侧栏「数据中心」自动把常规赛、季后赛与国际赛的逐局战报归档为可分析的战术台账：系列赛 / 小局胜率、场均经济差、一血率、小龙控制率、胜负序列与逐局经济差走势；「选手表现」按场均评分汇总 KDA、伤害、经济与常用英雄；「BP 偏好」统计高频选用（含胜率）与禁用。点任一「进入复盘」打开赛后复盘室，可看我方视角的经济差曲线、三阶段评分、关键转折点、BP 对位，并写下随存档保存的教练笔记。跨赛季时自动归档上一赛季战报，纯只读统计，不影响比赛结果。</p></section>
+      <section><h4><span>17</span> 每周成长与可选三队（1.2.5）</h4><p>一队每周训练都会结算两位小数的精确能力变化并写入选手档案「每周成长轨迹」，周报同步显示全队能力增量；全队成长节奏统一放慢（一队 ×0.58、二队 ×0.60、三队 ×0.42、休赛期 ×0.62、突破概率 ×0.55），让长期培养更有分量。青训基地 Lv.2 后可选择性开设<b>三队（预备队）</b>：260 万启动、45 万/周运营，6 人名额接收 15–18 岁原创苗子，每 8 周一次球探试训，每周与二队打内部对抗赛；能力 ≥58 且满 16 岁可选拔进二队，达标后再晋升一队。三队可随时停用并免费恢复，名单与档案保留；签约、晋升与离队都会触发欢迎入队 / Thank You 动画，旧存档自动兼容。</p></section>
       <section><h4><span>16</span> 三大国际赛与拳头「冠军定制削弱」蓝贴</h4><p>只有全球先锋赛（First Stand，2025 年起）、季中冠军赛（MSI）与全球总决赛（S 赛）三大国际赛冠军夺冠后，拳头平衡团队才会发布定制削弱蓝贴（2020 MSC 季中杯等特殊赛事不触发）。同一时间只生效最新一份主补丁，旧蓝贴自动归档。蓝贴包含双层机制：① 英雄本体削弱（全服生效）：点名冠军五人首发最招牌的 5 个英雄直接削弱本体数值——所有队伍只要选手英雄池里带有这些英雄，都会按其在池内的排位权重承受实战惩罚，BP 中选出被削英雄时阵容收益也同步下降，同时各队在 BP 阶段会优先避开这些版本陷阱英雄；② 被削冠军专属针对：冠军队因五人本命被点名吃满英雄削弱，还额外承受「冠军研究针对」，若继续使用夺冠战术风格（非均衡）再吃「夺冠体系针对」。惩罚随联赛周数线性消退；S 赛蓝贴在休赛期蓄力，新赛季第 1 周满威力生效。若我方夺冠被削：① 前往「训练与战术」切换非被针对战术，立即免疫体系针对；② 启用不含被削英雄的替补/轮换调整英雄池；③ 在蓝贴或大厅点击「版本适应特训」（250 万资金，每份蓝贴限一次）将剩余影响周期压缩至 45% 并提升全队士气。国际赛大厅与「荣誉室」可随时回看历届蓝贴。</p></section>
     </div>`;
     return shell({ kicker: 'HOW TO PLAY', title: '玩法说明', body, bodyCls: 'help-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 明白了</button>` });
@@ -2730,6 +2791,6 @@
   global.RiftModals = {
     shell, patchNotesSwitcher, onboardingModal, youthDetailModal, eventModal, eventOutcomeModal, lineupPickerModal, playerDetailModal, offerModal,
     confirmModal, scoutModal, simLabModal, teamInfoModal, regularEndModal, roundReadyModal, seasonSummaryModal,
-    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, patchNotes122Modal, patchNotes123Modal, patchNotes124Modal, reviewModal, reviewModulesHTML, promotionCeremonyModal, ldlLineupModal, ldlStandingsModal, ldlSeasonFinaleModal, ldlHonorsModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, renamePlayerModal, identityAuditModal, arrivalModal, farewellModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
+    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, patchNotes122Modal, patchNotes123Modal, patchNotes124Modal, patchNotes125Modal, reviewModal, reviewModulesHTML, promotionCeremonyModal, ldlLineupModal, ldlStandingsModal, ldlSeasonFinaleModal, ldlHonorsModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, renamePlayerModal, identityAuditModal, arrivalModal, farewellModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
   };
 })(typeof window !== 'undefined' ? window : globalThis);

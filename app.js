@@ -2410,6 +2410,7 @@
       toast(val.trim() ? '教练复盘笔记已保存。' : '已清空本场复盘笔记。', 'success');
     },
     openPatch124Notes() { openModal(M.patchNotes124Modal(), { size: 'xl', cls: 'patch-notes-dialog rv-patch124-dialog' }); },
+    openPatch125Notes() { openModal(M.patchNotes125Modal(), { size: 'xl', cls: 'patch-notes-dialog rv-patch125-dialog' }); },
 
     // 存档身份体检与选手 ID 纠正
     openIdentityAudit(el) {

@@ -273,7 +273,7 @@
         <div class="start-top-right">
           <span class="season-pill"><i></i> ${isCustom ? league.name + ' CREATE-A-CLUB' : 'LPL CLUB MANAGER'} · ${startYear} 赛季</span>
           <button class="btn ghost sm" data-action="openSettings">${icon('settings', 15)} 设置</button>
-          <button class="btn ghost sm" data-action="openPatch124Notes">${icon('star', 15)} 1.2.4 更新公告<i class="pn-new-dot">NEW</i></button>
+          <button class="btn ghost sm" data-action="openPatch125Notes">${icon('star', 15)} 1.2.5 更新公告<i class="pn-new-dot">NEW</i></button>
           <button class="btn ghost sm" data-action="openHelp">${icon('book', 15)} 玩法说明</button>
           <button class="btn ghost sm" data-action="openSaves">${icon('save', 15)} 存档管理</button>
         </div>
@@ -417,7 +417,7 @@
       <div class="side-foot">
         <button data-action="openSaves">${icon('save', 15)} 存档 / 读档</button>
         <button data-action="openSettings">${icon('settings', 15)} 游戏设置</button>
-        <button data-action="openPatch124Notes">${icon('star', 15)} 1.2.4 更新公告<i class="pn-new-dot">NEW</i></button>
+        <button data-action="openPatch125Notes">${icon('star', 15)} 1.2.5 更新公告<i class="pn-new-dot">NEW</i></button>
         <button data-action="openHelp">${icon('book', 15)} 玩法说明</button>
         <button data-action="newGameConfirm">${icon('refresh', 15)} 重新开始</button>
       </div>
@@ -436,7 +436,7 @@
       <div class="tb-right">
         <div class="tb-stat"><span>可用资金</span><b class="${S.cash < 0 ? 'neg' : ''}">${fmt(S.cash)} 万</b></div>
         <div class="tb-stat tb-hide-md"><span>董事会</span><b class="mood-${mood.tone}">${Math.round(S.boardConfidence)}%</b></div>
-        <button class="icon-btn tb-icon" data-action="openPatch124Notes" title="1.2.4 版本更新" aria-label="1.2.4 版本更新">${icon('star', 18)}</button>
+        <button class="icon-btn tb-icon" data-action="openPatch125Notes" title="1.2.5 版本更新" aria-label="1.2.5 版本更新">${icon('star', 18)}</button>
         <button class="icon-btn tb-icon" data-action="openSettings" title="游戏设置" aria-label="游戏设置">${icon('settings', 18)}</button>
         <button class="icon-btn tb-icon" data-action="openSaves" title="存档 / 读档" aria-label="存档 / 读档">${icon('save', 18)}</button>
         <button class="btn primary cta ${cta.busy ? 'is-busy' : ''}" data-action="advance" ${cta.busy || ui.busy ? 'disabled' : ''}>
@@ -1791,7 +1791,7 @@
           </div>
           <div class="ya-hero-actions">
             <button class="btn primary sm" data-action="scoutYouth" ${info.canScout ? '' : 'disabled'}>${icon('search', 15)} ${info.canScout ? `发起球探招募 · ${fmt(info.scoutCost)} 万` : `球探休整中 · ${info.scoutRemain} 周后`}</button>
-            <button class="btn ghost sm" data-action="openPatch124Notes">${icon('star', 14)} 1.2.4 更新说明<i class="pn-new-dot">NEW</i></button>
+            <button class="btn ghost sm" data-action="openPatch125Notes">${icon('star', 14)} 1.2.5 更新说明<i class="pn-new-dot">NEW</i></button>
             <button class="btn ghost sm" data-action="openHelp">${icon('book', 14)} 玩法说明</button>
           </div>
         </div>
@@ -3017,7 +3017,7 @@
     return `<div class="view analytics rv-root">
       <div class="an-hero">
         <div class="an-hero-copy"><span class="kicker">REVIEW LAB · v1.2.4</span><h2>数据中心与赛后复盘</h2><p>每一局的经济曲线、阶段运营、选手评分与 BP 选择都会自动沉淀，帮你从比分之外看清胜负的原因。</p></div>
-        <div class="an-hero-actions"><button class="btn sm ghost" data-action="openIdentityAudit">${icon('shield', 14)} 存档体检${E.hasCorruptedPlayoffs && E.hasCorruptedPlayoffs(S) ? '<i class="pn-new-dot">!</i>' : ''}</button><button class="btn sm ghost" data-action="openPatch124Notes">${icon('star', 14)} 1.2.4 更新说明<i class="pn-new-dot">NEW</i></button>${A.reports.length ? `<button class="btn sm primary" data-action="openGameReview" data-key="${esc(A.reports[0].key)}">${icon('play', 14)} 复盘最近一场</button>` : ''}</div>
+        <div class="an-hero-actions"><button class="btn sm ghost" data-action="openIdentityAudit">${icon('shield', 14)} 存档体检${E.hasCorruptedPlayoffs && E.hasCorruptedPlayoffs(S) ? '<i class="pn-new-dot">!</i>' : ''}</button><button class="btn sm ghost" data-action="openPatch125Notes">${icon('star', 14)} 1.2.5 更新说明<i class="pn-new-dot">NEW</i></button>${A.reports.length ? `<button class="btn sm primary" data-action="openGameReview" data-key="${esc(A.reports[0].key)}">${icon('play', 14)} 复盘最近一场</button>` : ''}</div>
       </div>
       <div class="an-toolbar"><div class="an-tabs">${tabs}</div><div class="an-seasons">${seasonChips}</div></div>
       <div class="an-tiles">${tiles}</div>

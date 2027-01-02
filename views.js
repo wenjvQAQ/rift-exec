@@ -2952,7 +2952,7 @@
     return `<div class="view analytics rv-root">
       <div class="an-hero">
         <div class="an-hero-copy"><span class="kicker">REVIEW LAB · v1.2.4</span><h2>数据中心与赛后复盘</h2><p>每一局的经济曲线、阶段运营、选手评分与 BP 选择都会自动沉淀，帮你从比分之外看清胜负的原因。</p></div>
-        <div class="an-hero-actions"><button class="btn sm ghost" data-action="openPatch124Notes">${icon('star', 14)} 1.2.4 更新说明<i class="pn-new-dot">NEW</i></button>${A.reports.length ? `<button class="btn sm primary" data-action="openGameReview" data-key="${esc(A.reports[0].key)}">${icon('play', 14)} 复盘最近一场</button>` : ''}</div>
+        <div class="an-hero-actions"><button class="btn sm ghost" data-action="openIdentityAudit">${icon('shield', 14)} 存档体检</button><button class="btn sm ghost" data-action="openPatch124Notes">${icon('star', 14)} 1.2.4 更新说明<i class="pn-new-dot">NEW</i></button>${A.reports.length ? `<button class="btn sm primary" data-action="openGameReview" data-key="${esc(A.reports[0].key)}">${icon('play', 14)} 复盘最近一场</button>` : ''}</div>
       </div>
       <div class="an-toolbar"><div class="an-tabs">${tabs}</div><div class="an-seasons">${seasonChips}</div></div>
       <div class="an-tiles">${tiles}</div>

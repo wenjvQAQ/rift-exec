@@ -251,6 +251,26 @@
     (state.freeAgents || []).forEach((p) => applyOrigin(p, y));
   }
 
+  // 清除选手身上按真实姓名派生出的史实数据，仅保留本存档打出的游戏内荣誉
+  function cleanFictionalData(p) {
+    if (!p) return;
+    delete p.realCareer;
+    delete p.bio;
+    p.honors = (p.honors || []).filter((h) => h && h.inGame);
+    p.titles = p.honors.filter((h) => h.type === 'league' || h.type === 'worlds' || h.type === 'msi' || h.type === 'firststand').length;
+    const pool = CHAMPIONS[p.role] || CHAMPIONS.MID || [];
+    let h = 2166136261;
+    const s = String(p.id || p.name);
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    const arr = pool.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+      h = (Math.imul(h ^ (h >>> 13), 1274126177) >>> 0);
+      const j = h % (i + 1); const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+    }
+    if (arr.length) p.champs = arr.slice(0, 4);
+    p.realKey = null;
+  }
+
   // 旧存档一次性身份归位：仅用权威真实名录判定旧存档中哪些 ID 属于真实历史选手，
   // 其余一律标记为原创选手；原创选手若顶着真实名宿 ID，则换成原创 ID 并清除按姓名派生的真实荣誉与履历。
   // 运行时一律读取 p.real / p.realKey，不再凭显示名字符串推断身份。
@@ -296,23 +316,7 @@
     for (let i = 0; i < seedStr.length; i++) { seed ^= seedStr.charCodeAt(i); seed = Math.imul(seed, 16777619); }
     const rng = () => { seed = (Math.imul(seed ^ (seed >>> 13), 1274126177) >>> 0); return (seed % 100000) / 100000; };
 
-    const cleanFictional = (p) => {
-      delete p.realCareer;
-      delete p.bio;
-      p.honors = (p.honors || []).filter((h) => h && h.inGame);
-      p.titles = p.honors.filter((h) => h.type === 'league' || h.type === 'worlds' || h.type === 'msi' || h.type === 'firststand').length;
-      const pool = CHAMPIONS[p.role] || CHAMPIONS.MID || [];
-      let h = 2166136261;
-      const s = String(p.id || p.name);
-      for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-      const arr = pool.slice();
-      for (let i = arr.length - 1; i > 0; i--) {
-        h = (Math.imul(h ^ (h >>> 13), 1274126177) >>> 0);
-        const j = h % (i + 1); const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
-      }
-      if (arr.length) p.champs = arr.slice(0, 4);
-      p.realKey = null;
-    };
+    const cleanFictional = cleanFictionalData;
 
     let classified = 0, renamed = 0;
     all.forEach(({ p, source }) => {
@@ -435,10 +439,13 @@
 
   function collectUsedNames(state) {
     const used = new Set();
-    Object.values(state.rosters || {}).forEach((roster) => roster.forEach((p) => used.add(p.name)));
-    (state.freeAgents || []).forEach((p) => used.add(p.name));
-    (state.youthSquad || []).forEach((p) => used.add(p.name));
-    if (state.youthIntake) state.youthIntake.candidates.forEach((p) => used.add(p.name));
+    const add = (p) => { if (p && p.name) used.add(p.name); };
+    Object.values(state.rosters || {}).forEach((roster) => (roster || []).forEach(add));
+    (state.freeAgents || []).forEach(add);
+    (state.youthSquad || []).forEach(add);
+    if (state.youthIntake) (state.youthIntake.candidates || []).forEach(add);
+    if (state.intlLive && state.intlLive.rosters) Object.values(state.intlLive.rosters).forEach((r) => (r || []).forEach(add));
+    if (state.academy && state.academy.ldl && Array.isArray(state.academy.ldl.lineup)) state.academy.ldl.lineup.forEach(add);
     return used;
   }
 
@@ -6830,6 +6837,137 @@
     return { ok: true, old, name, message: `${old} 已更名为 ${name}。` };
   }
 
+  /* ==================== 存档身份体检与人工纠正 ====================
+     旧存档里玩家可能自定义过撞名 ID（如把原创选手命名成 Chovy），
+     迁移按名字归位后会误挂真实履历。这里提供按内部 id 的显式纠正与去重，
+     全程不改 p.id，因此合同、首发、战绩与新闻引用都不会断。 */
+  function playerPools(state) {
+    const teamName = (tid) => {
+      const t = (state.teams || []).find((x) => x.id === tid);
+      return t ? t.name : tid;
+    };
+    const pools = [];
+    Object.keys(state.rosters || {}).forEach((tid) => pools.push({ arr: state.rosters[tid] || [], source: 'roster', label: teamName(tid), teamId: tid }));
+    pools.push({ arr: state.freeAgents || [], source: 'free', label: '自由市场' });
+    pools.push({ arr: state.youthSquad || [], source: 'youth', label: '青训梯队' });
+    if (state.youthIntake && state.youthIntake.candidates) pools.push({ arr: state.youthIntake.candidates, source: 'youth', label: '试训名单' });
+    if (state.intlLive && state.intlLive.rosters) Object.keys(state.intlLive.rosters).forEach((tid) => pools.push({ arr: state.intlLive.rosters[tid] || [], source: 'intl', label: '国际赛·' + teamName(tid) }));
+    if (state.academy && state.academy.ldl && Array.isArray(state.academy.ldl.lineup)) pools.push({ arr: state.academy.ldl.lineup, source: 'youth', label: 'LDL 分部' });
+    return pools;
+  }
+  function allStatePlayers(state) {
+    const out = [];
+    playerPools(state).forEach(({ arr, source, label }) => (arr || []).forEach((p) => {
+      if (p && p.id && p.name) out.push({ p, source, label });
+    }));
+    return out;
+  }
+  function auditPlayerIdentities(state) {
+    if (!state) return { total: 0, duplicates: [], suspected: [], blockedOriginals: [] };
+    const all = allStatePlayers(state);
+    const blocked = RD.realIdBlocklist ? RD.realIdBlocklist() : new Set();
+    const byName = {};
+    all.forEach((x) => {
+      const k = String(x.p.name).toLowerCase();
+      (byName[k] = byName[k] || []).push(x);
+    });
+    const brief = ({ p, source, label }) => ({
+      id: p.id, name: p.name, real: p.real, realKey: p.realKey || null,
+      source, label, ovr: p.ovr, role: p.role, nat: p.nat
+    });
+    const duplicates = Object.keys(byName).filter((k) => byName[k].length > 1)
+      .map((k) => ({ name: byName[k][0].p.name, players: byName[k].map(brief) }));
+    // 非历史联赛阵容里命中真实名录却被标成真实选手：可能是玩家自定义命名被误判
+    const suspected = all.filter(({ p, source }) => source !== 'roster' && p.real === true && blocked.has(String(p.name).toLowerCase()))
+      .map(brief);
+    // 原创选手顶着真实名宿 ID（不挂履历，但显示上会混淆）
+    const blockedOriginals = all.filter(({ p }) => p.real === false && blocked.has(String(p.name).toLowerCase()))
+      .map(brief);
+    return { total: all.length, duplicates, suspected, blockedOriginals };
+  }
+  function setPlayerRealFlag(state, pid, real, opts) {
+    if (!state) return { ok: false, message: '存档无效。' };
+    const found = allStatePlayers(state).find((x) => x.p.id === pid);
+    if (!found) return { ok: false, message: '未找到该选手。' };
+    const p = found.p;
+    if (real) {
+      const L = lore();
+      const key = (opts && opts.realKey) || (L && L.canon ? L.canon(p.name) : p.name);
+      if (!L || !L.get(key)) return { ok: false, message: `「${p.name}」不在真实选手名录中，无法恢复史实身份。` };
+      p.real = true;
+      p.realKey = key;
+      p.honors = (p.honors || []).filter((h) => h && h.inGame);
+      delete p.realCareer;
+      L.applyToPlayer(p, state.year || ERA_YEAR);
+      if (opts && opts.nat) p.nat = opts.nat;
+      applyOrigin(p, state.year || ERA_YEAR);
+      return { ok: true, name: p.name, realKey: key, message: `${p.name} 已恢复为史实选手，真实生涯与荣誉已重新载入。` };
+    }
+    p.real = false;
+    p.realKey = null;
+    cleanFictionalData(p);
+    if (opts && opts.nat) p.nat = opts.nat;
+    applyOrigin(p, state.year || ERA_YEAR);
+    return { ok: true, name: p.name, message: `${p.name} 已标记为原创选手，史实履历与冠军荣誉已清除，显示 ID 保留。` };
+  }
+  // 真实选手改显示名保留 realKey（史实身份不丢）；原创选手改名禁止使用历史真实 ID
+  function renamePlayer(state, pid, newName, opts) {
+    if (!state) return { ok: false, message: '存档无效。' };
+    const found = allStatePlayers(state).find((x) => x.p.id === pid);
+    if (!found) return { ok: false, message: '未找到该选手。' };
+    const p = found.p;
+    const name = String(newName || '').trim();
+    if (!name) return { ok: false, message: '请输入新的选手 ID。' };
+    if (name.length > 14) return { ok: false, message: '选手 ID 最多 14 个字符。' };
+    if (name === p.name) return { ok: false, message: '新 ID 与当前 ID 相同。' };
+    const used = collectUsedNames(state);
+    used.delete(p.name);
+    if (used.has(name)) return { ok: false, message: `ID「${name}」已被存档内其他选手占用。` };
+    const keepReal = p.real === true && !(opts && opts.forceOriginal);
+    const blocked = RD.realIdBlocklist ? RD.realIdBlocklist() : new Set();
+    if (!keepReal && blocked.has(name.toLowerCase()))
+      return { ok: false, message: `ID「${name}」属于历史真实选手，原创选手请使用原创 ID。` };
+    const old = p.name;
+    p.name = name;
+    if (!keepReal) { p.real = false; p.realKey = null; cleanFictionalData(p); }
+    addNews(state, found.source === 'youth' ? 'youth' : 'contract',
+      found.source === 'youth' ? `【梯队更名】青训选手 ${old} 更名为 ${name}，将以新 ID 出战。` : `【选手更名】${old} 更名为 ${name}。`);
+    return { ok: true, old, name, real: p.real, message: `${old} 已更名为 ${name}。` };
+  }
+  // 一键处理重名：保留史实身份 / 历史阵容 / OVR 更高者，其余分配原创 ID 并解除真实身份
+  function fixDuplicateIdentities(state) {
+    if (!state) return { ok: false, renamed: [] };
+    const audit = auditPlayerIdentities(state);
+    const renamed = [];
+    const all = allStatePlayers(state);
+    const blocked = RD.realIdBlocklist ? RD.realIdBlocklist() : new Set();
+    audit.duplicates.forEach((group) => {
+      const rank = (x) => (x.real === true ? 100 : 0) + (x.source === 'roster' ? 10 : 0) + (x.ovr || 0) / 100;
+      const sorted = group.players.slice().sort((a, b) => rank(b) - rank(a));
+      const used = collectUsedNames(state);
+      sorted.slice(1).forEach((x) => {
+        const found = all.find((y) => y.p.id === x.id);
+        if (!found) return;
+        const p = found.p;
+        p.real = false;
+        p.realKey = null;
+        cleanFictionalData(p);
+        used.delete(p.name);
+        let fresh = makeHandle(Math.random, used, { nat: 'CN' });
+        if (!fresh || blocked.has(String(fresh).toLowerCase())) {
+          fresh = `Rift${String(p.id || '').replace(/[^a-zA-Z0-9]/g, '').slice(-6)}`;
+          used.add(fresh);
+        }
+        const old = p.name;
+        p.name = fresh;
+        applyOrigin(p, state.year || ERA_YEAR);
+        renamed.push({ id: p.id, old, name: fresh, source: found.source, label: found.label });
+      });
+    });
+    if (renamed.length) addNews(state, 'contract', `【存档体检】已为 ${renamed.length} 名重名选手分配原创 ID：${renamed.map((x) => `${x.old}→${x.name}`).join('、')}。`);
+    return { ok: true, renamed };
+  }
+
   function releaseYouth(state, playerId) {
     const idx = (state.youthSquad || []).findIndex((x) => x.id === playerId);
     if (idx < 0) return { ok: false, message: '青训选手不存在。' };
@@ -9895,7 +10033,7 @@
     recordIntlUserSeries, quickSimIntlMatch, advanceIntlAI, simIntlStage, simRestOfIntl, finalizeIntlTournament,
     finishSeasonQuickly, intlUserEliminated,
     getBalancePatchList, getBalancePatchById, isBalancePatchActive, getPatchImpactForTeam, getActiveBalancePatchInfo, applyPatchBootcamp, PATCH_BOOTCAMP_COST,
-    applyOrigin, applyOriginsToAll, migratePlayerIdentities, ensureKoreanFreeAgents, krImportTargetForYear,
+    applyOrigin, applyOriginsToAll, migratePlayerIdentities, auditPlayerIdentities, setPlayerRealFlag, renamePlayer, fixDuplicateIdentities, playerPools, allStatePlayers, ensureKoreanFreeAgents, krImportTargetForYear,
     // 俱乐部辅助
     getBoardMood, getRosterSummary, getSquadRadar, getSquadDiagnosis, computeFinancesProjection,
     // v1.2.4 复盘数据中心

@@ -132,6 +132,74 @@
     });
   }
 
+  /* ------------------------------ 存档身份体检与选手 ID 管理 ------------------------------ */
+  function renamePlayerModal(S, pid) {
+    const found = (E.allStatePlayers ? E.allStatePlayers(S) : []).find((x) => x.p.id === pid);
+    const p = found && found.p;
+    if (!p) return '';
+    const real = p.real === true;
+    const body = `<div class="rename-youth">
+      <div class="ry-hero">${avatar(p, 56)}<div><span class="kicker">PLAYER ID</span><h3>${esc(p.name)}</h3><p>${D.ROLE_META[p.role].name} · ${p.age} 岁 · OVR ${p.ovr} · ${real ? '史实选手（改显示名不改真实身份）' : '原创选手'}</p></div></div>
+      <label class="cf-field"><span>新的选手 ID <i>*</i></span><input id="playerRenameInput" maxlength="14" autocomplete="off" value="${esc(p.name)}" placeholder="输入原创 ID" /></label>
+      <p class="modal-note">${icon('info', 14)} ${real ? '史实选手修改显示 ID 会保留真实身份与荣誉；若想彻底清除真实履历，请先在选手详情点「解除真实身份」。' : '原创选手不能使用历史真实选手 ID，也不能与存档内其他选手重名。'} 内部编号不变，合同与战绩引用不受影响。</p>
+    </div>`;
+    return shell({
+      kicker: 'IDENTITY CONTROL', title: '修改选手 ID', body,
+      foot: `<button class="btn ghost" data-action="closeModal">取消</button><button class="btn primary" data-action="doRenamePlayer" data-pid="${p.id}">${icon('check', 15)} 确认修改</button>`
+    });
+  }
+
+  function identityRowHTML(x, action, label) {
+    return `<div class="ia-row">
+      <div class="ia-who"><strong>${esc(x.name || '')}</strong><small>${esc(x.label || '')} · ${esc(D.ROLE_META[x.role] ? D.ROLE_META[x.role].name : x.role || '')} · OVR ${x.ovr || '—'}${x.real === true ? ` · 史实${x.realKey ? '(' + esc(x.realKey) + ')' : ''}` : ' · 原创'}</small></div>
+      <div class="ia-actions">
+        ${action === 'clear' ? `<button class="btn ghost sm" data-action="clearPlayerReal" data-pid="${esc(x.id)}">解除真实身份（保留 ID）</button>` : ''}
+        ${action === 'rename' ? `<button class="btn ghost sm" data-action="openRenamePlayer" data-pid="${esc(x.id)}">改原创 ID</button>` : ''}
+        <button class="btn ghost sm" data-action="playerDetail" data-pid="${esc(x.id)}" data-name="${esc(x.name || '')}">查看档案</button>
+        <span class="ia-tag">${esc(label)}</span>
+      </div>
+    </div>`;
+  }
+
+  function identityAuditModal(S, query) {
+    if (!S || !E.auditPlayerIdentities) return '';
+    const a = E.auditPlayerIdentities(S);
+    const q = String(query || '').trim().toLowerCase();
+    const matches = q ? (E.allStatePlayers(S) || []).filter((x) => String(x.p.name).toLowerCase().includes(q) || String(x.p.realKey || '').toLowerCase().includes(q)).slice(0, 30) : [];
+    const clean = !a.duplicates.length && !a.suspected.length && !a.blockedOriginals.length;
+    const body = `<div class="identity-audit">
+      <div class="ia-summary">
+        <div><b>${a.total}</b><span>存档选手总数</span></div>
+        <div><b class="${a.duplicates.length ? 'warn' : ''}">${a.duplicates.length}</b><span>重名组合</span></div>
+        <div><b class="${a.suspected.length ? 'warn' : ''}">${a.suspected.length}</b><span>疑似误判真实</span></div>
+        <div><b>${a.blockedOriginals.length}</b><span>原创撞名宿 ID</span></div>
+      </div>
+      <p class="modal-note">${icon('info', 14)} 重名去重会保留史实身份 / 历史联赛阵容 / OVR 更高者，其余自动分配原创 ID 并清除真实履历；内部编号不变，合同、首发与战绩引用全部保留。</p>
+      ${a.duplicates.length ? `<div class="ia-block">
+        <div class="ia-block-head"><strong>重名选手</strong><button class="btn primary sm" data-action="fixDuplicateIds">${icon('check', 14)} 一键去重（${a.duplicates.length} 组）</button></div>
+        ${a.duplicates.map((g) => `<div class="ia-group"><div class="ia-group-title">「${esc(g.name)}」 × ${g.players.length}</div>${g.players.map((x) => identityRowHTML(x, x.real === true ? 'detail' : 'rename', x.source === 'roster' ? '联赛阵容' : '非阵容')).join('')}</div>`).join('')}
+      </div>` : ''}
+      ${a.suspected.length ? `<div class="ia-block">
+        <div class="ia-block-head"><strong>疑似把自定义命名识别成真实选手</strong></div>
+        ${a.suspected.map((x) => identityRowHTML(x, 'clear', x.label)).join('')}
+      </div>` : ''}
+      ${a.blockedOriginals.length ? `<div class="ia-block">
+        <div class="ia-block-head"><strong>原创选手顶着历史真实 ID（仅显示，未挂真实履历）</strong></div>
+        ${a.blockedOriginals.slice(0, 40).map((x) => identityRowHTML(x, 'rename', x.label)).join('')}
+      </div>` : ''}
+      ${clean && !q ? `<div class="empty-inline">${icon('check', 15)} 未发现重名或身份误判，存档身份状态正常。</div>` : ''}
+      <div class="ia-block ia-find">
+        <div class="ia-block-head"><strong>按 ID 查找任意选手并纠正身份</strong></div>
+        <div class="ia-search"><input id="auditSearchInput" maxlength="20" autocomplete="off" placeholder="输入选手 ID，如 Chovy / 姿态" value="${esc(query || '')}" /><button class="btn ghost sm" data-action="auditSearch">${icon('search', 14)} 查找</button></div>
+        ${q ? (matches.length ? matches.map((x) => identityRowHTML({ id: x.p.id, name: x.p.name, real: x.p.real, realKey: x.p.realKey, role: x.p.role, ovr: x.p.ovr, label: x.label }, x.p.real === true ? 'clear' : 'rename', x.label)).join('') : `<div class="empty-inline">没有找到包含「${esc(query)}」的选手。</div>`) : ''}
+      </div>
+    </div>`;
+    return shell({
+      kicker: 'SAVE IDENTITY AUDIT', title: '存档体检 · 选手身份与 ID', body,
+      foot: `<span class="foot-hint">${icon('info', 14)} 所有纠正都按内部编号执行，不会打断存档进度</span><button class="btn ghost" data-action="closeModal">关闭</button>`
+    });
+  }
+
   /* ------------------------------ 随机事件 ------------------------------ */
   function eventModal(pending, S) {
     const ev = E.getEventById(pending.eventId);
@@ -418,6 +486,25 @@
     </div>`;
   }
 
+  function identityPanelHTML(S, p) {
+    if (!p || !p.id) return '';
+    const real = p.real === true;
+    const badge = real
+      ? '<span class="id-badge real">史实选手 · 依据真实生涯</span>'
+      : '<span class="id-badge original">原创选手 · 仅本存档履历</span>';
+    const hint = real
+      ? '如果这位选手其实是你自己命名或青训培养的原创选手，可一键解除真实身份：保留当前 ID，清除史实冠军、生涯时间线与简介。'
+      : '原创选手不会继承真实选手的冠军与履历；可随时修改显示 ID（不可使用历史真实选手 ID）。';
+    return `<div class="pd-box id-manage-box">
+      <div class="pd-box-head"><span>${icon('shield', 15)} 身份与 ID 管理</span>${badge}</div>
+      <p class="pd-note">${hint}</p>
+      <div class="id-manage-actions">
+        <button class="btn ghost sm" data-action="openRenamePlayer" data-pid="${esc(p.id)}">${icon('refresh', 14)} 修改选手 ID</button>
+        ${real ? `<button class="btn ghost sm danger" data-action="clearPlayerReal" data-pid="${esc(p.id)}">${icon('shield', 14)} 解除真实身份（保留 ID）</button>` : ''}
+      </div>
+    </div>`;
+  }
+
   function playerDetailModal(S, pid, name) {
     const found = findPlayerAnywhere(S, pid, name);
     const p = found.p;
@@ -454,6 +541,7 @@
           </div>
         </div>
         ${loreBox}
+        ${identityPanelHTML(S, p)}
         <div class="pd-grid">
           <div class="pd-col">
             <div class="pd-box"><div class="pd-box-head"><span>能力属性</span><small>综合能力 ${p.ovr} · 潜力上限 ${p.potential}</small></div><div class="pd-attrs">${attrs}</div></div>
@@ -599,6 +687,7 @@
             ${careerTimelineHTML(S, loreKey, S ? year : null, !loreKey)}
             ${gameCareerHTML(S, p)}
           </div>
+          ${identityPanelHTML(S, p)}
         </div>
       </div>`;
     const foot = `<span class="foot-hint">${icon('info', 14)} 真实选手可查看史实生涯与荣誉；原创选手仅展示本存档履历</span>${offerBtn}<button class="btn ghost" data-action="closeModal">关闭</button>`;
@@ -2552,6 +2641,6 @@
   global.RiftModals = {
     shell, patchNotesSwitcher, onboardingModal, youthDetailModal, eventModal, eventOutcomeModal, lineupPickerModal, playerDetailModal, offerModal,
     confirmModal, scoutModal, simLabModal, teamInfoModal, regularEndModal, roundReadyModal, seasonSummaryModal,
-    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, patchNotes122Modal, patchNotes123Modal, patchNotes124Modal, reviewModal, reviewModulesHTML, promotionCeremonyModal, ldlLineupModal, ldlStandingsModal, ldlSeasonFinaleModal, ldlHonorsModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
+    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, patchNotes122Modal, patchNotes123Modal, patchNotes124Modal, reviewModal, reviewModulesHTML, promotionCeremonyModal, ldlLineupModal, ldlStandingsModal, ldlSeasonFinaleModal, ldlHonorsModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, renamePlayerModal, identityAuditModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
   };
 })(typeof window !== 'undefined' ? window : globalThis);

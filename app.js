@@ -2303,6 +2303,52 @@
     },
     openPatch124Notes() { openModal(M.patchNotes124Modal(), { size: 'xl', cls: 'patch-notes-dialog rv-patch124-dialog' }); },
 
+    // 存档身份体检与选手 ID 纠正
+    openIdentityAudit(el) {
+      if (!S) return;
+      openModal(M.identityAuditModal(S, el && el.dataset && el.dataset.query ? el.dataset.query : ui.auditQuery || ''), { size: 'xl', cls: 'identity-audit-dialog' });
+    },
+    auditSearch() {
+      const inp = document.getElementById('auditSearchInput');
+      ui.auditQuery = inp ? inp.value : '';
+      actions.openIdentityAudit({ dataset: { query: ui.auditQuery } });
+    },
+    fixDuplicateIds() {
+      if (!S) return;
+      const res = E.fixDuplicateIdentities(S);
+      autosave(); render();
+      if (!res.ok || !res.renamed.length) { toast('没有需要去重的重名选手。', 'info'); return; }
+      ui.auditQuery = '';
+      actions.openIdentityAudit();
+      toast(`已为 ${res.renamed.length} 名重名选手分配原创 ID，史实履历与合同引用均已保留。`, 'success');
+    },
+    clearPlayerReal(el) {
+      if (!S || !el.dataset.pid) return;
+      const fromAudit = !!document.querySelector('.identity-audit-dialog');
+      const res = E.setPlayerRealFlag(S, el.dataset.pid, false);
+      if (!res.ok) { toast(res.message, 'error'); return; }
+      autosave(); render();
+      if (fromAudit) actions.openIdentityAudit();
+      else openModal(M.playerDetailModal(S, el.dataset.pid, res.name), { size: 'xl', cls: 'player-modal' });
+      toast(res.message, 'success');
+    },
+    openRenamePlayer(el) {
+      if (!S || !el.dataset.pid) return;
+      ui.renameFromAudit = !!document.querySelector('.identity-audit-dialog');
+      openModal(M.renamePlayerModal(S, el.dataset.pid), { size: 'md', cls: 'rename-player-dialog' });
+    },
+    doRenamePlayer(el) {
+      if (!S || !el.dataset.pid) return;
+      const inp = document.getElementById('playerRenameInput');
+      const res = E.renamePlayer(S, el.dataset.pid, inp ? inp.value : '');
+      if (!res.ok) { toast(res.message, 'error'); return; }
+      autosave(); render();
+      closeModal(true);
+      if (ui.renameFromAudit) { ui.renameFromAudit = false; actions.openIdentityAudit(); }
+      else openModal(M.playerDetailModal(S, el.dataset.pid, res.name), { size: 'xl', cls: 'player-modal' });
+      toast(res.message, 'success');
+    },
+
     showSeasonSummary() {
       if (!S.seasonSummary) { toast('暂无赛季总结。', 'info'); return; }
       openModal(M.seasonSummaryModal(S), { size: 'xl', cls: 'summary-modal', patchId: (S.seasonSummary && S.seasonSummary.patchId) || null });

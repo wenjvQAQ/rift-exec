@@ -1926,6 +1926,134 @@
     return shell({ kicker: 'PATCH NOTES · V1.2.2', title: '1.2.2 青训 LDL 分部更新说明', body, bodyCls: 'patch-notes-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 前往 LDL 分部</button>` });
   }
 
+  /* ------------------------------ 1.2.3 LDL 新秀舞台 · 赛季颁奖礼 ------------------------------ */
+  function ldlSeasonFinaleModal(S, honor) {
+    const info = E.getAcademyInfo(S);
+    const h = honor || ((info.ldl.honors || [])[info.ldl.honors.length - 1] || null);
+    if (!h) return shell({ kicker: 'LDL AWARDS', title: 'LDL 赛季颁奖礼', body: '<div class="empty-inline">暂无赛季结算记录。</div>', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 15)} 关闭</button>` });
+    const medal = h.rank === 1 ? '冠军' : h.rank <= 3 ? '季军区' : '完赛';
+    const mvp = h.mvp || null;
+    const bestFive = (h.bestFive || []).map((p, idx) => `<div class="ldl-award-five" style="--rc:${D.ROLE_META[p.role].color}">
+      <span>${D.ROLE_META[p.role].name}</span><strong>${esc(p.name)}</strong><small>场均 ${p.avg}</small>
+    </div>`).join('');
+    const highlights = (h.highlights || []).slice(0, 4).map((x) => `<li>${icon('play', 12)}<span>${esc(x.text)}</span></li>`).join('');
+    const body = `<div class="ldl-finale">
+      <div class="ldl-finale-hero ${h.champion ? 'champ' : ''}">
+        <div class="ldl-finale-seal"><span>LDL</span><strong>${h.champion ? '冠军' : 'S' + h.season}</strong><small>${esc(medal)}</small></div>
+        <div class="ldl-finale-copy">
+          <span class="kicker">LDL NEWCOMER STAGE · SEASON ${h.season} AWARDS</span>
+          <h3>${esc(info.ldl.ownName)} · 第 ${h.season} 赛季颁奖礼</h3>
+          <p>双循环 22 轮战罢，青训分部最终排名 <b>第 ${h.rank} / ${info.ldl.teams}</b>，战绩 <b>${h.w} 胜 ${h.l} 负</b>${h.champion ? '，捧起 LDL 冠军奖杯！' : h.rank <= 3 ? '，站上领奖台并为俱乐部带来声望与信心。' : '，新秀们在真刀真枪的联赛里完成了成长。'}</p>
+          <div class="ldl-finale-tags"><span>${icon('play', 12)} 直播 ${h.liveCount || 0} 场</span><span>${icon('medal', 12)} 历史冠军 ${info.ldl.champion} 次</span><span>${icon('standings', 12)} 第 ${h.rank} 名</span></div>
+        </div>
+      </div>
+      <div class="ldl-finale-grid">
+        <div class="ldl-mvp-card">
+          <span class="kicker">SEASON ROOKIE MVP</span>
+          ${mvp ? `<div class="ldl-mvp-main">${icon('star', 22)}<div><strong>${esc(mvp.name)}</strong><small>${esc(D.ROLE_META[mvp.role].name)} · 场均评分 ${mvp.avg}</small></div></div><p>本赛季 LDL 分部表现最稳定的新秀，评分与关键局发挥领跑全队。</p>`
+            : `<p>本赛季暂无可用评分记录。</p>`}
+        </div>
+        <div class="ldl-five-card"><span class="kicker">SEASON BEST FIVE</span><div class="ldl-five-grid">${bestFive || '<div class="empty-inline">暂无最佳阵容</div>'}</div></div>
+      </div>
+      ${highlights ? `<div class="ldl-finale-hl"><span class="kicker">新秀高光时刻</span><ul>${highlights}</ul></div>` : ''}
+    </div>`;
+    return shell({ kicker: 'LDL SEASON AWARDS · v1.2.3', title: `第 ${h.season} 赛季 LDL 颁奖礼`, body, bodyCls: 'ldl-finale-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 收下荣誉</button>` });
+  }
+
+  /* ------------------------------ 1.2.3 LDL 荣誉档案 ------------------------------ */
+  function ldlHonorsModal(S) {
+    const info = E.getAcademyInfo(S);
+    const ho = info.ldl.honors;
+    const rev = info.ldl.review || {};
+    const rows = ho.honors.map((h) => `<tr class="${h.champion ? 'ldl-honor-champ' : ''}">
+      <td class="num"><b>S${h.season}</b></td>
+      <td><b>第 ${h.rank} 名</b>${h.champion ? ' <span class="pill gold">冠军</span>' : h.rank <= 3 ? ' <span class="pill win">领奖台</span>' : ''}</td>
+      <td class="num">${h.w} 胜 ${h.l} 负</td>
+      <td>${h.mvp ? `<b>${esc(h.mvp.name)}</b> <small>${esc(D.ROLE_META[h.mvp.role].name)} · ${h.mvp.avg}</small>` : '—'}</td>
+      <td class="num">${h.liveCount || 0} 场</td>
+      <td><button class="btn ghost xs" data-action="openLdlFinale" data-season="${h.season}">回看</button></td>
+    </tr>`).join('');
+    const body = `<div class="ldl-honors">
+      <div class="ldl-honor-tiles">
+        <div><span>LDL 冠军</span><b class="gold-text">${ho.champion}</b><small>次</small></div>
+        <div><span>完赛赛季</span><b>${ho.seasons}</b><small>季</small></div>
+        <div><span>历史最佳名次</span><b>${ho.bestRank ? '第 ' + ho.bestRank : '—'}</b><small>名</small></div>
+        <div><span>新秀直播</span><b>${ho.liveCount}</b><small>场</small></div>
+      </div>
+      <div class="ldl-standings-head ldl-honors-head">${icon('medal', 16)} <strong>历季荣誉与赛季最佳新秀</strong><span>直播与快模拟共用同一套评分与荣誉口径</span></div>
+      <div class="table-wrap"><table class="data-table ldl-table">
+        <thead><tr><th>赛季</th><th>名次</th><th>战绩</th><th>赛季最佳新秀</th><th>直播</th><th>颁奖</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="6" class="empty-inline">尚无完赛赛季，打满 22 轮后自动生成颁奖礼与荣誉记录。</td></tr>'}</tbody>
+      </table></div>
+      <div class="ldl-honors-now">
+        <span class="kicker">本赛季进行中 · S${S.season || 1}</span>
+        <div><span>当前最佳新秀</span><b>${rev.mvp ? esc(rev.mvp.name) + '（' + esc(D.ROLE_META[rev.mvp.role].name) + ' · 场均 ' + rev.mvp.avg + '）' : '待开赛'}</b></div>
+        <div><span>已打轮次</span><b>${rev.games || 0} / 22 · ${rev.wins || 0} 胜</b></div>
+      </div>
+    </div>`;
+    return shell({ kicker: 'LDL HALL OF HONORS · v1.2.3', title: 'LDL 分部荣誉档案', body, bodyCls: 'ldl-honors-body',
+      foot: `<button class="btn primary" data-action="closeModal">${icon('check', 15)} 关闭</button>` });
+  }
+
+  /* ------------------------------ v1.2.3 新秀舞台公告 ------------------------------ */
+  function patchNotes123Modal() {
+    const notes = [
+      {
+        en: 'NEWCOMER STAGE', icon: 'play', tag: 'LDL 直播',
+        title: '新秀舞台正式开播',
+        desc: 'LDL 分部不再只有一行快模拟比分：点击「直播下一轮」，青训五人组将走进与一队完全相同的深色演播室，打一场可看、可指挥的 BO3。',
+        bullets: ['沿用实时 OB 战术地图、击杀经济面板与逐分钟战报', '专属「LDL 新秀舞台」标题与赛果条，短队标清晰呈现', '直播结束自动结算积分榜、新秀评分与成长，无需重复操作']
+      },
+      {
+        en: 'PER-GAME DRAFT', icon: 'shield', tag: '逐局 BP',
+        title: '青训也能亲自锁角指挥',
+        desc: 'LDL 直播同样支持每局重新禁用与选角，招牌英雄与版本削弱一并生效；关键节点可下达临场指挥，真实改写交锋与局势。',
+        bullets: ['每局独立 6 禁 10 选，系列赛已用英雄自动降权', '按青训选手英雄池给出招牌 ★ 与推荐选角', '关键团战 / 大龙节点可下达临场指令，战报实时同步']
+      },
+      {
+        en: 'ROOKIE METRICS', icon: 'star', tag: '评分高光',
+        title: '每名新秀都有评分与高光',
+        desc: '直播中的每一次交锋都会沉淀为青训选手的场均评分、系列赛 MVP 与高光时刻，并写入成长轨迹与基地战绩条。',
+        bullets: ['逐局评分汇总为轮次场均分，参与赛季最佳新秀评选', '关键团战、五杀与抢龙自动生成新秀高光文案', '快模拟与直播共用统一结算口径，旧存档无缝兼容']
+      },
+      {
+        en: 'SEASON AWARDS', icon: 'medal', tag: '赛季颁奖',
+        title: 'LDL 赛季颁奖礼与荣誉档案',
+        desc: '22 轮双循环打完后自动弹出颁奖礼：公布最终名次、赛季最佳新秀与最佳阵容，历季冠军与MVP沉淀在「荣誉档案」可随时回看。',
+        bullets: ['赛季前 3 名继续提升粉丝基础与董事会信心', '冠军计入 LDL 分部冠军数，并写入历季荣誉表', '可开启「推进时自动直播」，也可随时手动看直播']
+      }
+    ];
+    const cards = notes.map((n, i) => `<article class="pn-card">
+      <div class="pn-card-top"><span class="pn-icon">${icon(n.icon, 18)}</span><span class="pn-en">${n.en}</span><span class="pn-badge">${n.tag}</span></div>
+      <h4><em>${String(i + 1).padStart(2, '0')}</em> ${n.title}</h4>
+      <p>${n.desc}</p>
+      <ul>${n.bullets.map((b) => `<li>${icon('check', 12)}<span>${b}</span></li>`).join('')}</ul>
+    </article>`).join('');
+    const body = `<div class="pn-body">
+      <div class="pn-hero">
+        <div class="pn-hero-copy">
+          <span class="kicker">VERSION 1.2.3 · NEWCOMER STAGE</span>
+          <h3>峡谷操盘手 <b>v1.2.3</b>「新秀舞台」</h3>
+          <p>把 1.2.2 的数值快模拟，升级成能亲自看直播、锁角、指挥与颁奖的青训赛场。你亲手签下的苗子，终于有了属于自己的聚光灯。</p>
+          <div class="pn-hero-tags"><span>${icon('play', 12)} LDL 直播</span><span>${icon('shield', 12)} 逐局 BP</span><span>${icon('star', 12)} 新秀评分</span><span>${icon('medal', 12)} 赛季颁奖</span></div>
+        </div>
+        <div class="pn-version-seal"><span>RELEASE</span><strong>1.2.3</strong><small>STAGE</small></div>
+      </div>
+      <div class="pn-grid">${cards}</div>
+      <div class="pn-core">
+        <div class="pn-core-head">${icon('shield', 15)}<strong>存档与玩法兼容</strong></div>
+        <div class="pn-core-items">
+          <span>旧存档自动补齐 LDL 直播开关与荣誉档案，无需清档</span>
+          <span>默认仍为快模拟，不拖慢常规推进；需要看直播时点「直播下一轮」</span>
+          <span>1.2.2 赛程、积分榜与成长反哺全部保留，直播与快模拟同源结算</span>
+          <span>一队主线联赛、季后赛与国际赛流程不受影响</span>
+        </div>
+      </div>
+      <div class="pn-foot"><p>${icon('save', 13)} <b>存档兼容：</b>v1.2.3 沿用合并式迁移，读取旧存档时自动补齐 LDL 荣誉与直播状态；纯静态零构建，双击 index.html 或在线页面均可运行。</p></div>
+    </div>`;
+    return shell({ kicker: 'PATCH NOTES · V1.2.3', title: '1.2.3 新秀舞台更新说明', body, bodyCls: 'patch-notes-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 前往新秀舞台</button>` });
+  }
+
   function helpModal() {
     const body = `<div class="help-grid">
       <section><h4><span>01</span> 两种开局，一套体系</h4><p>「自建战队」由你命名、选色、定预算，从次级联赛（2014-2017 赛季为 LSPL，2018 赛季起为 LDL）起步，常规赛前 2 名可升级 LPL；「接手 LPL 俱乐部」则替换原经理，继承当年真实 LPL 参赛俱乐部（如 2024 赛季完整 17 队）之一的阵容与目标。LPL 参赛规模随年份还原历史：2013-2014 为 8 队、2018 为 14 队、2019 为 16 队、2020-2024 为 17 队、2025 为 16 队、2026 为 14 队；常规赛采用双循环赛制，奇数队数时每周 1 队轮空。两种模式的菜单、流程、数据展示与青训体系完全一致。董事会每赛季给出三项硬指标：常规赛排名、季后赛成绩、赛季末资金。开局可选难度：休闲 / 标准 / 硬核（影响每周收入与董事会耐心）。2015 赛季起在常规赛第 12 周（按赛季周数比例缩放）前后按真实名额规则决出季中冠军赛席位（2015-2022 为春季/常规赛积分头名 1 席，2023 起前 2 席且 1 号种子直通正赛；2020 年特别还原为季中杯 MSC 中韩对抗赛），季后赛结束后进入全球总决赛（2013 年 2 席、2014-2019 年 3 席、2020 年起 4 席）。国际赛完整还原入围赛、小组循环、对抗赛、瑞士轮（2023 起 S 赛，3 胜晋级 / 3 负淘汰，赛点局 BO3）、无重置双败（2023 起 MSI）与 BO5 淘汰阶段，比赛挂起联赛进行，可逐场直播、快模拟单场、推进至下一战、模拟本阶段或整届模拟，并支持历届史册回看。外援生态贴近真实 LPL：2013 年无韩援，2014 年韩援初现，2015-2016 为韩援潮（自由市场韩援候选较多），此后联赛以本土选手为绝对主体、适量引进韩援；越南外援历史上仅有 SofM 等极个别案例，欧美外援基本为零。LPL 规则首发最多同时上场 2 名外援（占外援名额者包括韩援、越援及 LMS 赛区注册选手，超过 2 人时默契受罚且换人/最优阵容会自动合规）；历史上仅 Doinb（2019 年底生效）、Scout（2021）、SofM（2021 年底）、Rookie（2021 年底）4 人获批 LPL 本土选手身份，获批后不再占用外援名额。2025 赛季起新增每年 3 月窗口（常规赛早期）的全球先锋赛（First Stand）：2025 年由联赛积分第 1 名出战 5 队 BO3 单循环 + 交叉半决赛 BO5，2026 年起由联赛前 2 名出战 8 队两组 GSL 双败 BO5 + 交叉半决赛 BO5。未签约的外部 LCK 韩援候选会在跨赛季时返回原赛区。</p></section>
@@ -1936,7 +2064,7 @@
       <section><h4><span>06</span> 转会与合同</h4><p>赛季初转会窗在第 1-4 周开放，季中转会窗按赛季总周数安排在中段（如 22 周赛程为第 11-13 周），具体周次见「转会市场」顶部说明。自由人只需谈年薪；挖角其他队球员需支付转会费，轮换/主力/核心球员要价约为身价的 1.2/1.55/2.0 倍。合同年球员在赛季结束后离队，记得续约或用出售/买断止损。</p></section>
       <section><h4><span>07</span> 财务与设施</h4><p>每周收入 = 联盟分红 + 商业赞助（可在「俱乐部运营」签约）+ 周边，支出 = 薪资（年薪/赛季周数）+ 设施维护（总等级 ×3 万）+ 青训每周投入。薪资总额超过动态薪资帽时每周董事会信心 -1.5。设施升级立即生效：训练基地提升成长、数据中心提升战术契合并降低引援要价、医疗中心提升恢复并降低伤病、青训学院每季向梯队推荐新星、商务中心提升收入。</p></section>
       <section><h4><span>08</span> 起始年份与动态名录</h4><p>开局先选择起始年份，再按该年份创建俱乐部或接手已有俱乐部。俱乐部名称与选手 ID 保留原始名称，不使用中文译名。名录随年份与赛季推进动态演化：俱乐部更名、迁城、加入与退出、老将退役、新秀按年代进入市场都会写进「联赛名录」。只有在你加入俱乐部之后，联赛内部转会模拟才会启动；转入、转出与阵容变化会实时反映到各队名单与变动记录中，并随存档保存。</p></section>
-      <section><h4><span>09</span> 青训基地（1.2.1 重制）</h4><p>「青训基地」按「建设基地 → 球探试训 → 在训培养 → 晋升一队」四阶段推进：① 建立 / 升级梯队解锁名额与培养效率，配置青训教练、培养方向、每周投入与球探网络；② 发起球探招募，按 S/A/B/C 潜力评级、方向契合度与四维属性择优签约；③ 每周随比赛日自动成长（梯队等级、教练、方向、投入、潜力与特质共同决定），也可选择「一对一加练（70 万）」「梯队实战模拟（90 万，额外比赛经验与士气）」「数据复盘课（80 万，每人最多 +2 潜力）」三种重点特训方案，教学赛战绩与上周成长在基地首页实时可见；④ 年满 17 岁且能力达到 66 的苗子进入「晋升就绪」，通过晋升仪式签下 3 年新秀合同进入正式大名单，履历记入青训光荣榜。超过 22 岁未提拔者会在休赛期毕业离队。⑥ <b>1.2.2 LDL 分部</b>：梯队升至「城市青训基地」并拥有 5 名苗子后，可按五个位置指派首发（或一键自动最佳阵容），与 11 支 LDL 队伍进行 22 轮双循环 BO3；每周比赛日自动结算并更新积分榜，首发苗子获得额外比赛经验、成长与士气，赛季前三名提升声望与董事会信心。</p></section>
+      <section><h4><span>09</span> 青训基地（1.2.1 重制）</h4><p>「青训基地」按「建设基地 → 球探试训 → 在训培养 → 晋升一队」四阶段推进：① 建立 / 升级梯队解锁名额与培养效率，配置青训教练、培养方向、每周投入与球探网络；② 发起球探招募，按 S/A/B/C 潜力评级、方向契合度与四维属性择优签约；③ 每周随比赛日自动成长（梯队等级、教练、方向、投入、潜力与特质共同决定），也可选择「一对一加练（70 万）」「梯队实战模拟（90 万，额外比赛经验与士气）」「数据复盘课（80 万，每人最多 +2 潜力）」三种重点特训方案，教学赛战绩与上周成长在基地首页实时可见；④ 年满 17 岁且能力达到 66 的苗子进入「晋升就绪」，通过晋升仪式签下 3 年新秀合同进入正式大名单，履历记入青训光荣榜。超过 22 岁未提拔者会在休赛期毕业离队。⑥ <b>1.2.2 LDL 分部</b>：梯队升至「城市青训基地」并拥有 5 名苗子后，可按五个位置指派首发（或一键自动最佳阵容），与 11 支 LDL 队伍进行 22 轮双循环 BO3；每周比赛日自动结算并更新积分榜，首发苗子获得额外比赛经验、成长与士气，赛季前三名提升声望与董事会信心。⑦ <b>1.2.3 新秀舞台</b>：点击「直播下一轮」可进入与一队相同的演播室直播，逐局重开 BP、实时 OB 地图、临场指挥并结算每名新秀的评分与高光；也可开启「推进时自动直播」。22 轮打完后自动弹出 LDL 赛季颁奖礼，评选赛季最佳新秀与最佳阵容，历季荣誉沉淀在「荣誉档案」中。</p></section>
       <section><h4><span>10</span> 季后赛与赛季结算</h4><p>常规赛打完全部双循环轮次后，前 6 名进入季后赛：4v5、3v6 打 1/4 决赛，1、2 名直接进入半决赛，总决赛为 BO5。赛季结束后按目标完成度评定 S/A/B/C/D 评级，发放奖金并影响董事会信心；随后进入休赛期，可续约、升级设施，再开启新赛季。自建队伍若拿到次级联赛常规赛前 2（或打进决赛），新赛季将升入 LPL。</p></section>
       <section><h4><span>11</span> 俱乐部运营（1.1.1）</h4><p>「俱乐部运营」集中管理商业赞助（按声望解锁，成绩条款未达标会扣减周赞助）、每周社媒运营（粉丝、董事会、赞助商满意度与士气，连发造势收益递减）、薪资帽与财务健康（超帽每周扣董事会信心），以及更衣室选手诉求（低士气、合同年薪资偏低或长期替补时触发，需选择满足加薪 / 承诺首发、口头安抚、同意挂牌或强硬拒绝）。</p></section>
       <section><h4><span>12</span> 退役与生涯规划</h4><p>退役完全由选手个人因素模拟：年龄曲线、相对生涯巅峰的下滑幅度、个人特质（劳模/训练狂延长生涯，玻璃人更易受困伤病）、累计伤停、士气与出场时间、合同年续约前景、征战年限与冠军荣誉。你可以在选手详情中查看「退役倾向」与具体原因，也可主动「商议提前退役」（放弃剩余薪资、免买断费，生涯档案收入「荣誉室 · 退役名人堂」）。生涯末期的老将也可能在赛季中主动表达退役想法，由你决定尊重退役、真诚挽留还是按合同留人。退役后选手按特质与领导力转型教练、解说、主播或青训导师。</p></section>
@@ -2255,6 +2383,6 @@
   global.RiftModals = {
     shell, onboardingModal, youthDetailModal, eventModal, eventOutcomeModal, lineupPickerModal, playerDetailModal, offerModal,
     confirmModal, scoutModal, simLabModal, teamInfoModal, regularEndModal, roundReadyModal, seasonSummaryModal,
-    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, patchNotes122Modal, promotionCeremonyModal, ldlLineupModal, ldlStandingsModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
+    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, patchNotes122Modal, patchNotes123Modal, promotionCeremonyModal, ldlLineupModal, ldlStandingsModal, ldlSeasonFinaleModal, ldlHonorsModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
   };
 })(typeof window !== 'undefined' ? window : globalThis);

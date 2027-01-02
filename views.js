@@ -1729,12 +1729,12 @@
       ? `将青训梯队升级至「${esc(D.ACADEMY_TIERS[D.YOUTH_LDL.minTier].name)}」后开放 LDL 分部，与 11 支 LDL 队打完整 22 轮双循环。`
       : !ldl.ready
         ? `签下至少 ${D.YOUTH_LDL.lineupSize} 名苗子并指派五个位置后，每周比赛日自动参加一轮 LDL 联赛（当前 ${squad.length}/${D.YOUTH_LDL.lineupSize} 人，已指派 ${ldl.lineup.filter(Boolean).length}/${D.YOUTH_LDL.lineupSize}）。`
-        : `每周比赛日自动出战 LDL：首发苗子额外获得比赛经验、成长与士气；赛季前三名提升俱乐部声望与董事会信心。`;
+        : `每周比赛日自动出战 LDL（或点「直播下一轮」亲自看 OB、BP 与指挥）：首发苗子额外获得比赛经验、评分与高光；赛季结算颁发最佳新秀与最佳阵容，前三名提升俱乐部声望与董事会信心。`;
 
     return `<div class="view academy-view ya-v121">
       <div class="ya-hero">
         <div class="ya-hero-main">
-          <span class="kicker">YOUTH ACADEMY · v1.2.2 LDL 分部 · ${esc(league.name)}</span>
+          <span class="kicker">YOUTH ACADEMY · v1.2.3 新秀舞台 · ${esc(league.name)}</span>
           <div class="ya-hero-title">
             <div class="ya-crest"><span>${esc(info.tier.glyph)}</span></div>
             <div><h2>青训基地</h2><p>${A.level > 0 ? `当前「${esc(info.tier.name)}」· ${esc(info.tier.effect)}` : '从第一间训练室开始，亲手搭起属于俱乐部的造星流水线。'}</p></div>
@@ -1752,7 +1752,8 @@
           </div>
           <div class="ya-hero-actions">
             <button class="btn primary sm" data-action="scoutYouth" ${info.canScout ? '' : 'disabled'}>${icon('search', 15)} 发起球探招募 ${info.scoutRemain ? `(${info.scoutRemain} 周后)` : `· ${fmt(info.scoutCost)} 万`}</button>
-            <button class="btn ghost sm" data-action="openPatch121Notes">${icon('star', 14)} 1.2.1 更新说明<i class="pn-new-dot">NEW</i></button>
+            <button class="btn ghost sm" data-action="openPatch123Notes">${icon('star', 14)} 1.2.3 更新说明<i class="pn-new-dot">NEW</i></button>
+            <button class="btn ghost sm" data-action="openPatch121Notes">${icon('star', 14)} 1.2.1 更新说明</button>
             <button class="btn ghost sm" data-action="openHelp">${icon('book', 14)} 玩法说明</button>
           </div>
         </div>
@@ -1762,11 +1763,24 @@
 
       <section class="panel ya-ldl" id="youthLdlPanel">
         <div class="panel-head">
-          <div><span class="kicker">LDL ACADEMY DIVISION · v1.2.2</span><h3>LDL 青训分部</h3></div>
+          <div><span class="kicker">LDL ACADEMY DIVISION · v1.2.3 新秀舞台</span><h3>LDL 青训分部</h3></div>
           <div class="ldl-head-actions">
             <button class="btn ghost sm" data-action="openLdlStandings">${icon('standings', 14)} 积分榜</button>
+            <button class="btn ghost sm" data-action="openLdlHonors">${icon('medal', 14)} 荣誉档案</button>
             <button class="btn primary sm" data-action="autoLdlLineup" ${ldl.canAuto ? '' : 'disabled'}>${icon('roster', 14)} 自动最佳阵容</button>
-            <button class="btn ghost sm" data-action="openPatch122Notes">${icon('star', 14)} 1.2.2 更新说明<i class="pn-new-dot">NEW</i></button>
+            <button class="btn ghost sm" data-action="openPatch123Notes">${icon('star', 14)} 1.2.3 更新说明<i class="pn-new-dot">NEW</i></button>
+            <button class="btn ghost sm" data-action="openPatch122Notes">${icon('star', 14)} 1.2.2</button>
+          </div>
+        </div>
+        <div class="ldl-stage-bar">
+          <div class="ldl-stage-copy">
+            <span class="ldl-stage-tag">NEWCOMER STAGE · v1.2.3</span>
+            <strong>新秀舞台 · 亲自直播指挥 LDL 分部</strong>
+            <small>与一队共用直播演播室、每局独立 BP 与临场指挥；赛果、评分与高光直接写回积分榜和新秀成长。</small>
+          </div>
+          <div class="ldl-stage-actions">
+            <button class="btn primary sm" data-action="watchLdlLive" ${ldl.ready && ldl.next ? '' : 'disabled'}>${icon('play', 14)} 直播下一轮</button>
+            <button class="btn ghost sm ${ldl.liveMode ? 'on' : ''}" data-action="toggleLdlLiveMode">${icon('bolt', 14)} 推进时自动直播：${ldl.liveMode ? '开' : '关'}</button>
           </div>
         </div>
         <div class="ldl-summary">
@@ -1778,6 +1792,8 @@
         </div>
         <div class="ldl-lineup">${ldlSlots}</div>
         ${ldlResults ? `<div class="ldl-results">${ldlResults}</div>` : ''}
+        ${ldl.honors.seasons || ldl.honors.liveCount ? `<div class="ldl-honor-strip"><span>${icon('medal', 13)} LDL 冠军 <b>${ldl.honors.champion}</b> 次</span><span>直播 <b>${ldl.honors.liveCount}</b> 场</span><span>最佳名次 <b>${ldl.honors.bestRank ? '第 ' + ldl.honors.bestRank : '—'}</b></span>${ldl.honors.seasons ? `<button class="btn ghost xs" data-action="openLdlFinale">回看最近赛季颁奖</button>` : ''}</div>` : ''}
+        ${ldl.highlights.length ? `<div class="ldl-highlights"><span class="kicker">新秀高光</span>${ldl.highlights.map((h) => `<em>${esc(h.text)}</em>`).join('')}</div>` : ''}
         <p class="ldl-note">${icon('info', 14)} ${ldlNote}</p>
       </section>
 

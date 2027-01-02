@@ -1,0 +1,125 @@
+/* ==========================================================================
+   RIFT EXEC · v1.2.3 新秀舞台（LDL 直播 / 评分 / 颁奖礼 / 荣誉档案）
+   仅作用于 .ldl-stage-bar、.ldl-finale-*、.ldl-honors-* 与 .ya-patch123-dialog
+   ========================================================================== */
+.ya-ldl .ldl-stage-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  margin-bottom: 12px; padding: 12px 14px; border-radius: 12px;
+  background: linear-gradient(120deg, #13284d 0%, #1d3a6b 58%, #2a528f 100%);
+  border: 1px solid rgba(242, 198, 92, 0.35);
+  box-shadow: 0 10px 24px rgba(18, 41, 76, 0.16);
+  color: #eef4ff;
+}
+.ldl-stage-copy { min-width: 0; flex: 1; }
+.ldl-stage-tag {
+  display: inline-block; font-family: var(--font-num); font-size: 8.5px; font-weight: 800;
+  letter-spacing: 0.16em; color: #f2c65c; margin-bottom: 4px;
+}
+.ldl-stage-copy strong { display: block; font-size: 14px; font-weight: 820; color: #fff; }
+.ldl-stage-copy small { display: block; margin-top: 3px; font-size: 10.5px; color: #b9cde8; line-height: 1.45; }
+.ldl-stage-actions { display: flex; flex-wrap: wrap; gap: 7px; justify-content: flex-end; flex: none; }
+.ldl-stage-actions .btn.primary { background: linear-gradient(135deg, #e7b758, #c48a2c); color: #1a2438; border-color: #f3cf83; font-weight: 800; }
+.ldl-stage-actions .btn.primary:hover { filter: brightness(1.06); }
+.ldl-stage-actions .btn.ghost { color: #d8e6ff; border-color: rgba(216, 230, 255, 0.28); background: rgba(255, 255, 255, 0.07); }
+.ldl-stage-actions .btn.ghost.on { color: #f2c65c; border-color: rgba(242, 198, 92, 0.6); background: rgba(242, 198, 92, 0.14); }
+.ldl-stage-actions .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.ya-ldl .ldl-honor-strip {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px;
+  padding: 8px 12px; border-radius: 9px; font-size: 11px; color: #536a8b;
+  background: rgba(196, 142, 40, 0.08); border: 1px solid rgba(196, 142, 40, 0.25);
+}
+.ldl-honor-strip span { display: inline-flex; align-items: center; gap: 4px; }
+.ldl-honor-strip b { color: #9a6818; font-family: var(--font-num); }
+.ldl-honor-strip .btn { margin-left: auto; }
+.ya-ldl .ldl-highlights {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 9px;
+  padding: 8px 12px; border-radius: 9px; background: #f7faff; border: 1px solid rgba(47, 111, 214, 0.15);
+}
+.ldl-highlights .kicker { color: #2f6fd6; font-size: 9px; letter-spacing: 0.12em; }
+.ldl-highlights em { font-style: normal; font-size: 10.5px; color: #354d70; padding: 2px 8px; border-radius: 6px; background: #edf3ff; }
+
+/* ---- 赛季颁奖礼 ---- */
+.modal-dialog.ldl-finale-dialog {
+  --txt: #1b2b46; --txt-2: #354d70; --muted: #6c82a1;
+  --line: rgba(32, 66, 116, 0.13); --gold: #b47d22;
+  width: calc(100vw - 40px); max-width: 920px;
+  background: #f5f8fd; color: #1b2b46;
+  border: 1px solid rgba(196, 142, 40, 0.4);
+  box-shadow: 0 26px 68px rgba(17, 38, 72, 0.26);
+}
+.ldl-finale-hero {
+  display: flex; align-items: center; gap: 18px; padding: 18px 20px; border-radius: 14px;
+  background: linear-gradient(120deg, #14294c, #224677 70%, #2e588e);
+  border: 1px solid rgba(242, 198, 92, 0.4); color: #eef4ff;
+  margin-bottom: 14px;
+}
+.ldl-finale-hero.champ { background: linear-gradient(120deg, #3a2b10, #6b4c18 55%, #9c7326); }
+.ldl-finale-seal {
+  flex: none; width: 108px; height: 108px; border-radius: 50%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 50% 30%, #f8dc94, #c89535 72%, #8c6018);
+  border: 2px solid rgba(255, 236, 179, 0.8); color: #2c1e08;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25);
+}
+.ldl-finale-seal span { font-family: var(--font-num); font-size: 12px; font-weight: 900; letter-spacing: 0.14em; }
+.ldl-finale-seal strong { font-size: 23px; font-weight: 900; line-height: 1.1; }
+.ldl-finale-seal small { font-size: 10px; font-weight: 700; }
+.ldl-finale-copy .kicker { color: #f2c65c; font-size: 9.5px; letter-spacing: 0.16em; }
+.ldl-finale-copy h3 { margin: 5px 0 6px; font-size: 19px; font-weight: 850; color: #fff; }
+.ldl-finale-copy p { margin: 0; font-size: 12.2px; color: #d0e0f7; line-height: 1.6; }
+.ldl-finale-copy p b { color: #f6d78e; }
+.ldl-finale-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ldl-finale-tags span { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 10.5px; background: rgba(255, 255, 255, 0.12); color: #e9f1ff; }
+.ldl-finale-grid { display: grid; grid-template-columns: 1fr 1.3fr; gap: 12px; }
+.ldl-finale-grid > div {
+  padding: 14px 16px; border-radius: 12px; background: #fff;
+  border: 1px solid rgba(32, 66, 116, 0.13);
+}
+.ldl-finale-grid .kicker { color: #b47d22; font-size: 9.5px; letter-spacing: 0.14em; }
+.ldl-mvp-main { display: flex; align-items: center; gap: 12px; margin: 10px 0 8px; color: #c48a2c; }
+.ldl-mvp-main strong { display: block; font-size: 18px; color: #1b2b46; }
+.ldl-mvp-main small { font-size: 11px; color: #6c82a1; }
+.ldl-mvp-card p { margin: 0; font-size: 11.5px; color: #6c82a1; line-height: 1.55; }
+.ldl-five-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; margin-top: 10px; }
+.ldl-award-five {
+  padding: 9px 6px; border-radius: 9px; text-align: center; background: #f7faff;
+  border: 1px solid rgba(32, 66, 116, 0.12); border-top: 3px solid var(--rc, #2f6fd6);
+}
+.ldl-award-five span { display: block; font-size: 9.5px; color: var(--rc, #2f6fd6); font-weight: 780; }
+.ldl-award-five strong { display: block; margin-top: 4px; font-size: 11.5px; color: #1b2b46; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ldl-award-five small { display: block; margin-top: 2px; font-size: 9.8px; color: #6c82a1; }
+.ldl-finale-hl { margin-top: 12px; padding: 12px 16px; border-radius: 12px; background: #fff; border: 1px solid rgba(32, 66, 116, 0.13); }
+.ldl-finale-hl .kicker { color: #2f6fd6; font-size: 9.5px; letter-spacing: 0.14em; }
+.ldl-finale-hl ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; }
+.ldl-finale-hl li { display: flex; align-items: flex-start; gap: 6px; font-size: 11.2px; color: #354d70; line-height: 1.45; }
+.ldl-finale-hl li svg { flex: none; margin-top: 2px; color: #c48a2c; }
+
+/* ---- 荣誉档案 ---- */
+.modal-dialog.ldl-honors-dialog {
+  --txt: #1b2b46; --txt-2: #354d70; --muted: #6c82a1;
+  --line: rgba(32, 66, 116, 0.13); --gold: #b47d22;
+  width: calc(100vw - 40px); max-width: 860px;
+  background: #f5f8fd; color: #1b2b46;
+  border: 1px solid rgba(196, 142, 40, 0.32);
+}
+.ldl-honor-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin-bottom: 14px; }
+.ldl-honor-tiles > div { padding: 12px; border-radius: 10px; background: #fff; border: 1px solid rgba(32, 66, 116, 0.13); text-align: center; }
+.ldl-honor-tiles span { display: block; font-size: 10px; color: #6c82a1; }
+.ldl-honor-tiles b { display: inline-block; margin-top: 4px; font-family: var(--font-num); font-size: 21px; font-weight: 900; color: #1b2b46; }
+.ldl-honor-tiles small { margin-left: 3px; font-size: 10px; color: #6c82a1; }
+.ldl-honors-head { margin-bottom: 8px; }
+.ldl-honor-champ td { background: rgba(196, 142, 40, 0.08); }
+.ldl-honors-now {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 12px;
+  padding: 10px 14px; border-radius: 10px; background: #edf3ff; border: 1px solid rgba(47, 111, 214, 0.18);
+}
+.ldl-honors-now .kicker { color: #2f6fd6; font-size: 9.5px; letter-spacing: 0.12em; }
+.ldl-honors-now div { font-size: 11.2px; color: #6c82a1; }
+.ldl-honors-now b { margin-left: 5px; color: #1b2b46; }
+
+/* ---- 1.2.3 公告微调 ---- */
+.modal-dialog.ya-patch123-dialog .pn-hero {
+  background: linear-gradient(125deg, #13284d, #224677 62%, #37629e);
+}
+.modal-dialog.ya-patch123-dialog .pn-card { border-top-color: rgba(196, 142, 40, 0.6); }

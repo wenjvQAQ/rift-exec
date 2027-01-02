@@ -211,7 +211,7 @@
      ====================================================================== */
   function registerAllTeams() {
     if (!S) return;
-    U.registerTeams((S.teams || []).concat(S.intlLive && S.intlLive.teams ? S.intlLive.teams : []));
+    U.registerTeams((S.teams || []).concat(S.intlLive && S.intlLive.teams ? S.intlLive.teams : []).concat(ui.ldlLiveTeams || []));
   }
   function ensureTeamsInIndex(tids) {
     (tids || []).forEach((tid) => {
@@ -502,7 +502,7 @@
     ui.marketRole = 'ALL'; ui.marketStatus = 'affordable'; ui.marketSort = 'ovr'; ui.marketSearch = '';
     ui.marketPage = 1; ui.scheduleTab = 'mine'; ui.scheduleRound = 1; ui.standingsTab = null;
     ui.pendingAdvance = null; ui.focusId = null; ui.negotiation = null;
-    ui.registryTeam = null; ui.registryYear = null;
+    ui.registryTeam = null; ui.registryYear = null; ui.ldlLiveTeams = null;
   }
   function loadRecord(rec, silent) {
     if (!rec || !validateState(rec.state)) { toast('存档数据无效或已损坏，无法读取。', 'error'); return false; }
@@ -526,6 +526,11 @@
   function onAdvance() {
     if (ui.busy || !S) return;
     if (S.intlLive) { ui.view = 'intl'; ui.navOpen = false; render(); toast('国际赛进行中，可在赛事中心选择直播、快模拟或整届推进', 'info'); return; }
+    // 1.2.3：开启「新秀舞台」自动直播后，推进赛程先进入 LDL 直播，结算完再推进主线
+    if (S.academy && S.academy.ldl && S.academy.ldl.liveMode && S.phase === 'regular') {
+      const ldlInfo = E.getLdlInfo(S);
+      if (ldlInfo.ready && ldlInfo.next) { watchLdlLive(); return; }
+    }
     if (S.phase === 'offseason') {
       openModal(M.newSeasonConfirmModal(S), { size: 'lg' });
       return;
@@ -867,7 +872,8 @@
 
   function liveUserSide(d) {
     if (!d || !S || !d.series) return null;
-    return d.series.homeId === S.clubId ? 'A' : d.series.awayId === S.clubId ? 'B' : null;
+    const uid = (d.opts && d.opts.userTeamId) || S.clubId;
+    return d.series.homeId === uid ? 'A' : d.series.awayId === uid ? 'B' : null;
   }
   function liveMomentumHtml(series, d) {
     const m = series && series.momentum;
@@ -876,10 +882,11 @@
     const home = U.TEAM_INDEX[series.homeId], away = U.TEAM_INDEX[series.awayId];
     const host = (series.isPlayoff && series.homeBonusTeam)
       ? (series.homeBonusTeam === series.homeId ? home : away) : null;
+    const hTag = home.code || home.id, aTag = away.code || away.id;
     return `<div class="v12-ls-momentum">
-      <div class="v12-ls-momentum-head"><span>${U.esc(home.id)} 气势 <b class="v12-ls-momentum-val">${Math.round(a)}</b></span>
-        <span class="v12-ls-crowd ${host ? 'hot' : 'cold'}">${U.icon('flame', 12)} ${host ? U.esc(host.id) + ' 主场声浪' : '中立场馆'}</span>
-        <span><b class="v12-ls-momentum-val">${Math.round(b)}</b> 气势 ${U.esc(away.id)}</span></div>
+      <div class="v12-ls-momentum-head"><span>${U.esc(hTag)} 气势 <b class="v12-ls-momentum-val">${Math.round(a)}</b></span>
+        <span class="v12-ls-crowd ${host ? 'hot' : 'cold'}">${U.icon('flame', 12)} ${host ? U.esc(host.code || host.id) + ' 主场声浪' : '中立场馆'}</span>
+        <span><b class="v12-ls-momentum-val">${Math.round(b)}</b> 气势 ${U.esc(aTag)}</span></div>
       <div class="v12-ls-momentum-track"><em class="v12-ls-momentum-center"></em>
         <i class="v12-ls-momentum-pin" style="left:${U.clamp(50 + a / 4, 2, 98).toFixed(1)}%"></i>
         <i class="v12-ls-momentum-pin away" style="left:${U.clamp(50 + b / 4, 2, 98).toFixed(1)}%"></i></div>
@@ -1178,18 +1185,18 @@
       </div>
       ${liveMomentumHtml(series, d)}
       <div class="ls-board">
-        <div class="ls-team home">${U.crest(series.homeId, 44)}<div><strong>${U.esc(home.name)}</strong><small>${U.esc(home.id)} · 蓝色方</small></div></div>
+        <div class="ls-team home">${U.crest(series.homeId, 44)}<div><strong>${U.esc(home.name)}</strong><small>${U.esc(home.code || home.id)} · 蓝色方</small></div></div>
         <div class="ls-center">
           <div class="ls-kills"><b id="lsKA" class="home">0</b><span>:</span><b id="lsKB" class="away">0</b></div>
           <div class="ls-clock" id="lsClock">比赛开始</div>
           <div class="ls-series" id="lsSeriesScore">大比分 ${homeWinsBefore} - ${awayWinsBefore}</div>
         </div>
-        <div class="ls-team away"><div><strong>${U.esc(away.name)}</strong><small>${U.esc(away.id)} · 红色方</small></div>${U.crest(series.awayId, 44)}</div>
+        <div class="ls-team away"><div><strong>${U.esc(away.name)}</strong><small>${U.esc(away.code || away.id)} · 红色方</small></div>${U.crest(series.awayId, 44)}</div>
       </div>
       <div class="ls-gold">
-        <span class="ls-gold-team home">${U.esc(home.id)}</span>
+        <span class="ls-gold-team home">${U.esc(home.code || home.id)}</span>
         <div class="ls-bar-wrap"><div class="ls-bar"><i id="lsBarFill" style="width:50%;background:${home.colors.primary}"></i><em></em></div><span class="ls-gold-text" id="lsGoldText">经济持平</span></div>
-        <span class="ls-gold-team away">${U.esc(away.id)}</span>
+        <span class="ls-gold-team away">${U.esc(away.code || away.id)}</span>
       </div>
       <div class="ls-objs" id="lsObjs"><span>小龙 <b id="lsDr">0 : 0</b></span><span>大龙 <b id="lsBar">0 : 0</b></span><span>推塔 <b id="lsTw">0 : 0</b></span></div>
       ${liveIntervalHtml(series, d, gi)}
@@ -1198,8 +1205,8 @@
           <div class="lm-head"><span class="kicker">LIVE TACTICAL MAP v2</span><strong>召唤师峡谷 · 实时动态</strong><span class="lv2-map-hint">可点击回看</span></div>
           <canvas id="liveMapCanvas" class="lm-canvas" aria-label="实时战术地图"></canvas>
           <div class="lm-legend">
-            <span><i class="lm-dot" style="background:${home.colors.primary}"></i>${U.esc(home.id)} 蓝色方</span>
-            <span><i class="lm-dot" style="background:${away.colors.primary}"></i>${U.esc(away.id)} 红色方</span>
+            <span><i class="lm-dot" style="background:${home.colors.primary}"></i>${U.esc(home.code || home.id)} 蓝色方</span>
+            <span><i class="lm-dot" style="background:${away.colors.primary}"></i>${U.esc(away.code || away.id)} 红色方</span>
             <span class="lm-zone" id="lmZone">对线期</span>
           </div>
         </div>
@@ -1259,7 +1266,7 @@
         const awNow = (g.awayWinsBefore || 0) + (g.winnerSide === 'B' ? 1 : 0);
         const li = document.createElement('li');
         li.className = 'live-gameover';
-        li.innerHTML = `<span class="li-dot">${U.icon('check', 13)}</span><p>第 ${gi + 1} 局结束，<b style="color:${winTeam.colors.primary}">${U.esc(winTeam.name)}</b> 获胜！当前大比分 <b>${hwNow} : ${awNow}</b>（${home.id} 在前）</p>`;
+        li.innerHTML = `<span class="li-dot">${U.icon('check', 13)}</span><p>第 ${gi + 1} 局结束，<b style="color:${winTeam.colors.primary}">${U.esc(winTeam.name)}</b> 获胜！当前大比分 <b>${hwNow} : ${awNow}</b>（${home.code || home.id} 在前）</p>`;
         fl.insertBefore(li, fl.firstChild);
       }
       const ss = document.getElementById('lsSeriesScore');
@@ -1284,8 +1291,7 @@
 
   function shouldOfferCommand(d, g, ev) {
     if (!ev || !S || d.opts.replay) return false;
-    const userIn = d.series.homeId === S.clubId || d.series.awayId === S.clubId;
-    if (!userIn) return false;
+    if (!liveUserSide(d)) return false;
     if ((d.cmdOffered || 0) >= D.LIVE_COMMAND_LIMIT) return false;
     if ((g.commands || []).length >= D.LIVE_COMMAND_LIMIT) return false;
     if (ev.type === 'command' || ev.type === 'end') return false;
@@ -1329,7 +1335,7 @@
 
   function idleCommandHTML(g) {
     const used = g ? (g.commands || []).length : 0;
-    const userIn = S && ui.liveData && (ui.liveData.series.homeId === S.clubId || ui.liveData.series.awayId === S.clubId);
+    const userIn = !!(S && ui.liveData && liveUserSide(ui.liveData));
     if (!userIn) return `<div class="lc-idle">${U.icon('info', 13)} AI 对战 · 本场无法下达临场指令</div>`;
     return `<div class="lc-idle">${U.icon('target', 13)} 临场指挥待命 · 关键节点可下达指令（本局剩余 ${D.LIVE_COMMAND_LIMIT - used} 次）</div>`;
   }
@@ -1344,7 +1350,7 @@
     if (!d || !d.cmdPending || d.finished || !S) return;
     const g = d.series.games[d.gameIdx];
     const atMin = d.pendingEv ? d.pendingEv.min : 12;
-    const res = E.applyLiveCommand(d.series, d.gameIdx, cmdId, S.clubId, atMin, Math.random, d.pendingEv);
+    const res = E.applyLiveCommand(d.series, d.gameIdx, cmdId, (d.opts && d.opts.userTeamId) || S.clubId, atMin, Math.random, d.pendingEv);
     if (!res.ok) {
       toast(res.message || '指令无效', 'error');
       hideCommandPanel(); liveTimer = setTimeout(liveStep, liveDelay(240)); return;
@@ -1397,7 +1403,7 @@
         goldText.className = 'ls-gold-text';
       } else {
         const lead = gd > 0 ? home : away;
-        goldText.textContent = `${lead.id} 经济领先 +${U.fmt(Math.abs(gd))}`;
+        goldText.textContent = `${lead.code || lead.id} 经济领先 +${U.fmt(Math.abs(gd))}`;
         goldText.className = `ls-gold-text ${gd > 0 ? 'home' : 'away'}`;
       }
       const pct = 50 + 46 * Math.tanh(gd / 4200);
@@ -1422,17 +1428,19 @@
     const { series, opts, selectedGame } = d;
     const home = U.TEAM_INDEX[series.homeId], away = U.TEAM_INDEX[series.awayId];
     const winner = U.TEAM_INDEX[series.winnerId], loser = U.TEAM_INDEX[series.loserId];
-    const userIsHome = S ? series.homeId === S.clubId : null;
-    const userWon = S ? series.winnerId === S.clubId : null;
+    const uid = (opts && opts.userTeamId) || (S ? S.clubId : null);
+    const userIsHome = uid ? series.homeId === uid : null;
+    const userWon = uid ? series.winnerId === uid : null;
     const userSideScore = userIsHome ? series.homeWins : series.awayWins;
     const oppSideScore = userIsHome ? series.awayWins : series.homeWins;
+    const userTeam = uid ? U.TEAM_INDEX[uid] : null;
     return `<div class="lr-summary">
         <div class="lr-winner">
           ${U.crest(series.winnerId, 56)}
-          <div><span class="kicker">SERIES RESULT</span><h3 style="color:${winner.colors.primary}">${U.esc(winner.name)} 赢下系列赛</h3>
-          <p>大比分 <b>${series.homeWins} : ${series.awayWins}</b>（${U.esc(home.id)} 在前） · 系列赛最佳 <b>${U.esc(series.mvp ? series.mvp.name : '—')}</b>${series.mvp ? `（${D.ROLE_META[series.mvp.role].name} · 场均 ${series.mvp.avgRating}）` : ''}</p></div>
+          <div><span class="kicker">${opts && opts.ldlLive ? 'LDL NEWCOMER STAGE' : 'SERIES RESULT'}</span><h3 style="color:${winner.colors.primary}">${U.esc(winner.name)} 赢下系列赛</h3>
+          <p>大比分 <b>${series.homeWins} : ${series.awayWins}</b>（${U.esc(home.code || home.id)} 在前） · 系列赛最佳 <b>${U.esc(series.mvp ? series.mvp.name : '—')}</b>${series.mvp ? `（${D.ROLE_META[series.mvp.role].name} · 场均 ${series.mvp.avgRating}）` : ''}</p></div>
         </div>
-        ${userIsHome !== null ? `<div class="lr-verdict ${userWon ? 'win' : 'loss'}"><b>${userWon ? '胜利' : '落败'}</b><span>${U.esc(U.TEAM_INDEX[S.clubId].name)} ${userSideScore} : ${oppSideScore}</span></div>` : `<div class="lr-verdict neutral"><b>${series.games.length} 局</b><span>BO${series.bestOf}</span></div>`}
+        ${userIsHome !== null ? `<div class="lr-verdict ${userWon ? 'win' : 'loss'}"><b>${userWon ? (opts && opts.ldlLive ? '新秀告捷' : '胜利') : (opts && opts.ldlLive ? '新秀历练' : '落败')}</b><span>${U.esc(userTeam ? userTeam.name : '')} ${userSideScore} : ${oppSideScore}</span></div>` : `<div class="lr-verdict neutral"><b>${series.games.length} 局</b><span>BO${series.bestOf}</span></div>`}
       </div>
       <div id="liveDetail">${M.gameDetailHTML(series, selectedGame)}</div>`;
   }
@@ -1457,7 +1465,7 @@
     if (refs.series) refs.series.textContent = `大比分 ${d.series.homeWins} : ${d.series.awayWins}`;
     if (refs.foot) {
       refs.foot.style.display = 'flex';
-      const canInterview = !d.opts.replay && S && liveUserSide(d) && !(S.operations && (S.operations.interviewCooldownWeeks || 0) > 0);
+      const canInterview = !d.opts.replay && !d.opts.ldlLive && S && liveUserSide(d) && !(S.operations && (S.operations.interviewCooldownWeeks || 0) > 0);
       const interviewHtml = canInterview ? `<div class="v12-ls-interview" id="liveInterview">
         <div class="v12-ls-interview-head">赛后采访 · 选择表态（影响舆论与粉丝）</div>
         <div class="v12-ls-interview-actions">${(D.INTERVIEW_CHOICES || []).map((c) => `<button class="btn sm ghost" data-action="interviewChoice" data-id="${U.esc(c.id)}">${U.esc(c.name)} <small>舆论 +${c.sentiment}</small></button>`).join('')}</div>
@@ -1502,6 +1510,51 @@
       fn();
     } else {
       closeModal(true);
+    }
+  }
+
+  /* ======================================================================
+     1.2.3 新秀舞台 · LDL 分部直播
+     ====================================================================== */
+  function watchLdlLive() {
+    if (!S || ui.busy) return;
+    const info = E.getAcademyInfo(S);
+    if (!info.ldl.ready || !info.ldl.next) {
+      toast(info.ldl.ready ? '本赛季 LDL 已完赛，等待下赛季开启。' : '请先升级青训基地并指派 5 人 LDL 首发。', 'warn');
+      return;
+    }
+    const built = E.buildLdlLiveContext(S, Math.random);
+    if (!built) { toast('当前没有可直播的 LDL 轮次。', 'warn'); return; }
+    ui.ldlLiveTeams = [built.ctx.ownTeam, built.ctx.oppTeam];
+    registerAllTeams();
+    const match = built.ctx.match;
+    const title = `LDL 新秀舞台 · 第 ${match.round} 轮 · ${match.home ? '主场' : '客场'}`;
+    openLiveMatch(built.series, {
+      title, ldlLive: true, userTeamId: built.ctx.ownId,
+      continueHint: '点击继续结算本轮 LDL 积分、新秀评分与成长。',
+      onFinish: () => finishLdlLive(built.series, built.ctx)
+    });
+    toast(`新秀舞台开播：${built.ctx.ownTeam.name} vs ${built.ctx.oppTeam.name}`, 'info', 2400);
+  }
+
+  function finishLdlLive(series, ctx) {
+    const settled = E.applyLdlLiveResult(S, series, ctx);
+    ui.ldlLiveTeams = null;
+    closeModal(true);
+    ui.liveData = null;
+    registerAllTeams();
+    autosave(); render();
+    if (settled) {
+      const r = settled.res;
+      toast(`LDL 第 ${r.round} 轮 ${r.score} ${r.win ? '取胜' : '落败'}，新秀评分与积分榜已更新。`, r.win ? 'success' : 'info', 3600);
+      if (settled.seasonDone) {
+        setTimeout(() => {
+          if (!S || modalRoot.querySelector('.modal-overlay')) return;
+          openModal(M.ldlSeasonFinaleModal(S, settled.honor), { size: 'xl', cls: 'ldl-finale-dialog' });
+        }, 240);
+      }
+    } else {
+      toast('LDL 赛果写入失败，请重试。', 'error');
     }
   }
 
@@ -2203,6 +2256,24 @@
       if (res.ok) { autosave(); render(); toast(res.message, 'success'); }
       else toast(res.message, 'error');
     },
+
+    // 1.2.3 新秀舞台
+    watchLdlLive() { watchLdlLive(); },
+    toggleLdlLiveMode() {
+      const info = E.getAcademyInfo(S);
+      const res = E.setLdlLiveMode(S, !info.ldl.liveMode);
+      if (res.ok) { autosave(); render(); toast(res.message, 'success'); }
+    },
+    openLdlHonors() { openModal(M.ldlHonorsModal(S), { size: 'lg', cls: 'ldl-honors-dialog' }); },
+    openLdlFinale(el) {
+      const info = E.getAcademyInfo(S);
+      const list = (info.ldl.honors && info.ldl.honors.honors) || [];
+      const season = el && Number(el.dataset.season);
+      const honor = season ? list.find((h) => h.season === season) : list[list.length - 1];
+      if (!honor) { toast('暂无 LDL 赛季颁奖记录。', 'info'); return; }
+      openModal(M.ldlSeasonFinaleModal(S, honor), { size: 'xl', cls: 'ldl-finale-dialog' });
+    },
+    openPatch123Notes() { openModal(M.patchNotes123Modal(), { size: 'xl', cls: 'patch-notes-dialog ya-patch123-dialog' }); },
 
     showSeasonSummary() {
       if (!S.seasonSummary) { toast('暂无赛季总结。', 'info'); return; }

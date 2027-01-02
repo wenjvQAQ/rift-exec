@@ -7008,12 +7008,6 @@
     return settled ? settled.res : null;
   }
 
-  function setLdlLiveMode(state, enabled) {
-    const ldl = ensureAcademyLdl(state);
-    ldl.liveMode = !!enabled;
-    return { ok: true, liveMode: ldl.liveMode, message: ldl.liveMode ? '新秀舞台已开启：推进赛程时将进入 LDL 直播。' : '已切回快模拟：推进赛程时直接结算 LDL 轮次。' };
-  }
-
   function buildLdlSeasonReview(state, rank) {
     const ldl = ensureAcademyLdl(state);
     const season = state.season || 1;
@@ -9524,7 +9518,7 @@
     upgradeAcademy, setAcademyOption, scoutYouth, youthSigningCost, signYouth,
     applyYouthDevelopment, focusTrainYouth, promoteYouth, releaseYouth, renameYouth,
     ensureAcademyLdl, getLdlInfo, getLdlStandings, getLdlLineupPlayers, ldlLineupReady,
-    setLdlLineup, autoLdlLineup, playYouthLdlRound, setLdlLiveMode, settleLdlMatch,
+    setLdlLineup, autoLdlLineup, playYouthLdlRound, settleLdlMatch,
     buildLdlSeasonReview, getLdlHonors, buildLdlLiveContext, applyLdlLiveResult,
     // 联赛升级
     maybePromoteLeague, promoteToLPL,

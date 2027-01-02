@@ -21,7 +21,6 @@
 .ldl-stage-actions .btn.primary { background: linear-gradient(135deg, #e7b758, #c48a2c); color: #1a2438; border-color: #f3cf83; font-weight: 800; }
 .ldl-stage-actions .btn.primary:hover { filter: brightness(1.06); }
 .ldl-stage-actions .btn.ghost { color: #d8e6ff; border-color: rgba(216, 230, 255, 0.28); background: rgba(255, 255, 255, 0.07); }
-.ldl-stage-actions .btn.ghost.on { color: #f2c65c; border-color: rgba(242, 198, 92, 0.6); background: rgba(242, 198, 92, 0.14); }
 .ldl-stage-actions .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .ya-ldl .ldl-honor-strip {

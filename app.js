@@ -526,11 +526,6 @@
   function onAdvance() {
     if (ui.busy || !S) return;
     if (S.intlLive) { ui.view = 'intl'; ui.navOpen = false; render(); toast('国际赛进行中，可在赛事中心选择直播、快模拟或整届推进', 'info'); return; }
-    // 1.2.3：开启「新秀舞台」自动直播后，推进赛程先进入 LDL 直播，结算完再推进主线
-    if (S.academy && S.academy.ldl && S.academy.ldl.liveMode && S.phase === 'regular') {
-      const ldlInfo = E.getLdlInfo(S);
-      if (ldlInfo.ready && ldlInfo.next) { watchLdlLive(); return; }
-    }
     if (S.phase === 'offseason') {
       openModal(M.newSeasonConfirmModal(S), { size: 'lg' });
       return;
@@ -2259,11 +2254,6 @@
 
     // 1.2.3 新秀舞台
     watchLdlLive() { watchLdlLive(); },
-    toggleLdlLiveMode() {
-      const info = E.getAcademyInfo(S);
-      const res = E.setLdlLiveMode(S, !info.ldl.liveMode);
-      if (res.ok) { autosave(); render(); toast(res.message, 'success'); }
-    },
     openLdlHonors() { openModal(M.ldlHonorsModal(S), { size: 'lg', cls: 'ldl-honors-dialog' }); },
     openLdlFinale(el) {
       const info = E.getAcademyInfo(S);

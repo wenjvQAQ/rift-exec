@@ -1776,11 +1776,10 @@
           <div class="ldl-stage-copy">
             <span class="ldl-stage-tag">NEWCOMER STAGE · v1.2.3</span>
             <strong>新秀舞台 · 亲自直播指挥 LDL 分部</strong>
-            <small>与一队共用直播演播室、每局独立 BP 与临场指挥；赛果、评分与高光直接写回积分榜和新秀成长。</small>
+            <small>LDL 单独进行，不打断主线推进；点此进入与一队共用的演播室，每局独立 BP 与临场指挥，赛果、评分与高光直接写回积分榜。</small>
           </div>
           <div class="ldl-stage-actions">
             <button class="btn primary sm" data-action="watchLdlLive" ${ldl.ready && ldl.next ? '' : 'disabled'}>${icon('play', 14)} 直播下一轮</button>
-            <button class="btn ghost sm ${ldl.liveMode ? 'on' : ''}" data-action="toggleLdlLiveMode">${icon('bolt', 14)} 推进时自动直播：${ldl.liveMode ? '开' : '关'}</button>
           </div>
         </div>
         <div class="ldl-summary">

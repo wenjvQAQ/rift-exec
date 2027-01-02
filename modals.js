@@ -2643,9 +2643,43 @@
       body, foot: `<button class="btn ghost" data-action="closeModal">${icon('close', 15)} 跳过采访</button>` });
   }
 
+  /* ------------------------------ 离队致谢小动画（Thank You） ------------------------------ */
+  function farewellModal(S, snap) {
+    const s = snap || {};
+    const p = s.player || {};
+    const isSale = s.type === 'sale';
+    const club = s.clubName || (U.TEAM_INDEX[S && S.clubId] ? U.TEAM_INDEX[S.clubId].name : '俱乐部');
+    const dest = s.destName || (isSale ? '新的俱乐部' : '自由市场');
+    const role = s.role || p.role || 'MID';
+    const roleMeta = D.ROLE_META[role] || D.ROLE_META.MID;
+    const seasons = Math.max(1, s.seasons || 1);
+    const staticMode = typeof document !== 'undefined' && document.body && document.body.classList.contains('reduce-motion');
+    const letters = ['T', 'H', 'A', 'N', 'K', '&nbsp;', 'Y', 'O', 'U'];
+    const body = `<div class="fw-stage ${staticMode ? 'fw-static' : ''} ${isSale ? 'fw-sale' : 'fw-release'}">
+      <div class="fw-spotlight"></div>
+      <div class="fw-crest">${crest(S && S.clubId, 210)}</div>
+      <div class="fw-particles">${Array.from({ length: 14 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>
+      <div class="fw-frame">
+        <div class="fw-kicker">${icon('heart', 13)} ${esc(club)} · ${s.year || ''} SEASON</div>
+        <div class="fw-portrait">${avatar(p, 90)}</div>
+        <div class="fw-thanks">${letters.map((ch) => `<span>${ch}</span>`).join('')}</div>
+        <div class="fw-name">${esc(s.name || p.name || '')}</div>
+        <div class="fw-sub">${esc(roleMeta.name)} · 效力 ${seasons} 季 · ${s.games || 0} 场出场${s.wins ? ` · ${s.wins} 胜` : ''}${s.mvps ? ` · ${s.mvps} 次 MVP` : ''}${s.titles ? ` · ${s.titles} 冠` : ''}</div>
+        <div class="fw-quote">${isSale ? `从今日起，奔赴 ${esc(dest)} 继续追逐召唤师杯` : '合同已买断，下一站由自己书写'}</div>
+        <div class="fw-sign">${isSale ? `转会费 ${fmt(s.fee || 0)} 万` : `买断费 ${fmt(s.fee || 0)} 万`} · 感谢你曾为 ${esc(club)} 而战</div>
+      </div>
+      <div class="fw-progress"><i></i></div>
+    </div>`;
+    return shell({
+      kicker: 'FAREWELL VIDEO · 离队致谢', title: 'Thank You', body,
+      bodyCls: 'farewell-body',
+      foot: `<span class="foot-hint">${icon('info', 14)} ${isSale ? '转会已完成' : '买断已完成'} · 动画结束自动关闭</span><button class="btn ghost sm" data-action="replayFarewell">${icon('refresh', 14)} 重播</button><button class="btn primary sm" data-action="closeModal">${icon('check', 14)} 跳过</button>`
+    });
+  }
+
   global.RiftModals = {
     shell, patchNotesSwitcher, onboardingModal, youthDetailModal, eventModal, eventOutcomeModal, lineupPickerModal, playerDetailModal, offerModal,
     confirmModal, scoutModal, simLabModal, teamInfoModal, regularEndModal, roundReadyModal, seasonSummaryModal,
-    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, patchNotes122Modal, patchNotes123Modal, patchNotes124Modal, reviewModal, reviewModulesHTML, promotionCeremonyModal, ldlLineupModal, ldlStandingsModal, ldlSeasonFinaleModal, ldlHonorsModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, renamePlayerModal, identityAuditModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
+    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, patchNotes122Modal, patchNotes123Modal, patchNotes124Modal, reviewModal, reviewModulesHTML, promotionCeremonyModal, ldlLineupModal, ldlStandingsModal, ldlSeasonFinaleModal, ldlHonorsModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, renamePlayerModal, identityAuditModal, farewellModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,132 @@
+/* 离队致谢小动画 · Thank You Farewell Video */
+.farewell-body { padding: 0 !important; overflow: hidden; }
+.modal-dialog.farewell-dialog { max-width: 780px; width: 100%; }
+.modal-dialog.farewell-dialog .modal-foot { justify-content: flex-end; gap: 8px; }
+
+.fw-stage {
+  position: relative;
+  width: 100%;
+  min-height: 360px;
+  aspect-ratio: 16 / 9;
+  max-height: 440px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at 50% 32%, #1c2b4a 0%, #0d1526 55%, #070b14 100%);
+  color: #f8fafc;
+  isolation: isolate;
+}
+.fw-stage.fw-sale { background: radial-gradient(ellipse at 50% 32%, #1d2b48 0%, #0d1526 55%, #070b14 100%); }
+.fw-stage.fw-release { background: radial-gradient(ellipse at 50% 32%, #2a243f 0%, #121324 55%, #070b14 100%); }
+.fw-spotlight {
+  position: absolute; inset: -30%;
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(212,175,55,.10) 24deg, transparent 52deg, transparent 180deg, rgba(99,102,241,.12) 210deg, transparent 240deg);
+  animation: fw-spin 8s linear infinite;
+  pointer-events: none;
+}
+.fw-crest {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  opacity: .10; filter: blur(1px);
+  animation: fw-crest-drift 4.2s ease-out forwards;
+  pointer-events: none;
+}
+.fw-crest svg { width: 210px !important; height: 210px !important; }
+.fw-particles { position: absolute; inset: 0; pointer-events: none; }
+.fw-particles i {
+  position: absolute; left: calc(4% + var(--i) * 6.6%); bottom: -12px;
+  width: 4px; height: 4px; border-radius: 50%;
+  background: rgba(212, 175, 55, .85);
+  box-shadow: 0 0 8px rgba(212, 175, 55, .8);
+  animation: fw-rise 3.6s ease-out calc(var(--i) * 0.12s) forwards;
+  opacity: 0;
+}
+.fw-frame {
+  position: relative; z-index: 2;
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  gap: 6px; padding: 20px 26px;
+  width: 100%;
+}
+.fw-kicker {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase;
+  color: rgba(226, 232, 240, .72);
+  opacity: 0; animation: fw-fade-up .6s ease .15s forwards;
+}
+.fw-portrait {
+  margin-top: 4px;
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, .45));
+  opacity: 0; transform: scale(.78);
+  animation: fw-portrait-in .9s cubic-bezier(.2,.9,.25,1) .3s forwards;
+}
+.fw-portrait .portrait { border-radius: 50%; border: 2px solid rgba(212, 175, 55, .55); }
+.fw-thanks {
+  display: flex; flex-wrap: nowrap; justify-content: center;
+  font-size: clamp(26px, 5vw, 46px); font-weight: 900; letter-spacing: .14em; line-height: 1.1;
+  background: linear-gradient(180deg, #fff7dc 0%, #e8c670 48%, #b48322 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 3px 12px rgba(212, 175, 55, .28));
+}
+.fw-thanks span {
+  display: inline-block; opacity: 0; transform: translateY(14px) scale(.85);
+  animation: fw-letter-in .55s cubic-bezier(.18,.9,.3,1) forwards;
+}
+.fw-thanks span:nth-child(1) { animation-delay: .55s; }
+.fw-thanks span:nth-child(2) { animation-delay: .62s; }
+.fw-thanks span:nth-child(3) { animation-delay: .69s; }
+.fw-thanks span:nth-child(4) { animation-delay: .76s; }
+.fw-thanks span:nth-child(5) { animation-delay: .83s; }
+.fw-thanks span:nth-child(6) { animation-delay: .90s; }
+.fw-thanks span:nth-child(7) { animation-delay: .97s; }
+.fw-thanks span:nth-child(8) { animation-delay: 1.04s; }
+.fw-thanks span:nth-child(9) { animation-delay: 1.11s; }
+.fw-name {
+  font-size: clamp(17px, 2.4vw, 22px); font-weight: 800; letter-spacing: .04em;
+  opacity: 0; animation: fw-fade-up .6s ease 1.25s forwards;
+}
+.fw-sub {
+  font-size: 12px; color: rgba(226, 232, 240, .82);
+  display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap;
+  opacity: 0; animation: fw-fade-up .6s ease 1.4s forwards;
+}
+.fw-quote {
+  margin-top: 4px; font-size: 13px; color: #f4d88c; font-weight: 600;
+  opacity: 0; animation: fw-fade-up .6s ease 1.65s forwards;
+}
+.fw-sign {
+  font-size: 11px; color: rgba(203, 213, 225, .6);
+  opacity: 0; animation: fw-fade-up .6s ease 1.9s forwards;
+}
+.fw-progress {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+  background: rgba(255, 255, 255, .08); z-index: 3;
+}
+.fw-progress i {
+  display: block; height: 100%; width: 0;
+  background: linear-gradient(90deg, #d4af37, #f8e4a0);
+  animation: fw-progress 4.3s linear forwards;
+}
+.fw-static .fw-spotlight, .fw-static .fw-crest, .fw-static .fw-particles i, .fw-static .fw-progress i { animation: none; }
+.fw-static .fw-kicker, .fw-static .fw-portrait, .fw-static .fw-thanks span,
+.fw-static .fw-name, .fw-static .fw-sub, .fw-static .fw-quote, .fw-static .fw-sign {
+  animation: none; opacity: 1; transform: none;
+}
+.fw-static .fw-progress i { width: 100%; }
+body.reduce-motion .fw-stage * { animation: none !important; }
+body.reduce-motion .fw-kicker, body.reduce-motion .fw-portrait, body.reduce-motion .fw-thanks span,
+body.reduce-motion .fw-name, body.reduce-motion .fw-sub, body.reduce-motion .fw-quote, body.reduce-motion .fw-sign { opacity: 1 !important; transform: none !important; }
+
+@keyframes fw-spin { to { transform: rotate(360deg); } }
+@keyframes fw-crest-drift { from { transform: scale(.86); opacity: .04; } to { transform: scale(1.12); opacity: .13; } }
+@keyframes fw-rise { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: .9; } 100% { transform: translateY(-340px); opacity: 0; } }
+@keyframes fw-portrait-in { to { opacity: 1; transform: scale(1); } }
+@keyframes fw-letter-in { to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes fw-fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fw-progress { to { width: 100%; } }
+
+@media (max-width: 760px) {
+  .fw-stage { min-height: 300px; aspect-ratio: auto; max-height: none; padding: 12px 0; }
+  .fw-frame { padding: 18px 14px; gap: 5px; }
+  .fw-thanks { letter-spacing: .08em; }
+}

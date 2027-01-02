@@ -463,11 +463,33 @@
     }, 30);
   }
 
+  let farewellTimer = null;
+  let farewellSnap = null;
   function clearLiveTimer() {
     if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
     if (cmdTimer) { clearTimeout(cmdTimer); cmdTimer = null; }
+    if (farewellTimer) { clearTimeout(farewellTimer); farewellTimer = null; }
     if (ui.liveData) ui.liveData.cmdPending = false;
     if (AU) AU.stopAll();
+  }
+  // 卖人或买断成功后播放「Thank you」离队致谢小动画
+  function playFarewell(type, p, destName, fee) {
+    if (!p || !S) return;
+    const stats = S.seasonStats && S.seasonStats[p.id];
+    const career = Array.isArray(p.career) ? p.career : [];
+    const games = (stats && stats.games || 0) + career.reduce((a, c) => a + (c.games || 0), 0);
+    const wins = (stats && stats.wins || 0) + career.reduce((a, c) => a + (c.wins || 0), 0);
+    const mvps = (stats && stats.mvps || 0) + career.reduce((a, c) => a + (c.mvps || 0), 0);
+    const joined = p.joinedSeason || p.career && p.career[0] && p.career[0].season;
+    const seasons = joined ? Math.max(1, (S.season || 1) - joined + 1) : Math.max(1, career.length + 1);
+    farewellSnap = {
+      type, player: p, name: p.name, role: p.role, age: p.age, ovr: p.ovr,
+      clubName: U.TEAM_INDEX[S.clubId] ? U.TEAM_INDEX[S.clubId].name : S.clubId,
+      year: S.year || (S.season || 1), seasons, games, wins, mvps,
+      titles: p.titles || 0, destName, fee: fee || 0
+    };
+    openModal(M.farewellModal(S, farewellSnap), { size: 'xl', cls: 'farewell-dialog' });
+    farewellTimer = setTimeout(() => { farewellTimer = null; closeModal(true); }, settings.reduceMotion ? 2200 : 4600);
   }
   function scrollTop() { window.scrollTo(0, 0); }
 
@@ -2068,10 +2090,13 @@
     },
     doRelease(el) {
       const pid = el.dataset.pid;
+      const p = E.getUserRoster(S).find((x) => x.id === pid);
+      if (!p) return;
       const res = E.releasePlayer(S, pid);
       if (res.ok) {
         closeModal(true); autosave(); render();
         toast(res.message, 'success', 3200);
+        playFarewell('release', p, '自由市场', res.buyout);
       } else { toast(res.message, 'error'); }
     },
     negotiateRetire(el) {
@@ -2125,11 +2150,21 @@
     },
     doSell(el) {
       const pid = el.dataset.pid;
+      const p = E.getUserRoster(S).find((x) => x.id === pid);
+      if (!p) return;
       const res = E.sellPlayer(S, pid, Math.random);
       if (res.ok) {
         closeModal(true); autosave(); render();
         toast(res.message, 'success', 3200);
+        const dest = res.buyerId && U.TEAM_INDEX[res.buyerId] ? U.TEAM_INDEX[res.buyerId].name : '自由市场';
+        playFarewell('sale', p, dest, res.fee);
       } else { toast(res.message, 'error'); }
+    },
+    replayFarewell() {
+      if (!S || !farewellSnap) return;
+      if (farewellTimer) { clearTimeout(farewellTimer); farewellTimer = null; }
+      openModal(M.farewellModal(S, farewellSnap), { size: 'xl', cls: 'farewell-dialog' });
+      farewellTimer = setTimeout(() => { farewellTimer = null; closeModal(true); }, settings.reduceMotion ? 2200 : 4600);
     },
 
     setStyle(el) { S.tactics.style = el.dataset.id; autosave(); render(); },

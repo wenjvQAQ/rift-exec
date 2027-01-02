@@ -11,7 +11,7 @@
     CN_PREFIX, CN_SUFFIX, EN_HANDLES, SEASON_WEEKS, PLAYOFF_TEAMS, MAX_ROSTER, MIN_ROSTER,
     WEEKLY_SALARY_DIVISOR, TRANSFER_WINDOWS, FINISH_LABELS, TARGET_FINISH_LABELS,
     LEAGUES, SECONDARY_TEAMS, CUSTOM_TEAM, GAME_MODES,
-    ACADEMY_TIERS, ACADEMY_COACHES, ACADEMY_FOCUS, ACADEMY_BUDGETS, ACADEMY_SCOUTING, YOUTH, YOUTH_PROGRAMS,
+    ACADEMY_TIERS, ACADEMY_COACHES, ACADEMY_FOCUS, ACADEMY_BUDGETS, ACADEMY_SCOUTING, YOUTH, YOUTH_PROGRAMS, YOUTH_LDL,
     MAP_ZONES, LIVE_COMMANDS, LIVE_COMMAND_LIMIT,
     SPONSORS, SOCIAL_ACTIONS, SALARY_CAP_FACTOR, SALARY_CAP_WARN,
     PLAYOFF_FORMATS, PLAYOFF_FORMAT_FALLBACKS, SPONSOR_BRAND_TIERS, SPONSOR_CLAUSES,
@@ -2690,7 +2690,7 @@
   function makeAcademyState() {
     return {
       level: 0, coach: 'rookie', focus: 'fundamentals', budget: 'standard', scouting: 0,
-      program: 'duel', scrimHistory: [], lastDevSummary: null,
+      program: 'duel', scrimHistory: [], lastDevSummary: null, ldl: null,
       lastScoutAt: null, scoutCountSeason: 0, totalInvested: 0, weeklySpend: 0,
       promoted: 0, graduated: 0, signed: 0
     };
@@ -6420,6 +6420,7 @@
       growthMult: tier.growth * getAcademyCoach(state).growth * getAcademyBudget(state).mult * (1 + getFacilityBonuses(state).academyGrowth),
       scrimHistory: Array.isArray(A.scrimHistory) ? A.scrimHistory : [],
       lastDevSummary: A.lastDevSummary || null,
+      ldl: getLdlInfo(state),
       slots: tier.slots, used: (state.youthSquad || []).length, slotsLeft: youthSlotsLeft(state),
       weeklyCost: getAcademyWeeklyCost(state), scoutCost: sc.cost, scoutRemain: remain,
       canScout: A.level > 0 && remain === 0 && state.cash >= sc.cost && youthSlotsLeft(state) > 0,
@@ -6594,8 +6595,14 @@
         p.devLog.push({ season: state.season || 1, week: state.week || 1, before: Math.round(before * 10) / 10, after: p.ovr, brk: broke });
       }
     });
-    // 梯队周赛：2 级以上梯队每周与联赛其他青训营打一场教学赛
-    if (tier.level >= 2 && report.games > 0) {
+    // 1.2.2：已编排 LDL 分部的梯队每周参加一轮 LDL 双循环；否则沿用 2 级以上教学赛
+    if (ldlLineupReady(state)) {
+      const ldlRes = playYouthLdlRound(state, rng);
+      if (ldlRes) {
+        report.ldl = ldlRes;
+        report.scrim = { opponent: ldlRes.opponentName, win: ldlRes.win, score: ldlRes.score, ldl: true };
+      }
+    } else if (tier.level >= 2 && report.games > 0) {
       const avgOvr = (state.youthSquad || []).reduce((acc, x) => acc + x.ovr, 0) / Math.max(1, state.youthSquad.length);
       const winProb = clamp(0.38 + (avgOvr - 55) * 0.022 + tier.level * 0.03 + (coach.growth - 1) * 0.2, 0.18, 0.86);
       const win = rng() < winProb;
@@ -6726,6 +6733,248 @@
     addNews(state, 'youth', `【梯队调整】${p.name} 离开青训梯队，进入自由市场。`);
     return { ok: true, message: `${p.name} 已离开青训梯队。` };
   }
+
+  /* ======================================================================
+     9.6 青训 LDL 分部（1.2.2）：5 人首发 · 11 支 LDL 队 · 22 轮双循环
+     ====================================================================== */
+  function makeYouthLdlState() {
+    return {
+      season: null, round: 0, lineup: {}, schedule: [], aiPairs: [], results: [],
+      standings: {}, history: [], champion: 0, lastResult: null
+    };
+  }
+
+  function youthLdlOwnId(state) { return 'YOUTH_' + (state.clubId || 'CUS'); }
+  function youthLdlOwnName(state) {
+    const own = (state.teams || []).find((t) => t.id === state.clubId);
+    return (own ? own.name : '俱乐部') + ' 青训';
+  }
+
+  function ensureAcademyLdl(state) {
+    const A = state.academy;
+    if (!A) return makeYouthLdlState();
+    const base = makeYouthLdlState();
+    if (!A.ldl || typeof A.ldl !== 'object') A.ldl = base;
+    const ldl = A.ldl;
+    Object.keys(base).forEach((k) => { if (ldl[k] === undefined) ldl[k] = base[k]; });
+    if (!ldl.lineup || typeof ldl.lineup !== 'object' || Array.isArray(ldl.lineup)) ldl.lineup = {};
+    if (!Array.isArray(ldl.schedule)) ldl.schedule = [];
+    if (!Array.isArray(ldl.results)) ldl.results = [];
+    if (!Array.isArray(ldl.history)) ldl.history = [];
+    if (!ldl.standings || typeof ldl.standings !== 'object') ldl.standings = {};
+    if (ldl.season !== state.season || ldl.schedule.length !== YOUTH_LDL.roundsPerHalf * 2 ||
+        !Array.isArray(ldl.aiPairs) || ldl.aiPairs.length !== YOUTH_LDL.roundsPerHalf * 2) {
+      buildYouthLdlSchedule(state);
+    }
+    return ldl;
+  }
+
+  function applyLdlGameResult(standings, a, b, rng) {
+    if (!a || !b || a.id === b.id) return null;
+    const pa = a.isUser ? 0 : (a.baseOvr || 64);
+    const pb = b.isUser ? 0 : (b.baseOvr || 64);
+    const winA = pa === 0 ? false : (pb === 0 ? true : rng() < clamp(0.5 + (pa - pb) * 0.05, 0.16, 0.84));
+    const winner = winA ? a : b, loser = winA ? b : a;
+    const gl = rng() < 0.52 ? 0 : 1;
+    const ws = standings[winner.id], ls = standings[loser.id];
+    if (ws && ls) {
+      ws.w += 1; ws.gw += 2; ws.gl += gl; ws.pts += YOUTH_LDL.winPoints + gl * YOUTH_LDL.gameWinPoints;
+      ls.l += 1; ls.gw += gl; ls.gl += 2; ls.pts += gl * YOUTH_LDL.gameWinPoints;
+    }
+    return { winner: winner.id, loser: loser.id, score: `2 : ${gl}` };
+  }
+
+  function buildYouthLdlSchedule(state) {
+    const ldl = ensureAcademyLdlRaw(state);
+    const seed = (state.year || 2024) * 997 + String(state.clubId || 'CUS').split('').reduce((a, c) => a + c.charCodeAt(0), 0) * 31 + 17;
+    const rng = seededRng(seed);
+    const foes = buildSecondaryTeams(state.year, rng).map((t) => ({
+      id: t.id, name: t.name, code: t.code, baseOvr: t.baseOvr, colors: t.colors
+    }));
+    const own = (state.teams || []).find((t) => t.id === state.clubId);
+    const ownId = youthLdlOwnId(state);
+    const ownTeam = { id: ownId, name: youthLdlOwnName(state), code: (own ? own.code : 'Y') + 'Y', baseOvr: 0, isUser: true };
+    const all = [ownTeam].concat(foes);
+    const standings = {};
+    all.forEach((t) => {
+      standings[t.id] = { id: t.id, name: t.name, code: t.code, w: 0, l: 0, gw: 0, gl: 0, pts: 0, isUser: !!t.isUser };
+    });
+    const rounds = [];
+    const aiPairs = [];
+    let order = all.slice();
+    for (let r = 0; r < YOUTH_LDL.roundsPerHalf; r++) {
+      const pairs = [];
+      for (let i = 0; i < order.length / 2; i++) pairs.push([order[i], order[order.length - 1 - i]]);
+      const userPair = pairs.find((pr) => pr[0].id === ownId || pr[1].id === ownId);
+      const foe = userPair[0].id === ownId ? userPair[1] : userPair[0];
+      rounds.push({ round: r + 1, opponentId: foe.id, opponentName: foe.name, opponentOvr: foe.baseOvr, home: userPair[0].id === ownId });
+      aiPairs.push(pairs.filter((pr) => pr !== userPair).map((pr) => ({ a: { id: pr[0].id, baseOvr: pr[0].baseOvr, isUser: pr[0].isUser }, b: { id: pr[1].id, baseOvr: pr[1].baseOvr, isUser: pr[1].isUser } })));
+      order = [order[0]].concat([order[order.length - 1]]).concat(order.slice(1, order.length - 1));
+    }
+    for (let r = 0; r < YOUTH_LDL.roundsPerHalf; r++) {
+      const first = rounds[r];
+      rounds.push({ round: YOUTH_LDL.roundsPerHalf + r + 1, opponentId: first.opponentId, opponentName: first.opponentName, opponentOvr: first.opponentOvr, home: !first.home });
+      aiPairs.push(aiPairs[r].map((g) => ({ a: g.b, b: g.a })));
+    }
+    ldl.season = state.season;
+    ldl.round = 0;
+    ldl.schedule = rounds;
+    ldl.aiPairs = aiPairs;
+    ldl.results = [];
+    ldl.standings = standings;
+    ldl.lastResult = null;
+    return ldl;
+  }
+
+  // 归一化但不触发赛程重建，供 buildYouthLdlSchedule 内部调用
+  function ensureAcademyLdlRaw(state) {
+    const A = state.academy;
+    if (!A) return makeYouthLdlState();
+    const base = makeYouthLdlState();
+    if (!A.ldl || typeof A.ldl !== 'object') A.ldl = base;
+    const ldl = A.ldl;
+    Object.keys(base).forEach((k) => { if (ldl[k] === undefined) ldl[k] = base[k]; });
+    return ldl;
+  }
+
+  function getLdlLineupPlayers(state) {
+    const ldl = ensureAcademyLdl(state);
+    const squad = state.youthSquad || [];
+    return ROLES.map((role) => {
+      const id = ldl.lineup[role];
+      return id ? (squad.find((p) => p.id === id) || null) : null;
+    });
+  }
+
+  function ldlLineupReady(state) {
+    if ((state.academy && state.academy.level || 0) < YOUTH_LDL.minTier) return false;
+    return getLdlLineupPlayers(state).every(Boolean);
+  }
+
+  function getLdlStandings(state) {
+    const ldl = ensureAcademyLdl(state);
+    return Object.values(ldl.standings || {}).sort((a, b) =>
+      (b.pts - a.pts) || ((b.gw - b.gl) - (a.gw - a.gl)) || (b.w - a.w) || a.name.localeCompare(b.name)
+    );
+  }
+
+  function getLdlInfo(state) {
+    const ldl = ensureAcademyLdl(state);
+    const standings = getLdlStandings(state);
+    const ownId = youthLdlOwnId(state);
+    const myRow = standings.find((x) => x.id === ownId) || { w: 0, l: 0, gw: 0, gl: 0, pts: 0 };
+    return {
+      ready: ldlLineupReady(state),
+      lineup: getLdlLineupPlayers(state),
+      next: ldl.schedule[ldl.round] || null,
+      round: ldl.round, totalRounds: ldl.schedule.length,
+      rank: standings.findIndex((x) => x.id === ownId) + 1,
+      teams: standings.length,
+      wins: myRow.w, losses: myRow.l, points: myRow.pts,
+      standings, results: ldl.results.slice().reverse().slice(0, 8),
+      history: ldl.history || [], champion: ldl.champion || 0,
+      ownId, ownName: youthLdlOwnName(state),
+      canAuto: (state.academy && state.academy.level || 0) >= YOUTH_LDL.minTier && (state.youthSquad || []).length >= YOUTH_LDL.lineupSize
+    };
+  }
+
+  function setLdlLineup(state, role, playerId) {
+    if (!ROLES.includes(role)) return { ok: false, message: '未知位置。' };
+    const ldl = ensureAcademyLdl(state);
+    const p = playerId ? (state.youthSquad || []).find((x) => x.id === playerId) : null;
+    if (playerId && !p) return { ok: false, message: '该选手不在青训梯队。' };
+    Object.keys(ldl.lineup).forEach((r) => { if (r !== role && ldl.lineup[r] === playerId) ldl.lineup[r] = null; });
+    ldl.lineup[role] = p ? p.id : null;
+    return { ok: true, message: p ? `${p.name} 已出任 LDL 分部 ${ROLE_META[role].name}。` : `已清空 LDL 分部 ${ROLE_META[role].name}。` };
+  }
+
+  function autoLdlLineup(state) {
+    const ldl = ensureAcademyLdl(state);
+    const squad = state.youthSquad || [];
+    if ((state.academy && state.academy.level || 0) < YOUTH_LDL.minTier) return { ok: false, message: 'LDL 分部需先将青训梯队升级至「城市青训基地」。' };
+    if (squad.length < YOUTH_LDL.lineupSize) return { ok: false, message: `至少需要 ${YOUTH_LDL.lineupSize} 名青训苗子才能组建 LDL 分部（当前 ${squad.length} 人）。` };
+    const used = new Set();
+    ROLES.forEach((role) => {
+      const pool = squad.filter((p) => !used.has(p.id));
+      const fit = pool.filter((p) => p.role === role).sort((a, b) => (b.ovr - a.ovr));
+      const best = fit[0] || pool.sort((a, b) => b.ovr - a.ovr)[0];
+      if (best) { used.add(best.id); ldl.lineup[role] = best.id; }
+    });
+    addNews(state, 'youth', '【LDL 分部】已按位置与能力自动编排 5 人首发名单，本周起参加 LDL 双循环赛程。');
+    return { ok: true, count: used.size, message: `LDL 分部首发已自动编排（${used.size} 人）。` };
+  }
+
+  function playYouthLdlRound(state, rng) {
+    rng = rng || Math.random;
+    const ldl = ensureAcademyLdl(state);
+    if (!ldlLineupReady(state) || ldl.round >= ldl.schedule.length) return null;
+    const match = ldl.schedule[ldl.round];
+    // 当轮其余 5 场 LDL 对局同步结算，积分榜逐周推进
+    const roundAi = Array.isArray(ldl.aiPairs) ? ldl.aiPairs[ldl.round] : null;
+    if (roundAi) roundAi.forEach((g) => applyLdlGameResult(ldl.standings, g.a, g.b, rng));
+    const lineup = getLdlLineupPlayers(state);
+    const coach = getAcademyCoach(state);
+    const bonus = (coach.growth - 1) * 2 + (match.home ? 0.8 : 0) + (state.academy.level || 0) * 2;
+    const ourOvr = round1(lineup.reduce((acc, p) => acc + p.ovr, 0) / lineup.length + bonus);
+    const oppOvr = round1((match.opponentOvr || 64) + (rng() - 0.5) * 2);
+    const win = rng() < clamp(0.5 + (ourOvr - oppOvr) * 0.038, 0.14, 0.88);
+    const gl = rng() < 0.52 ? 0 : 1;
+    const score = win ? `2 : ${gl}` : `${gl} : 2`;
+    const ownId = youthLdlOwnId(state);
+    const ws = ldl.standings[ownId], ls = ldl.standings[match.opponentId];
+    if (ws && ls) {
+      if (win) {
+        ws.w += 1; ws.gw += 2; ws.gl += gl; ws.pts += YOUTH_LDL.winPoints + gl * YOUTH_LDL.gameWinPoints;
+        ls.l += 1; ls.gw += gl; ls.gl += 2; ls.pts += gl * YOUTH_LDL.gameWinPoints;
+      } else {
+        ws.l += 1; ws.gw += gl; ws.gl += 2; ws.pts += gl * YOUTH_LDL.gameWinPoints;
+        ls.w += 1; ls.gw += 2; ls.gl += gl; ls.pts += YOUTH_LDL.winPoints + gl * YOUTH_LDL.gameWinPoints;
+      }
+    }
+    const res = {
+      round: match.round, season: state.season || 1, week: state.week || 1,
+      opponentId: match.opponentId, opponentName: match.opponentName, home: match.home,
+      win, score, ourOvr, oppOvr, lineup: lineup.map((p) => p.id)
+    };
+    ldl.results.push(res);
+    ldl.lastResult = res;
+    ldl.round += 1;
+
+    lineup.forEach((p) => {
+      const before = p.ovr;
+      const boost = (YOUTH_LDL.weeklyGrowthBonus + (win ? YOUTH_LDL.winGrowthBonus : 0)) * (0.8 + rng() * 0.4);
+      ['mech', 'lane', 'fight', 'macro'].forEach((a) => { p.attrs[a] = clamp(p.attrs[a] + boost, 30, 99); });
+      ['mech', 'lane', 'fight', 'macro', 'consistency', 'leadership'].forEach((a) => { p.attrs[a] = round2(p.attrs[a]); });
+      refreshPlayer(p);
+      p.value = 0;
+      p.academyGames = (p.academyGames || 0) + 2 + gl;
+      p.morale = clamp(p.morale + (win ? YOUTH_LDL.winMorale : YOUTH_LDL.lossMorale), 0, 100);
+      p.ready = p.age >= YOUTH.promoteMinAge && p.ovr >= YOUTH.promoteMinOvr;
+      if (p.ovr !== before) {
+        p.devLog = (p.devLog || []).slice(-7);
+        p.devLog.push({ season: state.season || 1, week: state.week || 1, before: Math.round(before * 10) / 10, after: p.ovr, brk: false, ldl: true });
+      }
+    });
+
+    const A = state.academy;
+    A.lastScrim = { season: res.season, week: res.week, opponent: match.opponentName, win, score, ldl: true };
+    A.scrimHistory = (Array.isArray(A.scrimHistory) ? A.scrimHistory : []).concat([Object.assign({}, A.lastScrim)]).slice(-8);
+    addNews(state, 'youth', `【LDL 分部】第 ${match.round} 轮${match.home ? '主场' : '客场'}对阵 ${match.opponentName}，${win ? '力克' : '惜败'} ${score}（青训阵容均分 ${ourOvr} vs ${oppOvr}）。`);
+
+    if (ldl.round >= ldl.schedule.length) {
+      const rank = getLdlStandings(state).findIndex((x) => x.id === ownId) + 1;
+      ldl.history.push({ season: state.season, rank, w: ws ? ws.w : 0, l: ws ? ws.l : 0, champion: rank === 1 });
+      if (rank === 1) ldl.champion = (ldl.champion || 0) + 1;
+      if (rank <= 3) {
+        state.fanbase = clamp(round1((state.fanbase || 0) + (rank === 1 ? 3.5 : rank === 2 ? 2 : 1)), 0, 100);
+        state.boardConfidence = clamp(round1((state.boardConfidence || 0) + (rank === 1 ? 3 : 1.5)), 3, 100);
+      }
+      addNews(state, 'youth', `【LDL 赛季结算】青训分部第 ${state.season} 赛季排名第 ${rank} / ${standingsLen(ldl)}${rank <= 3 ? '，俱乐部声望与董事会信心提升。' : '。'}`);
+    }
+    return res;
+  }
+
+  function standingsLen(ldl) { return Object.keys(ldl.standings || {}).length; }
 
   /* ======================================================================
      10. 随机事件
@@ -9104,7 +9353,9 @@
     getAcademyTier, getAcademyCoach, getAcademyFocus, getAcademyBudget, getAcademyScouting, getAcademyProgram,
     getAcademyWeeklyCost, getAcademyInfo, youthSlotsLeft, generateYouthProspect,
     upgradeAcademy, setAcademyOption, scoutYouth, youthSigningCost, signYouth,
-    applyYouthDevelopment, focusTrainYouth, promoteYouth, releaseYouth,
+    applyYouthDevelopment, focusTrainYouth, promoteYouth, releaseYouth, renameYouth,
+    ensureAcademyLdl, getLdlInfo, getLdlStandings, getLdlLineupPlayers, ldlLineupReady,
+    setLdlLineup, autoLdlLineup, playYouthLdlRound,
     // 联赛升级
     maybePromoteLeague, promoteToLPL,
     // 阵容

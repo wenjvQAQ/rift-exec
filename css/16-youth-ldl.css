@@ -1,0 +1,120 @@
+/* ==========================================================================
+   RIFT EXEC · v1.2.2 青训 LDL 分部
+   仅作用于 .ya-ldl 与 LDL 分部弹窗
+   ========================================================================== */
+.ya-ldl {
+  --ldl-txt: #1b2b46;
+  --ldl-muted: #6c82a1;
+  --ldl-line: rgba(32, 66, 116, 0.13);
+  --ldl-gold: #b47d22;
+  --ldl-gold-line: rgba(196, 142, 40, 0.38);
+  --ldl-gold-soft: rgba(196, 142, 40, 0.12);
+  --ldl-blue: #2f6fd6;
+  margin-bottom: 14px;
+  border-color: rgba(47, 111, 214, 0.24);
+  background: linear-gradient(135deg, #f4f8ff, #ffffff 54%);
+  color: var(--ldl-txt);
+}
+.ya-ldl .panel-head .kicker { color: var(--ldl-blue); }
+.ldl-head-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+
+/* ---- 分部简报 ---- */
+.ldl-summary {
+  display: grid; grid-template-columns: 96px repeat(3, minmax(0, 1fr)) minmax(180px, 1.45fr); gap: 9px;
+  align-items: stretch; margin-bottom: 12px;
+}
+.ldl-badge {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  border-radius: 11px; padding: 10px 6px; color: #f4f8ff;
+  background: radial-gradient(circle at 50% 20%, #2f6fd6, #12294c 78%);
+  border: 1px solid rgba(242, 198, 92, 0.42);
+  box-shadow: 0 8px 18px rgba(18, 41, 76, 0.2);
+}
+.ldl-badge span { font-family: var(--font-num); font-size: 23px; font-weight: 900; letter-spacing: 0.06em; line-height: 1; color: #f2c65c; }
+.ldl-badge small { font-family: var(--font-num); font-size: 7.5px; letter-spacing: 0.14em; color: #b9cde8; }
+.ldl-fact {
+  padding: 10px 12px; border-radius: 10px; background: #ffffff;
+  border: 1px solid var(--ldl-line); min-width: 0;
+}
+.ldl-fact span { display: block; font-size: 10px; color: var(--ldl-muted); }
+.ldl-fact b { display: block; margin-top: 4px; font-family: var(--font-num); font-size: 14.5px; font-weight: 820; color: var(--ldl-txt); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ldl-fact b small { font-size: 10.5px; font-weight: 650; color: var(--ldl-gold); }
+.ldl-next b { font-family: inherit; font-size: 12.8px; }
+
+/* ---- 五人首发槽位 ---- */
+.ldl-lineup { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; }
+.ldl-slot {
+  display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 11px 8px;
+  border-radius: 11px; border: 1px solid var(--ldl-line); background: #fff;
+  cursor: pointer; transition: 0.16s ease; min-width: 0;
+  border-top: 3px solid var(--rc, var(--ldl-blue));
+}
+.ldl-slot:hover { border-color: var(--ldl-blue); box-shadow: 0 4px 14px rgba(47, 111, 214, 0.1); transform: translateY(-1px); }
+.ldl-slot.empty { border-top-style: dashed; background: #f8fafd; }
+.ldl-slot-role {
+  font-size: 9.5px; font-weight: 780; letter-spacing: 0.08em; padding: 2px 8px; border-radius: 999px;
+  color: var(--rc, var(--ldl-blue)); background: rgba(47, 111, 214, 0.08);
+}
+.ldl-slot strong { display: block; font-size: 12.8px; color: var(--ldl-txt); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ldl-slot small { display: block; font-size: 10.2px; color: var(--ldl-muted); }
+.ldl-slot-plus {
+  width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center;
+  border: 1px dashed rgba(47, 111, 214, 0.35); color: var(--ldl-blue); background: #eef4ff;
+}
+
+/* ---- 最近战报 ---- */
+.ldl-results { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
+.ldl-res {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 7px;
+  font-size: 10.5px; border: 1px solid transparent;
+}
+.ldl-res.win { color: #14865a; background: rgba(20, 134, 90, 0.08); border-color: rgba(20, 134, 90, 0.22); }
+.ldl-res.loss { color: #c34052; background: rgba(195, 64, 82, 0.07); border-color: rgba(195, 64, 82, 0.2); }
+.ldl-res b { font-family: var(--font-num); font-size: 9.5px; opacity: 0.72; }
+.ldl-res em { font-style: normal; font-family: var(--font-num); font-weight: 820; }
+.ldl-res small { opacity: 0.88; }
+.ldl-note { display: flex; align-items: flex-start; gap: 6px; margin: 11px 0 0; font-size: 11px; line-height: 1.6; color: var(--ldl-muted); }
+.ldl-note .ic { flex: none; margin-top: 2px; color: var(--ldl-blue); }
+
+/* ---- 阵容指派弹窗 ---- */
+.modal-dialog.ldl-pick-dialog { width: calc(100vw - 40px); max-width: 680px; }
+.ldl-pick-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; background: #eef4ff; border: 1px solid rgba(47, 111, 214, 0.22); margin-bottom: 11px; }
+.ldl-pick-head .ic { color: var(--ldl-blue); }
+.ldl-pick-head strong { font-size: 13px; color: var(--ldl-txt); }
+.ldl-pick-head small { font-size: 10.5px; color: var(--ldl-muted); }
+.ldl-pick-list { display: flex; flex-direction: column; gap: 7px; max-height: 52vh; overflow-y: auto; padding-right: 2px; }
+.ldl-pick {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px;
+  background: #fff; border: 1px solid rgba(32, 66, 116, 0.13); border-left: 3px solid var(--rc, var(--ldl-blue));
+}
+.ldl-pick.on { background: #f0f9f4; border-left-color: #14865a; }
+.ldl-pick-info { flex: 1; min-width: 0; }
+.ldl-pick-info strong { display: block; font-size: 12.8px; color: var(--ldl-txt); }
+.ldl-pick-info small { display: block; font-size: 10.6px; color: var(--ldl-muted); margin-top: 2px; }
+
+/* ---- 积分榜弹窗 ---- */
+.modal-dialog.ldl-standings-dialog { width: calc(100vw - 40px); max-width: 760px; }
+.ldl-st-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 10px; }
+.ldl-st-head .ic { color: var(--ldl-blue); }
+.ldl-st-head strong { font-size: 13.5px; color: var(--ldl-txt); }
+.ldl-st-head span { font-size: 10.6px; color: var(--ldl-muted); }
+.ldl-table { width: 100%; }
+.ldl-table .ldl-user-row { background: rgba(196, 142, 40, 0.1); }
+.ldl-table .ldl-user-row td { color: var(--ldl-gold); font-weight: 750; }
+.ldl-hist { margin-top: 12px; }
+.ldl-hist .al-label { display: block; font-size: 10.8px; color: var(--ldl-muted); margin-bottom: 6px; }
+.ldl-hist > div { display: flex; flex-wrap: wrap; gap: 5px; }
+.ldl-hist-chip { padding: 3px 8px; border-radius: 6px; font-size: 10.5px; color: var(--ldl-txt); background: #f6f8fc; border: 1px solid rgba(32, 66, 116, 0.13); }
+.ldl-hist-chip.champ { color: var(--ldl-gold); background: var(--ldl-gold-soft); border-color: var(--ldl-gold-line); }
+
+@media (max-width: 1180px) {
+  .ldl-summary { grid-template-columns: 90px repeat(2, minmax(0, 1fr)); }
+  .ldl-next { grid-column: 1 / -1; }
+  .ldl-lineup { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .ldl-summary { grid-template-columns: 1fr 1fr; }
+  .ldl-badge { grid-column: 1 / -1; }
+  .ldl-lineup { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ldl-head-actions { justify-content: flex-start; }
+}

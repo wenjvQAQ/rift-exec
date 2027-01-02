@@ -1716,10 +1716,25 @@
     ];
     const flowHTML = flow.map((f, i) => `${i ? icon('chevronRight', 16) : ''}<div class="${f.on ? 'cur' : ''}"><b>${f.n}</b><strong>${f.t}</strong><span>${f.d}</span></div>`).join('');
 
+    const ldl = info.ldl;
+    const ldlSlots = D.ROLES.map((role, idx) => {
+      const p = ldl.lineup[idx] || null;
+      return `<button class="ldl-slot ${p ? 'filled' : 'empty'}" data-action="pickLdlSlot" data-role="${role}" style="--rc:${D.ROLE_META[role].color}">
+        <span class="ldl-slot-role">${esc(D.ROLE_META[role].name)}</span>
+        ${p ? `${avatar(p, 36)}<strong>${esc(p.name)}</strong><small>OVR ${p.ovr} · 潜力 ${p.potential}</small>` : `<span class="ldl-slot-plus">${icon('plus', 18)}</span><strong>待指派</strong><small>点击选择苗子</small>`}
+      </button>`;
+    }).join('');
+    const ldlResults = ldl.results.slice(0, 6).map((r) => `<span class="ldl-res ${r.win ? 'win' : 'loss'}" title="第 ${r.round} 轮 · ${r.home ? '主场' : '客场'} · 我方均分 ${r.ourOvr} vs ${r.oppOvr}"><b>R${r.round}</b><em>${esc(r.score)}</em><small>${r.win ? '胜' : '负'} ${esc(r.opponentName)}</small></span>`).join('');
+    const ldlNote = A.level < D.YOUTH_LDL.minTier
+      ? `将青训梯队升级至「${esc(D.ACADEMY_TIERS[D.YOUTH_LDL.minTier].name)}」后开放 LDL 分部，与 11 支 LDL 队打完整 22 轮双循环。`
+      : !ldl.ready
+        ? `签下至少 ${D.YOUTH_LDL.lineupSize} 名苗子并指派五个位置后，每周比赛日自动参加一轮 LDL 联赛（当前 ${squad.length}/${D.YOUTH_LDL.lineupSize} 人，已指派 ${ldl.lineup.filter(Boolean).length}/${D.YOUTH_LDL.lineupSize}）。`
+        : `每周比赛日自动出战 LDL：首发苗子额外获得比赛经验、成长与士气；赛季前三名提升俱乐部声望与董事会信心。`;
+
     return `<div class="view academy-view ya-v121">
       <div class="ya-hero">
         <div class="ya-hero-main">
-          <span class="kicker">YOUTH ACADEMY · v1.2.1 青训重制 · ${esc(league.name)}</span>
+          <span class="kicker">YOUTH ACADEMY · v1.2.2 LDL 分部 · ${esc(league.name)}</span>
           <div class="ya-hero-title">
             <div class="ya-crest"><span>${esc(info.tier.glyph)}</span></div>
             <div><h2>青训基地</h2><p>${A.level > 0 ? `当前「${esc(info.tier.name)}」· ${esc(info.tier.effect)}` : '从第一间训练室开始，亲手搭起属于俱乐部的造星流水线。'}</p></div>
@@ -1732,7 +1747,7 @@
         <div class="ya-hero-side">
           <div class="ya-brief">
             <div><span>上周全队成长</span><b>${summary ? '+' + Number(summary.totalGain || 0).toFixed(1) : '—'}</b></div>
-            <div><span>梯队教学赛</span><b>${scrims.length ? `${scrimWins} 胜 / ${scrims.length} 场` : '未开赛'}</b></div>
+            <div><span>${ldl.ready ? 'LDL 分部战绩' : '梯队教学赛'}</span><b>${scrims.length ? `${scrimWins} 胜 / ${scrims.length} 场` : '未开赛'}</b></div>
             <div><span>可晋升苗子</span><b class="${readyList.length ? 'gold-text' : ''}">${readyList.length} 人</b></div>
           </div>
           <div class="ya-hero-actions">
@@ -1744,6 +1759,27 @@
       </div>
 
       <div class="ac-flow ya-pipeline">${flowHTML}</div>
+
+      <section class="panel ya-ldl" id="youthLdlPanel">
+        <div class="panel-head">
+          <div><span class="kicker">LDL ACADEMY DIVISION · v1.2.2</span><h3>LDL 青训分部</h3></div>
+          <div class="ldl-head-actions">
+            <button class="btn ghost sm" data-action="openLdlStandings">${icon('standings', 14)} 积分榜</button>
+            <button class="btn primary sm" data-action="autoLdlLineup" ${ldl.canAuto ? '' : 'disabled'}>${icon('roster', 14)} 自动最佳阵容</button>
+            <button class="btn ghost sm" data-action="openPatch122Notes">${icon('star', 14)} 1.2.2 更新说明<i class="pn-new-dot">NEW</i></button>
+          </div>
+        </div>
+        <div class="ldl-summary">
+          <div class="ldl-badge"><span>LDL</span><small>DEVELOPMENT</small></div>
+          <div class="ldl-fact"><span>当前排名</span><b>${ldl.round ? `第 ${ldl.rank} / ${ldl.teams}` : '待首轮'}</b></div>
+          <div class="ldl-fact"><span>赛季战绩</span><b>${ldl.wins} 胜 ${ldl.losses} 负<small> · ${ldl.points} 分</small></b></div>
+          <div class="ldl-fact"><span>赛程进度</span><b>第 ${Math.min(ldl.round + 1, ldl.totalRounds)} / ${ldl.totalRounds} 轮</b></div>
+          <div class="ldl-fact ldl-next"><span>下一轮对手</span><b>${ldl.next ? `${ldl.next.home ? '主场' : '客场'} vs ${esc(ldl.next.opponentName)}` : '本赛季已完赛'}</b></div>
+        </div>
+        <div class="ldl-lineup">${ldlSlots}</div>
+        ${ldlResults ? `<div class="ldl-results">${ldlResults}</div>` : ''}
+        <p class="ldl-note">${icon('info', 14)} ${ldlNote}</p>
+      </section>
 
       <div class="ac-stats">
         <div class="fin-tile"><span class="st-ico">${icon('star', 17)}</span><span class="st-label">梯队等级</span><b class="st-val">${esc(info.tier.name)}</b><span class="st-sub">${esc(info.tier.effect)}</span></div>

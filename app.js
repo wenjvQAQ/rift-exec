@@ -1756,6 +1756,7 @@
     openHelp() { openModal(M.helpModal(), { size: 'xl', cls: 'help-modal' }); },
     openPatchNotes() { openModal(M.patchNotesModal(), { size: 'xl', cls: 'patch-notes-dialog' }); },
     openPatch121Notes() { openModal(M.patchNotes121Modal(), { size: 'xl', cls: 'patch-notes-dialog ya-patch121-dialog' }); },
+    openPatch122Notes() { openModal(M.patchNotes122Modal(), { size: 'xl', cls: 'patch-notes-dialog ya-patch122-dialog' }); },
     openSettings() {
       if (AU) { AU.refreshClips().then(() => refreshVoicePackSection()); AU.listVoices(); }
       openModal(M.settingsModal(settings), { size: 'lg', cls: 'settings-console-dialog ' + (settings.uiTheme === 'dark' ? 'theme-dark' : '') });
@@ -2178,6 +2179,28 @@
     doReleaseYouth(el) {
       const res = E.releaseYouth(S, el.dataset.pid);
       if (res.ok) { closeModal(true); autosave(); render(); toast(res.message, 'info'); }
+      else toast(res.message, 'error');
+    },
+
+    // 1.2.2 青训 LDL 分部
+    openLdlStandings() { openModal(M.ldlStandingsModal(S), { size: 'lg', cls: 'ldl-standings-dialog' }); },
+    pickLdlSlot(el) { openModal(M.ldlLineupModal(S, el.dataset.role), { size: 'lg', cls: 'ldl-pick-dialog' }); },
+    setLdlLineup(el) {
+      const role = el.dataset.role;
+      const res = E.setLdlLineup(S, role, el.dataset.pid || null);
+      if (res.ok) {
+        autosave();
+        if (el.dataset.close) {
+          closeModal(true);
+          render();
+          openModal(M.ldlLineupModal(S, role), { size: 'lg', cls: 'ldl-pick-dialog' });
+        } else render();
+        toast(res.message, 'success');
+      } else toast(res.message, 'error');
+    },
+    autoLdlLineup() {
+      const res = E.autoLdlLineup(S);
+      if (res.ok) { autosave(); render(); toast(res.message, 'success'); }
       else toast(res.message, 'error');
     },
 

@@ -58,6 +58,17 @@ v1.2 在完全保留 1.1.x 存档（`rift_exec_saves_v1`）与已验证平衡的
 
 - **存档与平衡兼容**：`makeAcademyState()` 补齐 `program`、`scrimHistory`、`lastDevSummary` 默认值，旧存档读取时自动迁移，无需清档；默认「一对一加练」与旧版特训数值完全一致，全部原有按钮、改名、每周成长、晋升与毕业规则保持不变。
 
+### v1.2.2「青训出海」LDL 分部
+
+青训页「1.2.2 更新说明」入口（`patchNotes122Modal`）呈现本轮新增，把青训梯队正式送入发展联赛：
+
+1. **青训 LDL 分部**：梯队升至「城市青训基地」并签下至少 5 名苗子后，即可与 11 支 LDL 队伍打完整 22 轮双循环 BO3；赛程按开局年份动态生成对手实力，独立于一队主线联赛，接手 LPL 俱乐部也能让青训打满 LDL 赛季。
+2. **五位置首发与一键最佳阵容**：按 TOP / JGL / MID / ADC / SUP 指派首发，点击槽位从全部苗子中挑选（对口位置优先高亮、跨位置自动腾出原槽位），或一键排出当前最强五人。
+3. **逐周积分榜与赛果战报**：12 队积分榜随轮次真实推进（胜 3 分、每胜一小局 +1 分），其余 5 场 LDL 对局同轮结算；青训基地显示排名、战绩、下一轮对手与最近战报，积分榜弹窗沉淀历季战绩。
+4. **成长闭环**：LDL 首发苗子每周获得额外比赛经验、属性成长与士气，梯队赛场次与 `devLog` 同步记录；赛季前三名提升俱乐部粉丝基础与董事会信心，夺冠计入 LDL 分部冠军数。
+
+- **存档兼容**：`academy.ldl` 在读取旧存档时自动补齐并生成当季赛程与积分榜；未组建分部时完全沿用 1.2.1 教学赛与全部操作，零破坏。
+
 ## 本地运行
 
 无任何构建步骤与第三方依赖：
@@ -146,7 +157,7 @@ v1.2 在完全保留 1.1.x 存档（`rift_exec_saves_v1`）与已验证平衡的
 - `sim-wasm.js`：**自动生成**的 Rust WASM 内联包与加载器（暴露全局 `RiftSimNative`）
 - `native/sim_core.rs`：Rust 原生模拟内核源码（单场 `simulate_game` 与批量系列赛 `simulate_batch`）
 - `native/build-wasm.mjs`：Rust → WASM 编译与 base64 内联打包脚本
-- `css/01-base.css` … `css/09-v12.css` / `css/10-live-refactor.css` / `css/11-start-epic.css` / `css/12-live-studio.css` / `css/13-settings-console.css` / `css/14-patch-notes.css` / `css/15-academy-v121.css`：模块化样式
+- `css/01-base.css` … `css/09-v12.css` / `css/10-live-refactor.css` / `css/11-start-epic.css` / `css/12-live-studio.css` / `css/13-settings-console.css` / `css/14-patch-notes.css` / `css/15-academy-v121.css` / `css/16-youth-ldl.css`：模块化样式
 - `data.js` / `rosters.js` / `intl-rosters.js` / `player-lore.js` / `logos.js` / `intl-logos.js`：静态数据、生涯荣誉档案库与队标索引
 - `engine.js`：生涯、经济、转会、退役、原生桥接（含 JS 回退）、涌现式团战与临场指挥引擎
 - `audio.js`：WebAudio 音效、TTS 语音与 IndexedDB 自定义语音包

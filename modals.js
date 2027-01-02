@@ -1810,6 +1810,122 @@
     return shell({ kicker: 'PATCH NOTES · V1.2.1', title: '1.2.1 青训重制更新说明', body, bodyCls: 'patch-notes-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 前往青训基地</button>` });
   }
 
+  /* ------------------------------ 1.2.2 LDL 分部阵容指派 ------------------------------ */
+  function ldlLineupModal(S, role) {
+    const info = E.getAcademyInfo(S);
+    const ldl = info.ldl;
+    if (!D.ROLES.includes(role)) return '';
+    const squad = (S.youthSquad || []).slice().sort((a, b) => (a.role === role ? -1 : 0) - (b.role === role ? -1 : 0) || b.ovr - a.ovr);
+    const rows = squad.map((p) => {
+      const current = ldl.lineup[role] === p.id;
+      const elsewhere = Object.keys(ldl.lineup).find((r) => r !== role && ldl.lineup[r] === p.id);
+      return `<div class="ldl-pick ${current ? 'on' : ''} ${p.role === role ? 'fit' : ''}" style="--rc:${D.ROLE_META[p.role].color}">
+        ${avatar(p, 40)}
+        <div class="ldl-pick-info"><strong>${esc(p.name)}</strong><small>${D.ROLE_META[p.role].name} · ${p.age} 岁 · 能力 <b>${p.ovr}</b> / 潜力 <b class="gold-text">${p.potential}</b> · ${esc((D.TRAITS[p.trait] || D.TRAITS.none).name)}</small></div>
+        ${elsewhere ? `<span class="pill subtle">原 ${esc(D.ROLE_META[elsewhere].name)}</span>` : ''}
+        ${p.role === role ? `<span class="pill win">对口</span>` : ''}
+        <button class="btn sm ${current ? 'ghost' : 'primary'}" data-action="setLdlLineup" data-role="${role}" data-pid="${p.id}" data-close="1" ${current ? 'disabled' : ''}>${current ? '已出场' : '指派'}</button>
+      </div>`;
+    }).join('');
+    const body = `<div class="ldl-pick-wrap">
+      <div class="ldl-pick-head">${icon('roster', 16)} <strong>指派 LDL 分部 ${esc(D.ROLE_META[role].name)}</strong><small>从青训梯队中选择首发；若选手已在其他位置，将自动从原位置移出。</small></div>
+      <div class="ldl-pick-list">${rows || `<div class="empty-inline">${icon('star', 16)} 梯队还没有选手，请先发起球探招募并签约苗子。</div>`}</div>
+    </div>`;
+    return shell({
+      kicker: 'LDL ACADEMY DIVISION', title: `LDL 分部 · ${esc(D.ROLE_META[role].name)}首发`, body, bodyCls: 'ldl-pick-body',
+      foot: `<button class="btn ghost" data-action="setLdlLineup" data-role="${role}" data-pid="" data-close="1">清空该位置</button><button class="btn primary" data-action="closeModal">${icon('check', 15)} 完成</button>`
+    });
+  }
+
+  /* ------------------------------ 1.2.2 LDL 分部积分榜 ------------------------------ */
+  function ldlStandingsModal(S) {
+    const info = E.getAcademyInfo(S);
+    const ldl = info.ldl;
+    const rows = ldl.standings.map((t, i) => `<tr class="${t.isUser ? 'ldl-user-row' : ''}">
+      <td class="num"><b>${i + 1}</b></td>
+      <td><b>${esc(t.name)}</b>${t.isUser ? ` <span class="ya-alumni">我方青训</span>` : ''}</td>
+      <td class="num">${t.w}</td>
+      <td class="num">${t.l}</td>
+      <td class="num">${t.gw} : ${t.gl}</td>
+      <td class="num"><b>${t.pts}</b></td>
+    </tr>`).join('');
+    const hist = (ldl.history || []).slice().reverse().map((h) => `<span class="ldl-hist-chip ${h.champion ? 'champ' : ''}">S${h.season} 第 ${h.rank} 名 · ${h.w}胜${h.l}负${h.champion ? ' · 冠军' : ''}</span>`).join('');
+    const last = ldl.results.slice(0, 6).map((r) => `<span class="ldl-res ${r.win ? 'win' : 'loss'}" title="我方均分 ${r.ourOvr} vs ${r.oppOvr}"><b>R${r.round}</b><em>${esc(r.score)}</em><small>${r.win ? '胜' : '负'} ${esc(r.opponentName)}</small></span>`).join('');
+    const body = `<div class="ldl-standings">
+      <div class="ldl-st-head">${icon('standings', 16)} <strong>${esc(ldl.ownName)} · LDL 双循环积分榜</strong><span>第 ${ldl.round} / ${ldl.totalRounds} 轮 · 胜 3 分，每胜一小局 +1 分</span></div>
+      <div class="table-wrap"><table class="data-table ldl-table">
+        <thead><tr><th>排名</th><th>队伍</th><th>胜</th><th>负</th><th>小局</th><th>积分</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+      ${last ? `<div class="ldl-results">${last}</div>` : ''}
+      ${hist ? `<div class="ldl-hist"><span class="al-label">历季战绩</span><div>${hist}</div></div>` : ''}
+      <p class="modal-note">${icon('info', 14)} LDL 分部独立于一队主线联赛：接手 LPL 俱乐部后，青训苗子仍可在 LDL 打满整个赛季；每周比赛日自动结算一轮，首发苗子获得额外比赛经验、成长与士气，赛季前三名提升俱乐部声望与董事会信心。</p>
+    </div>`;
+    return shell({
+      kicker: 'LDL ACADEMY DIVISION', title: 'LDL 分部积分榜', body, bodyCls: 'ldl-standings-body',
+      foot: `<button class="btn primary" data-action="closeModal">${icon('check', 15)} 关闭</button>`
+    });
+  }
+
+  /* ------------------------------ v1.2.2 LDL 分部公告 ------------------------------ */
+  function patchNotes122Modal() {
+    const notes = [
+      {
+        en: 'LDL ACADEMY DIVISION', icon: 'standings', tag: '新增分部',
+        title: '青训正式组建 LDL 分部',
+        desc: '青训梯队不再只打内部教学赛：升级至「城市青训基地」并签下 5 名苗子后，即可组建 LDL 分部，与 11 支 LDL 队伍打完整 22 轮双循环（BO3）。',
+        bullets: ['独立于一队主线联赛，接手 LPL 豪门也能让青训打满 LDL 赛季', '11 支 LDL 对手按开局年份动态生成实力与名单', '每周比赛日自动结算一轮，主客场与赛程真实轮转']
+      },
+      {
+        en: 'FIVE-MAN LINEUP', icon: 'roster', tag: '阵容编排',
+        title: '五位置首发与一键最佳阵容',
+        desc: '按上单 / 打野 / 中单 / 射手 / 辅助五个位置从青训梯队指派 LDL 首发，系统自动校对位置与能力；也可一键排出当前最强五人。',
+        bullets: ['点击位置槽位即可从全部苗子中挑选，对口位置优先高亮', '把已在其他位置的苗子指派到新位置会自动腾出原槽位', '首发满 5 人即自动参赛，未满时保留赛程不判负']
+      },
+      {
+        en: 'WEEKLY TABLE', icon: 'shield', tag: '积分与战报',
+        title: '逐周积分榜与赛果战报',
+        desc: '12 队积分榜随轮次真实推进：胜 3 分、每胜一小局再 +1 分；青训基地与积分榜弹窗同步显示排名、战绩、下一轮对手与最近战报。',
+        bullets: ['其余 5 场 LDL 对局同轮结算，积分榜与赛程完全同源', '基地「梯队教学赛战绩」自动纳入 LDL 正式赛果', '历季排名与冠亚军记录沉淀在积分榜弹窗']
+      },
+      {
+        en: 'DEVELOPMENT LOOP', icon: 'medal', tag: '成长闭环',
+        title: '比赛反哺成长与声望奖励',
+        desc: 'LDL 首发苗子每周获得额外比赛经验、属性成长与士气，梯队赛场次与成长轨迹同步更新；赛季前三名还会提升俱乐部粉丝基础与董事会信心。',
+        bullets: ['胜场额外成长加成，青训新星兑现天赋更快', '梯队赛经验与 devLog 记录每轮 LDL 表现', '赛季夺冠计入 LDL 分部冠军数并触发新闻播报']
+      }
+    ];
+    const cards = notes.map((n, i) => `<article class="pn-card">
+      <div class="pn-card-top"><span class="pn-icon">${icon(n.icon, 18)}</span><span class="pn-en">${n.en}</span><span class="pn-badge">${n.tag}</span></div>
+      <h4><em>${String(i + 1).padStart(2, '0')}</em> ${n.title}</h4>
+      <p>${n.desc}</p>
+      <ul>${n.bullets.map((b) => `<li>${icon('check', 12)}<span>${b}</span></li>`).join('')}</ul>
+    </article>`).join('');
+    const body = `<div class="pn-body">
+      <div class="pn-hero">
+        <div class="pn-hero-copy">
+          <span class="kicker">VERSION 1.2.2 · LDL ACADEMY DIVISION</span>
+          <h3>峡谷操盘手 <b>v1.2.2</b>「青训出海」</h3>
+          <p>青训苗子终于有了属于自己的正式赛场。组建 LDL 分部、排出五人首发，和 11 支发展联赛队伍真刀真枪打满一个赛季——让每一名新星都在积分榜与聚光灯下成长。</p>
+          <div class="pn-hero-tags"><span>${icon('standings', 12)} 22 轮双循环</span><span>${icon('roster', 12)} 五人首发</span><span>${icon('shield', 12)} 逐周积分榜</span><span>${icon('medal', 12)} 成长反哺</span></div>
+        </div>
+        <div class="pn-version-seal"><span>RELEASE</span><strong>1.2.2</strong><small>LDL DIV</small></div>
+      </div>
+      <div class="pn-grid">${cards}</div>
+      <div class="pn-core">
+        <div class="pn-core-head">${icon('shield', 15)}<strong>存档与玩法兼容</strong></div>
+        <div class="pn-core-items">
+          <span>旧存档自动补齐 LDL 分部默认状态，无需清档</span>
+          <span>未组建分部时完全沿用 1.2.1 教学赛与全部操作</span>
+          <span>v1.2.2 与一队主线赛程、转会、季后赛与国际赛互不干扰</span>
+          <span>1.2 演播室直播、每局独立 BP 与基地指挥台继续生效</span>
+        </div>
+      </div>
+      <div class="pn-foot"><p>${icon('save', 13)} <b>存档兼容：</b>v1.2.2 沿用 version: 4 合并式迁移，读取存档时自动生成当季 LDL 赛程与积分榜；纯静态零构建，双击 index.html 或在线页面均可运行。</p></div>
+    </div>`;
+    return shell({ kicker: 'PATCH NOTES · V1.2.2', title: '1.2.2 青训 LDL 分部更新说明', body, bodyCls: 'patch-notes-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 前往 LDL 分部</button>` });
+  }
+
   function helpModal() {
     const body = `<div class="help-grid">
       <section><h4><span>01</span> 两种开局，一套体系</h4><p>「自建战队」由你命名、选色、定预算，从次级联赛（2014-2017 赛季为 LSPL，2018 赛季起为 LDL）起步，常规赛前 2 名可升级 LPL；「接手 LPL 俱乐部」则替换原经理，继承当年真实 LPL 参赛俱乐部（如 2024 赛季完整 17 队）之一的阵容与目标。LPL 参赛规模随年份还原历史：2013-2014 为 8 队、2018 为 14 队、2019 为 16 队、2020-2024 为 17 队、2025 为 16 队、2026 为 14 队；常规赛采用双循环赛制，奇数队数时每周 1 队轮空。两种模式的菜单、流程、数据展示与青训体系完全一致。董事会每赛季给出三项硬指标：常规赛排名、季后赛成绩、赛季末资金。开局可选难度：休闲 / 标准 / 硬核（影响每周收入与董事会耐心）。2015 赛季起在常规赛第 12 周（按赛季周数比例缩放）前后按真实名额规则决出季中冠军赛席位（2015-2022 为春季/常规赛积分头名 1 席，2023 起前 2 席且 1 号种子直通正赛；2020 年特别还原为季中杯 MSC 中韩对抗赛），季后赛结束后进入全球总决赛（2013 年 2 席、2014-2019 年 3 席、2020 年起 4 席）。国际赛完整还原入围赛、小组循环、对抗赛、瑞士轮（2023 起 S 赛，3 胜晋级 / 3 负淘汰，赛点局 BO3）、无重置双败（2023 起 MSI）与 BO5 淘汰阶段，比赛挂起联赛进行，可逐场直播、快模拟单场、推进至下一战、模拟本阶段或整届模拟，并支持历届史册回看。外援生态贴近真实 LPL：2013 年无韩援，2014 年韩援初现，2015-2016 为韩援潮（自由市场韩援候选较多），此后联赛以本土选手为绝对主体、适量引进韩援；越南外援历史上仅有 SofM 等极个别案例，欧美外援基本为零。LPL 规则首发最多同时上场 2 名外援（占外援名额者包括韩援、越援及 LMS 赛区注册选手，超过 2 人时默契受罚且换人/最优阵容会自动合规）；历史上仅 Doinb（2019 年底生效）、Scout（2021）、SofM（2021 年底）、Rookie（2021 年底）4 人获批 LPL 本土选手身份，获批后不再占用外援名额。2025 赛季起新增每年 3 月窗口（常规赛早期）的全球先锋赛（First Stand）：2025 年由联赛积分第 1 名出战 5 队 BO3 单循环 + 交叉半决赛 BO5，2026 年起由联赛前 2 名出战 8 队两组 GSL 双败 BO5 + 交叉半决赛 BO5。未签约的外部 LCK 韩援候选会在跨赛季时返回原赛区。</p></section>
@@ -1820,7 +1936,7 @@
       <section><h4><span>06</span> 转会与合同</h4><p>赛季初转会窗在第 1-4 周开放，季中转会窗按赛季总周数安排在中段（如 22 周赛程为第 11-13 周），具体周次见「转会市场」顶部说明。自由人只需谈年薪；挖角其他队球员需支付转会费，轮换/主力/核心球员要价约为身价的 1.2/1.55/2.0 倍。合同年球员在赛季结束后离队，记得续约或用出售/买断止损。</p></section>
       <section><h4><span>07</span> 财务与设施</h4><p>每周收入 = 联盟分红 + 商业赞助（可在「俱乐部运营」签约）+ 周边，支出 = 薪资（年薪/赛季周数）+ 设施维护（总等级 ×3 万）+ 青训每周投入。薪资总额超过动态薪资帽时每周董事会信心 -1.5。设施升级立即生效：训练基地提升成长、数据中心提升战术契合并降低引援要价、医疗中心提升恢复并降低伤病、青训学院每季向梯队推荐新星、商务中心提升收入。</p></section>
       <section><h4><span>08</span> 起始年份与动态名录</h4><p>开局先选择起始年份，再按该年份创建俱乐部或接手已有俱乐部。俱乐部名称与选手 ID 保留原始名称，不使用中文译名。名录随年份与赛季推进动态演化：俱乐部更名、迁城、加入与退出、老将退役、新秀按年代进入市场都会写进「联赛名录」。只有在你加入俱乐部之后，联赛内部转会模拟才会启动；转入、转出与阵容变化会实时反映到各队名单与变动记录中，并随存档保存。</p></section>
-      <section><h4><span>09</span> 青训基地（1.2.1 重制）</h4><p>「青训基地」按「建设基地 → 球探试训 → 在训培养 → 晋升一队」四阶段推进：① 建立 / 升级梯队解锁名额与培养效率，配置青训教练、培养方向、每周投入与球探网络；② 发起球探招募，按 S/A/B/C 潜力评级、方向契合度与四维属性择优签约；③ 每周随比赛日自动成长（梯队等级、教练、方向、投入、潜力与特质共同决定），也可选择「一对一加练（70 万）」「梯队实战模拟（90 万，额外比赛经验与士气）」「数据复盘课（80 万，每人最多 +2 潜力）」三种重点特训方案，教学赛战绩与上周成长在基地首页实时可见；④ 年满 17 岁且能力达到 66 的苗子进入「晋升就绪」，通过晋升仪式签下 3 年新秀合同进入正式大名单，履历记入青训光荣榜。超过 22 岁未提拔者会在休赛期毕业离队。</p></section>
+      <section><h4><span>09</span> 青训基地（1.2.1 重制）</h4><p>「青训基地」按「建设基地 → 球探试训 → 在训培养 → 晋升一队」四阶段推进：① 建立 / 升级梯队解锁名额与培养效率，配置青训教练、培养方向、每周投入与球探网络；② 发起球探招募，按 S/A/B/C 潜力评级、方向契合度与四维属性择优签约；③ 每周随比赛日自动成长（梯队等级、教练、方向、投入、潜力与特质共同决定），也可选择「一对一加练（70 万）」「梯队实战模拟（90 万，额外比赛经验与士气）」「数据复盘课（80 万，每人最多 +2 潜力）」三种重点特训方案，教学赛战绩与上周成长在基地首页实时可见；④ 年满 17 岁且能力达到 66 的苗子进入「晋升就绪」，通过晋升仪式签下 3 年新秀合同进入正式大名单，履历记入青训光荣榜。超过 22 岁未提拔者会在休赛期毕业离队。⑥ <b>1.2.2 LDL 分部</b>：梯队升至「城市青训基地」并拥有 5 名苗子后，可按五个位置指派首发（或一键自动最佳阵容），与 11 支 LDL 队伍进行 22 轮双循环 BO3；每周比赛日自动结算并更新积分榜，首发苗子获得额外比赛经验、成长与士气，赛季前三名提升声望与董事会信心。</p></section>
       <section><h4><span>10</span> 季后赛与赛季结算</h4><p>常规赛打完全部双循环轮次后，前 6 名进入季后赛：4v5、3v6 打 1/4 决赛，1、2 名直接进入半决赛，总决赛为 BO5。赛季结束后按目标完成度评定 S/A/B/C/D 评级，发放奖金并影响董事会信心；随后进入休赛期，可续约、升级设施，再开启新赛季。自建队伍若拿到次级联赛常规赛前 2（或打进决赛），新赛季将升入 LPL。</p></section>
       <section><h4><span>11</span> 俱乐部运营（1.1.1）</h4><p>「俱乐部运营」集中管理商业赞助（按声望解锁，成绩条款未达标会扣减周赞助）、每周社媒运营（粉丝、董事会、赞助商满意度与士气，连发造势收益递减）、薪资帽与财务健康（超帽每周扣董事会信心），以及更衣室选手诉求（低士气、合同年薪资偏低或长期替补时触发，需选择满足加薪 / 承诺首发、口头安抚、同意挂牌或强硬拒绝）。</p></section>
       <section><h4><span>12</span> 退役与生涯规划</h4><p>退役完全由选手个人因素模拟：年龄曲线、相对生涯巅峰的下滑幅度、个人特质（劳模/训练狂延长生涯，玻璃人更易受困伤病）、累计伤停、士气与出场时间、合同年续约前景、征战年限与冠军荣誉。你可以在选手详情中查看「退役倾向」与具体原因，也可主动「商议提前退役」（放弃剩余薪资、免买断费，生涯档案收入「荣誉室 · 退役名人堂」）。生涯末期的老将也可能在赛季中主动表达退役想法，由你决定尊重退役、真诚挽留还是按合同留人。退役后选手按特质与领导力转型教练、解说、主播或青训导师。</p></section>
@@ -2139,6 +2255,6 @@
   global.RiftModals = {
     shell, onboardingModal, youthDetailModal, eventModal, eventOutcomeModal, lineupPickerModal, playerDetailModal, offerModal,
     confirmModal, scoutModal, simLabModal, teamInfoModal, regularEndModal, roundReadyModal, seasonSummaryModal,
-    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, promotionCeremonyModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
+    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, patchNotes122Modal, promotionCeremonyModal, ldlLineupModal, ldlStandingsModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
   };
 })(typeof window !== 'undefined' ? window : globalThis);

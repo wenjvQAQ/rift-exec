@@ -1640,6 +1640,79 @@
     });
   }
 
+  /* ------------------------------ v1.2 大版本更新公告 ------------------------------ */
+  function patchNotesModal() {
+    const notes = [
+      {
+        en: 'BROADCAST STUDIO', icon: 'flame', tag: '直播重制',
+        title: '深色演播室级赛事转播',
+        desc: '直播弹窗整体统一为深色转播台视觉：记分牌、气势条、官方峡谷地图、实时战报、临场指挥、赛后单局战报与采访条浑然一体；1366×768 首屏完整呈现战场与战报，地图按正方形自适应。',
+        bullets: ['BP 对位面板移至战场之后并可折叠，逐位置真实计算对位研判', '切换阶段自动复位滚动，临场指挥出现时自动滚入可视区', 'Data Dragon 16.24.1 官方英雄头像与 map11 战术地图 v2']
+      },
+      {
+        en: 'FRESH DRAFT EVERY GAME', icon: 'shield', tag: '博弈升级',
+        title: 'BO3 / BO5 每局独立 BP',
+        desc: '不再把一次禁选沿用到多局：每一局开赛前都会重新进入 6 手禁用 + 10 手蛇形选角，玩家锁定的阵容真正写回该局模拟并续算后续对局。',
+        bullets: ['系列赛已登场英雄降权，AI 与「推荐选角」自动换阵', '舞台展示上局阵容参考条与「系列赛已用 N 英雄」', '已用英雄在选角池中以虚线边框标出，可随时强制再选']
+      },
+      {
+        en: 'FRANCHISE COURT', icon: 'star', tag: '开局仪式',
+        title: '「战队殿堂」取代俱乐部卡片网格',
+        desc: '选队从平铺列表升级为俱乐部档案舞台 + 徽章轨道：队色径向光晕、巨型队徽水印、座右铭、conic 战力环与联赛排名、四格档案数据一屏呈现。',
+        bullets: ['下方徽章轨道横向滚动、点击切换并自动居中', '支持左右箭头按钮与键盘 ← / → 循环切换', '城市名中文化，俱乐部档案入口随时查看']
+      },
+      {
+        en: 'CAREER HONORS', icon: 'medal', tag: '史实校准',
+        title: '真实生涯荣誉墙修复',
+        desc: '修复同年多赛段冠军被去重吞并、默认开局防剧透截断 2026 冠军、合并文本未拆分与 FMVP 重复展示等历史遗留问题。',
+        bullets: ['Bin / Xun / knight 等选手档案完整展示至 2026 真实冠军', '同年春/夏、第一/第二赛段冠军逐条独立呈现', '荣誉室「LPL 历届冠军墙」仍按开局年份防剧透']
+      },
+      {
+        en: 'SYSTEM CONSOLE', icon: 'settings', tag: '界面体验',
+        title: '游戏化系统设置指挥台',
+        desc: '设置从表单列表重构为双栏控制台：5 个分类导航、3 套快捷方案、游戏拨动开关与实时读数滑块；默认明亮浅色主题，一键切换深色演播室主题并持久化。',
+        bullets: ['均衡推荐 / 流畅省电 / 沉浸解说，一键切换整组参数', '原有 14 项设置与 11 个自定义语音槽位全部保留', '独立作用域样式，不影响其它页面与弹窗']
+      }
+    ];
+    const cards = notes.map((n, i) => `<article class="pn-card">
+      <div class="pn-card-top">
+        <span class="pn-icon">${icon(n.icon, 18)}</span>
+        <span class="pn-en">${n.en}</span>
+        <span class="pn-badge">${n.tag}</span>
+      </div>
+      <h4><em>${String(i + 1).padStart(2, '0')}</em> ${n.title}</h4>
+      <p>${n.desc}</p>
+      <ul>${n.bullets.map((b) => `<li>${icon('check', 12)}<span>${b}</span></li>`).join('')}</ul>
+    </article>`).join('');
+    const body = `<div class="pn-body">
+      <div class="pn-hero">
+        <div class="pn-hero-copy">
+          <span class="kicker">VERSION 1.2 · MAJOR UPDATE</span>
+          <h3>峡谷操盘手 <b>v1.2</b>「临场与荣耀」</h3>
+          <p>从选队殿堂到每局独立 BP，从演播室直播到真实生涯荣誉墙——这一版把「执掌一支战队」的每一步都做得更有仪式感，也经得起推敲。</p>
+          <div class="pn-hero-tags"><span>${icon('bolt', 12)} 每局重新 BP</span><span>${icon('flame', 12)} 演播室转播</span><span>${icon('medal', 12)} 真实冠军墙</span><span>${icon('settings', 12)} 明亮 / 深色设置</span></div>
+        </div>
+        <div class="pn-version-seal"><span>RELEASE</span><strong>1.2</strong><small>2026 SEASON</small></div>
+      </div>
+      <div class="pn-grid">${cards}</div>
+      <div class="pn-core">
+        <div class="pn-core-head">${icon('shield', 15)}<strong>v1.2 核心体系（延续并强化）</strong></div>
+        <div class="pn-core-items">
+          <span>现场气势 · 主场声浪 · 0-2 背水一战</span>
+          <span>每 BO5 限 1 次战术暂停与局间换人</span>
+          <span>赛后采访三选一与舆论回访</span>
+          <span>商务谈判 · 社媒运营 · 选手诉求</span>
+          <span>LPL 史册与拳头冠军定制削弱蓝贴</span>
+          <span>Rust WASM 原生引擎与实战推演实验室</span>
+        </div>
+      </div>
+      <div class="pn-foot">
+        <p>${icon('save', 13)} <b>存档兼容：</b>v1.2 完全兼容 1.1.x 存档（version: 4 合并式迁移），旧语音包缺键自动回退 TTS；纯静态零构建，双击 index.html 或在线页面均可运行。</p>
+      </div>
+    </div>`;
+    return shell({ kicker: 'PATCH NOTES · V1.2', title: '1.2 大版本更新公告', body, bodyCls: 'patch-notes-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 进入新版本</button>` });
+  }
+
   function helpModal() {
     const body = `<div class="help-grid">
       <section><h4><span>01</span> 两种开局，一套体系</h4><p>「自建战队」由你命名、选色、定预算，从次级联赛（2014-2017 赛季为 LSPL，2018 赛季起为 LDL）起步，常规赛前 2 名可升级 LPL；「接手 LPL 俱乐部」则替换原经理，继承当年真实 LPL 参赛俱乐部（如 2024 赛季完整 17 队）之一的阵容与目标。LPL 参赛规模随年份还原历史：2013-2014 为 8 队、2018 为 14 队、2019 为 16 队、2020-2024 为 17 队、2025 为 16 队、2026 为 14 队；常规赛采用双循环赛制，奇数队数时每周 1 队轮空。两种模式的菜单、流程、数据展示与青训体系完全一致。董事会每赛季给出三项硬指标：常规赛排名、季后赛成绩、赛季末资金。开局可选难度：休闲 / 标准 / 硬核（影响每周收入与董事会耐心）。2015 赛季起在常规赛第 12 周（按赛季周数比例缩放）前后按真实名额规则决出季中冠军赛席位（2015-2022 为春季/常规赛积分头名 1 席，2023 起前 2 席且 1 号种子直通正赛；2020 年特别还原为季中杯 MSC 中韩对抗赛），季后赛结束后进入全球总决赛（2013 年 2 席、2014-2019 年 3 席、2020 年起 4 席）。国际赛完整还原入围赛、小组循环、对抗赛、瑞士轮（2023 起 S 赛，3 胜晋级 / 3 负淘汰，赛点局 BO3）、无重置双败（2023 起 MSI）与 BO5 淘汰阶段，比赛挂起联赛进行，可逐场直播、快模拟单场、推进至下一战、模拟本阶段或整届模拟，并支持历届史册回看。外援生态贴近真实 LPL：2013 年无韩援，2014 年韩援初现，2015-2016 为韩援潮（自由市场韩援候选较多），此后联赛以本土选手为绝对主体、适量引进韩援；越南外援历史上仅有 SofM 等极个别案例，欧美外援基本为零。LPL 规则首发最多同时上场 2 名外援（占外援名额者包括韩援、越援及 LMS 赛区注册选手，超过 2 人时默契受罚且换人/最优阵容会自动合规）；历史上仅 Doinb（2019 年底生效）、Scout（2021）、SofM（2021 年底）、Rookie（2021 年底）4 人获批 LPL 本土选手身份，获批后不再占用外援名额。2025 赛季起新增每年 3 月窗口（常规赛早期）的全球先锋赛（First Stand）：2025 年由联赛积分第 1 名出战 5 队 BO3 单循环 + 交叉半决赛 BO5，2026 年起由联赛前 2 名出战 8 队两组 GSL 双败 BO5 + 交叉半决赛 BO5。未签约的外部 LCK 韩援候选会在跨赛季时返回原赛区。</p></section>
@@ -1969,6 +2042,6 @@
   global.RiftModals = {
     shell, onboardingModal, youthDetailModal, eventModal, eventOutcomeModal, lineupPickerModal, playerDetailModal, offerModal,
     confirmModal, scoutModal, simLabModal, teamInfoModal, regularEndModal, roundReadyModal, seasonSummaryModal,
-    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
+    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -35,6 +35,16 @@ v1.2 在完全保留 1.1.x 存档（`rift_exec_saves_v1`）与已验证平衡的
 - **P0-2 商务谈判、粉丝舆论与周边商品线**：3 品牌 × 2 轮报价 × 三策略（保底长约 / 成绩对赌 / 流量分成）+ 强度滑块与 AI 还价、生效合同 ≤2 及违约金解约；舆论口碑、粉丝动量、赛果/社媒/采访联动与近 20 条事件日志；3 条周边商品线（≤2 并运营，企划费按赛季仅首次扣除）。无合同无商品线时财务与 1.1.x 恒等。
 - **P0-3 现场气势、BP/暂停/换人、赛后采访**：JS ctx 层同源注入气势、主场声浪与 0-2 背水一战（`phaseDelta`/`formAdjDelta` 硬夹逼 ±1.2，不改 Rust WASM）；每局开场 BP 对位面板与被削英雄高亮；每 BO5 限 1 次战术暂停（不占指挥点）；Bo5 局间换人同步 `_ctx` 与 `lineups`；赛后采访三选一与 1–2 周舆论回访；让二追三与满场山呼成就。
 - **P0-4 LPL 历史档案馆与教练名录**：`history-lore.js` 双源核实 2013–2026 年真实赛制档案、30 条赛段决赛比分、22 条 FMVP、14 条冠军主教练与 13 条年度 MVP；按 `beforeYear` 严格过滤防剧透，冲突或单源字段一律显示「待考」，与游戏内三轮浓缩推演明确分离。
+### v1.2「临场与荣耀」体验升级
+
+开局页与游戏内顶栏/侧栏均有「1.2 更新公告」入口（`patchNotesModal`），完整呈现本轮五大升级：
+
+1. **深色演播室级直播**：统一深色转播台视觉、官方峡谷地图 v2、逐位置真实 BP 对位研判、滚动复位与指挥卡片自动入视野。
+2. **BO3 / BO5 每局独立 BP**：每局重新 6 禁 10 选，系列赛已用英雄降权、上局阵容参考条，玩家锁角写回赛果并续算后续局。
+3. **战队殿堂选队台**：档案舞台 + 徽章轨道取代卡片网格，队色光晕/巨型水印/战力环/四格档案，支持箭头与键盘切换。
+4. **真实生涯荣誉墙修复**：同年多赛段冠军不再被去重吞并、默认开局展示至 2026 真实冠军、合并文本拆分、FMVP 按赛事去重；荣誉室冠军墙仍按开局年份防剧透。
+5. **游戏化系统设置指挥台**：双栏 5 分类 + 3 快捷方案 + 明亮/深色主题切换，原有 14 项设置与 11 个语音槽位全部保留。
+
 - **兼容与打磨**：存档版本 `version: 4` 合并式迁移，旧档导入与完赛不受影响；`audio.js` 扩充 `bp`/`crowd`/`pause` 音效与自定义语音槽位，旧语音包缺键自动回退 TTS；设置项提供「简化现场动效」。
 
 ## 本地运行
@@ -125,7 +135,7 @@ v1.2 在完全保留 1.1.x 存档（`rift_exec_saves_v1`）与已验证平衡的
 - `sim-wasm.js`：**自动生成**的 Rust WASM 内联包与加载器（暴露全局 `RiftSimNative`）
 - `native/sim_core.rs`：Rust 原生模拟内核源码（单场 `simulate_game` 与批量系列赛 `simulate_batch`）
 - `native/build-wasm.mjs`：Rust → WASM 编译与 base64 内联打包脚本
-- `css/01-base.css` … `css/09-v12.css` / `css/10-live-refactor.css` / `css/11-start-epic.css` / `css/12-live-studio.css` / `css/13-settings-console.css`：模块化样式
+- `css/01-base.css` … `css/09-v12.css` / `css/10-live-refactor.css` / `css/11-start-epic.css` / `css/12-live-studio.css` / `css/13-settings-console.css` / `css/14-patch-notes.css`：模块化样式
 - `data.js` / `rosters.js` / `intl-rosters.js` / `player-lore.js` / `logos.js` / `intl-logos.js`：静态数据、生涯荣誉档案库与队标索引
 - `engine.js`：生涯、经济、转会、退役、原生桥接（含 JS 回退）、涌现式团战与临场指挥引擎
 - `audio.js`：WebAudio 音效、TTS 语音与 IndexedDB 自定义语音包

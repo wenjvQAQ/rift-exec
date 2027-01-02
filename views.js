@@ -272,6 +272,7 @@
         <div class="start-top-right">
           <span class="season-pill"><i></i> ${isCustom ? league.name + ' CREATE-A-CLUB' : 'LPL CLUB MANAGER'} · ${startYear} 赛季</span>
           <button class="btn ghost sm" data-action="openSettings">${icon('settings', 15)} 设置</button>
+          <button class="btn ghost sm" data-action="openPatchNotes">${icon('star', 15)} 1.2 更新公告<i class="pn-new-dot">NEW</i></button>
           <button class="btn ghost sm" data-action="openHelp">${icon('book', 15)} 玩法说明</button>
           <button class="btn ghost sm" data-action="openSaves">${icon('save', 15)} 存档管理</button>
         </div>
@@ -414,6 +415,7 @@
       <div class="side-foot">
         <button data-action="openSaves">${icon('save', 15)} 存档 / 读档</button>
         <button data-action="openSettings">${icon('settings', 15)} 游戏设置</button>
+        <button data-action="openPatchNotes">${icon('star', 15)} 1.2 更新公告<i class="pn-new-dot">NEW</i></button>
         <button data-action="openHelp">${icon('book', 15)} 玩法说明</button>
         <button data-action="newGameConfirm">${icon('refresh', 15)} 重新开始</button>
       </div>
@@ -432,6 +434,7 @@
       <div class="tb-right">
         <div class="tb-stat"><span>可用资金</span><b class="${S.cash < 0 ? 'neg' : ''}">${fmt(S.cash)} 万</b></div>
         <div class="tb-stat tb-hide-md"><span>董事会</span><b class="mood-${mood.tone}">${Math.round(S.boardConfidence)}%</b></div>
+        <button class="icon-btn tb-icon" data-action="openPatchNotes" title="1.2 版本更新" aria-label="1.2 版本更新">${icon('star', 18)}</button>
         <button class="icon-btn tb-icon" data-action="openSettings" title="游戏设置" aria-label="游戏设置">${icon('settings', 18)}</button>
         <button class="icon-btn tb-icon" data-action="openSaves" title="存档 / 读档" aria-label="存档 / 读档">${icon('save', 18)}</button>
         <button class="btn primary cta ${cta.busy ? 'is-busy' : ''}" data-action="advance" ${cta.busy || ui.busy ? 'disabled' : ''}>

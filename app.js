@@ -1754,6 +1754,7 @@
     },
     advance() { onAdvance(); },
     openHelp() { openModal(M.helpModal(), { size: 'xl', cls: 'help-modal' }); },
+    openPatchNotes() { openModal(M.patchNotesModal(), { size: 'xl', cls: 'patch-notes-dialog' }); },
     openSettings() {
       if (AU) { AU.refreshClips().then(() => refreshVoicePackSection()); AU.listVoices(); }
       openModal(M.settingsModal(settings), { size: 'lg', cls: 'settings-console-dialog ' + (settings.uiTheme === 'dark' ? 'theme-dark' : '') });

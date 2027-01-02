@@ -1017,7 +1017,7 @@
         return `<div class="mk-card ${ask.status === 'locked' ? 'mk-locked' : ''} ${insight && insight.recommended ? 'mk-recommended' : ''}">
           <div class="mk-top">
             ${avatar(p, 46)}
-            <div class="mk-name"><strong><button class="link-btn strong" data-action="playerDetail" data-pid="${p.id}" data-name="${esc(p.name)}" title="点击查看 ${esc(p.name)} 真实生涯与荣誉">${esc(p.name)}</button>${insight && insight.recommended ? '<span class="mk-star" title="阵容补强推荐">推荐</span>' : ''}</strong><small>${roleCell(p.role)} · ${p.age} 岁 · ${esc((D.TRAITS[p.trait] || D.TRAITS.none).name)}${U.originTag(p) ? ' · ' + U.originTag(p) : ''}</small></div>
+            <div class="mk-name"><strong><button class="link-btn strong" data-action="playerDetail" data-pid="${p.id}" data-name="${esc(p.name)}" title="${p.real === true ? '点击查看真实生涯与荣誉' : '点击查看游戏内档案'}">${esc(p.name)}</button>${insight && insight.recommended ? '<span class="mk-star" title="阵容补强推荐">推荐</span>' : ''}</strong><small>${roleCell(p.role)} · ${p.age} 岁 · ${esc((D.TRAITS[p.trait] || D.TRAITS.none).name)}${U.originTag(p) ? ' · ' + U.originTag(p) : ''}</small></div>
             <div class="mk-ovr"><b class="num o-${U.ovrTier(p.ovr)}">${p.ovr}</b><small>潜力 ${p.potential}</small><button class="mini-btn" data-action="playerDetail" data-pid="${p.id}" data-name="${esc(p.name)}">生涯资料</button></div>
           </div>
           ${careerHint(p)}
@@ -2381,7 +2381,9 @@
 
   function marketHonorBadges(p) {
     const L = global.RiftPlayerLore;
-    const list = L ? L.honorsFor(p.name, 2027).concat((p.honors || []).filter((h) => h.inGame)) : (p.honors || []);
+    const key = L && L.realKeyOf ? L.realKeyOf(p, p && p.name) : (p && p.real === false ? null : (p && p.name));
+    const realHs = (key && L) ? L.honorsFor(key, 2027) : [];
+    const list = realHs.concat((p.honors || []).filter((h) => h.inGame));
     let w = 0, m = 0, l = 0, f = 0, fsN = 0;
     const seen = {};
     list.forEach((h) => {

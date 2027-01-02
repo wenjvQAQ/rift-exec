@@ -10,6 +10,13 @@
   const V = global.RiftViews;
   const { esc, fmt, signed, icon, crest, crestBox, avatar, roleBadge, roleCell, ovrBadge, bar, formMeta } = U;
 
+  // 真实身份由数据来源显式标记；绝不凭显示名字符串判断选手是谁
+  function loreKeyOf(p, fallbackName) {
+    const L = global.RiftPlayerLore;
+    if (L && L.realKeyOf) return L.realKeyOf(p, fallbackName);
+    return p && p.real === false ? null : (fallbackName || (p && p.name) || null);
+  }
+
   function shell(opts) {
     const o = opts || {};
     return `<div class="modal-head ${o.headCls || ''}">
@@ -257,12 +264,18 @@
   }
 
   function mergedHonors(p, name, year) {
+    // 原创选手绝不继承真实选手的冠军、FMVP 与史册奖项，只保留本存档内打出的荣誉
+    const key = loreKeyOf(p, name);
+    if (!key) {
+      return (p && p.honors ? p.honors : []).filter((h) => h && h.inGame)
+        .slice().sort((a, b) => (b.year || 0) - (a.year || 0));
+    }
     // 真实生涯荣誉统一展示至最新已核实赛季（2026）：避免默认 2024 开局时看不到 Bin / Xun 等人的 2026 冠军。
     // 防剧透仍作用于「LPL 史册」历史层，以及 honorsFor(name, beforeYear) 的显式过滤调用。
     const limit = ((D && D.YEAR_MAX) || 2026) + 1;
-    const realHs = L ? L.honorsFor(name, limit) : [];
+    const realHs = L ? L.honorsFor(key, limit) : [];
     const HL = global.RiftHistoryLore;
-    const loreAwards = ((HL && HL.awardBadges) ? HL.awardBadges(name, limit) : []).map((h) => {
+    const loreAwards = ((HL && HL.awardBadges) ? HL.awardBadges(key, limit) : []).map((h) => {
       const t = String(h.title || '');
       if (!/FMVP/i.test(t) && /MVP/i.test(t) && !/常规赛 MVP/.test(t)) return Object.assign({}, h);
       if (/FMVP/i.test(t)) {
@@ -328,8 +341,8 @@
     </div>`;
   }
 
-  function careerTimelineHTML(S, name, year) {
-    if (!L) return '';
+  function careerTimelineHTML(S, name, year, isFictional) {
+    if (!L || !name) return `<div class="empty-inline">${icon('clock', 14)} ${isFictional ? '原创选手 · 无真实历史履历，游戏内生涯见下方。' : '暂无该选手的真实俱乐部履历记录（游戏内生涯见下方）。'}</div>`;
     const limit = (year || 2026) + 1;
     const raw = L.careerFor(name, limit).slice().sort((a, b) => a.year - b.year);
     // 对同年两段不同队伍（如春季在 A、夏季转会 B）保持独立行展示
@@ -364,16 +377,17 @@
   }
 
   function lorePanelsHTML(S, p, name) {
+    const key = loreKeyOf(p, name);
     const year = (S && S.year) || (p && p.birthYear ? new Date().getFullYear() : 2026);
     const hs = mergedHonors(p, name, S ? S.year : year);
-    const careerRows = L ? L.careerFor(name, (S && S.year || 2026) + 1) : [];
+    const careerRows = (key && L) ? L.careerFor(key, (S && S.year || 2026) + 1) : [];
     const hsSum = honorSummaryOf(hs);
     // 游戏内严格按当前年份截断生成简介，避免手写简介剧透未来年份的冠军
     let bio = '';
-    if (S && L) {
+    if (key && S && L) {
       const clubNames = [];
       careerRows.forEach((c) => { const n = String(c.code || c.label).split('（')[0]; if (clubNames.indexOf(n) < 0) clubNames.push(n); });
-      const bits = [`职业生涯始于 ${L.debutYearFor(name) || (careerRows[0] && careerRows[0].year) || '—'} 年`];
+      const bits = [`职业生涯始于 ${L.debutYearFor(key) || (careerRows[0] && careerRows[0].year) || '—'} 年`];
       if (clubNames.length) bits.push(`先后效力于 ${clubNames.slice(0, 6).join('、')}${clubNames.length > 6 ? ' 等战队' : ''}`);
       const titles = [];
       if (hsSum.worlds) titles.push(`${hsSum.worlds} 次全球总决赛冠军`);
@@ -382,12 +396,12 @@
       if (titles.length) bits.push(`真实生涯已累计夺得 ${titles.join('、')}`);
       else bits.push('生涯仍在为冠军奖杯冲击');
       bio = bits.join('，') + '。';
-    } else if (L) {
-      bio = L.bioFor(name) || '';
+    } else if (key && L) {
+      bio = L.bioFor(key) || '';
     }
     return `<div class="pd-lore-full">
       <div class="pd-box">
-        <div class="pd-box-head"><span>${icon('medal', 15)} 荣誉墙</span><small>${careerRows.length ? `生涯 ${careerRows[careerRows.length - 1].year - careerRows[0].year + 1} 年 · ` : ''}冠军与 FMVP 履历统计</small></div>
+        <div class="pd-box-head"><span>${icon('medal', 15)} 荣誉墙</span><small>${key ? (careerRows.length ? `生涯 ${careerRows[careerRows.length - 1].year - careerRows[0].year + 1} 年 · ` : '') : '原创选手 · '}冠军与 FMVP 履历统计</small></div>
         ${honorWallHTML(hs)}
         ${(() => {
           const ig = (p && Array.isArray(p.honors) ? p.honors : []).filter((h) => h && h.inGame).slice().sort((a, b) => (b.year || 0) - (a.year || 0));
@@ -396,9 +410,9 @@
         })()}
       </div>
       <div class="pd-box">
-        <div class="pd-box-head"><span>${icon('book', 15)} 真实职业经历</span><small>生涯时间线 · ${L ? `出道年份 ${L.debutYearFor(name) || (careerRows[0] && careerRows[0].year) || '—'}` : ''}</small></div>
+        <div class="pd-box-head"><span>${icon('book', 15)} ${key ? '真实职业经历' : '选手档案'}</span><small>生涯时间线 · ${key && L ? `出道年份 ${L.debutYearFor(key) || (careerRows[0] && careerRows[0].year) || '—'}` : '原创选手 · 本存档成长记录'}</small></div>
         ${bio ? `<p class="pd-bio">${esc(bio)}</p>` : ''}
-        ${careerTimelineHTML(S, name, S ? S.year : null)}
+        ${careerTimelineHTML(S, key, S ? S.year : null, !key)}
         ${gameCareerHTML(S, p)}
       </div>
     </div>`;
@@ -496,14 +510,15 @@
     }
 
     // —— 通用只读档案（转会市场 / 对手 / 国际赛 / 自由人 / 开局历史选手 / 纯 lore）——
+    const loreKey = loreKeyOf(p, displayName);
     const role = p ? p.role : guessRoleFromRosters(displayName);
     const roleMeta = D.ROLE_META[role] || D.ROLE_META.MID;
-    const nat = p && p.nat ? p.nat : (L ? L.natFor(displayName) : 'CN');
+    const nat = p && p.nat ? p.nat : (loreKey && L ? L.natFor(loreKey) : 'CN');
     const proxyP = p || { name: displayName, nat, foreign: nat !== 'CN' && nat !== 'TW' };
-    const birth = L ? L.birthYearFor(displayName) : null;
+    const birth = (loreKey && L) ? L.birthYearFor(loreKey) : null;
     const age = p ? p.age : (birth ? Math.max(15, year - birth) : null);
     const clubTeam = found.teamId && U.TEAM_INDEX[found.teamId] ? U.TEAM_INDEX[found.teamId] : null;
-    const champs = (p && p.champs && p.champs.length ? p.champs : (L ? L.champsFor(displayName, role) : [])).slice(0, 4);
+    const champs = (p && p.champs && p.champs.length ? p.champs : (loreKey && L ? L.champsFor(loreKey, role) : [])).slice(0, 4);
     const hs = mergedHonors(p, displayName, year);
     const summary = honorSummaryOf(hs);
     let curTeamName = clubTeam ? clubTeam.name : '';
@@ -512,14 +527,14 @@
         if ((S.rosters[tid] || []).some((x) => x.id === (p && p.id))) { curTeamName = U.TEAM_INDEX[tid] ? U.TEAM_INDEX[tid].name : tid; break; }
       }
     }
-    let bio = (p && p.bio) || (L ? L.bioFor(displayName) : '') || '';
-    if (S && L) {
-      const cr = L.careerFor(displayName, year + 1);
+    let bio = (p && p.bio) || (loreKey && L ? L.bioFor(loreKey) : '') || '';
+    if (S && loreKey && L) {
+      const cr = L.careerFor(loreKey, year + 1);
       if (cr.length) {
         const cns = []; cr.forEach((c) => { const n = String(c.code || c.label).split('（')[0]; if (cns.indexOf(n) < 0) cns.push(n); });
         const sm = summary; const tt = [];
         if (sm.worlds) tt.push(`${sm.worlds} 次 S 冠`); if (sm.msi) tt.push(`${sm.msi} 次 MSI 冠军`); if (sm.league) tt.push(`${sm.league} 次联赛冠军`);
-        bio = `职业生涯始于 ${L.debutYearFor(displayName) || cr[0].year} 年，曾效力 ${cns.slice(0, 5).join('、')}${cns.length > 5 ? ' 等队' : ''}${tt.length ? '；真实生涯荣誉包括 ' + tt.join('、') : ''}（统计至 2026 赛季）。`;
+        bio = `职业生涯始于 ${L.debutYearFor(loreKey) || cr[0].year} 年，曾效力 ${cns.slice(0, 5).join('、')}${cns.length > 5 ? ' 等队' : ''}${tt.length ? '；真实生涯荣誉包括 ' + tt.join('、') : ''}（统计至 2026 赛季）。`;
       } else bio = '';
     }
     const attrsHtml = p && p.attrs ? `<div class="pd-box"><div class="pd-box-head"><span>能力属性</span><small>综合能力 ${p.ovr} · 潜力上限 ${p.potential}</small></div><div class="pd-attrs">${['mech', 'lane', 'fight', 'macro', 'consistency', 'leadership'].map((a) => {
@@ -546,7 +561,7 @@
         <div class="pd-id">${avatar(p || { id: 'lore_' + displayName, name: displayName, role }, 68)}
           <div>
             <div class="pd-name"><h3>${esc(displayName)}</h3>${p ? ovrBadge(p.ovr) : ''}</div>
-            <p>${roleMeta.name}${age != null ? ` · ${age} 岁` : ''}${p ? ` · 潜力 ${p.potential} · 身价 ${fmt(p.value || 0)} 万` : ' · 真实选手生涯档案'}${birth ? ` · 出生于 ${birth} 年` : ''}</p>
+            <p>${roleMeta.name}${age != null ? ` · ${age} 岁` : ''}${p ? ` · 潜力 ${p.potential} · 身价 ${fmt(p.value || 0)} 万` : ' · 真实选手生涯档案'}${!p || loreKey ? (birth ? ` · 出生于 ${birth} 年` : '') : ' · 原创选手档案'}</p>
           </div>
         </div>
         <div class="pd-tags">
@@ -576,17 +591,17 @@
         </div>
         <div class="pd-col">
           <div class="pd-box">
-            <div class="pd-box-head"><span>${icon('medal', 15)} 荣誉墙</span><small>真实冠军 / FMVP / 游戏内荣誉合并统计</small></div>
+            <div class="pd-box-head"><span>${icon('medal', 15)} 荣誉墙</span><small>${loreKey ? '真实冠军 / FMVP / 游戏内荣誉合并统计' : '原创选手 · 仅统计本存档荣誉'}</small></div>
             ${honorWallHTML(hs)}
           </div>
           <div class="pd-box">
-            <div class="pd-box-head"><span>${icon('book', 15)} 职业生涯时间线</span><small>${L ? `出道 ${L.debutYearFor(displayName) || '—'}` : ''} · 按年份排列不剧透未来</small></div>
-            ${careerTimelineHTML(S, displayName, S ? year : null)}
+            <div class="pd-box-head"><span>${icon('book', 15)} 职业生涯时间线</span><small>${loreKey && L ? `出道 ${L.debutYearFor(loreKey) || '—'} · 按年份排列不剧透未来` : '原创选手 · 本存档成长记录'}</small></div>
+            ${careerTimelineHTML(S, loreKey, S ? year : null, !loreKey)}
             ${gameCareerHTML(S, p)}
           </div>
         </div>
       </div>`;
-    const foot = `<span class="foot-hint">${icon('info', 14)} 点击对手/市场选手名字可随时查看其真实生涯与荣誉</span>${offerBtn}<button class="btn ghost" data-action="closeModal">关闭</button>`;
+    const foot = `<span class="foot-hint">${icon('info', 14)} 真实选手可查看史实生涯与荣誉；原创选手仅展示本存档履历</span>${offerBtn}<button class="btn ghost" data-action="closeModal">关闭</button>`;
     return shell({ kicker: 'PLAYER CAREER ARCHIVE', title: '选手生涯档案', body, foot, bodyCls: 'player-modal-body player-archive-body' });
   }
 

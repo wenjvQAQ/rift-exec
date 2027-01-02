@@ -203,6 +203,7 @@
     st.tacticMastery = st.tacticMastery || {};
     st.financeHistory = st.financeHistory || [{ week: 0, season: st.season || 1, cash: st.cash || 0 }];
     st.training = st.training || { plan: 'teamfight', intensity: 'standard' };
+    if (E.migratePlayerIdentities) E.migratePlayerIdentities(st);
     if (E.applyOriginsToAll) { E.applyOriginsToAll(st); E.ensureLineup(st); }
     if (st.phase === 'offseason' && !st.seasonSummary) st.phase = 'regular';
     return st;

@@ -890,6 +890,89 @@
   const STAR_ALT_HANDLES = ['clearlove7', 'knight9', 's1mlz', 'fzm'];
   // 球员名池按年代切换：仅使用当年前后活跃的中国大陆选手 ID 与本土拼音风格 ID
   // 排除韩援 / LMS 注册选手 / 越南外援以及幻想欧美单词 ID（EN_HANDLES 不再混入 LPL 选手池）
+  /* ------------------------------ 原创 ID 生成系统 ------------------------------
+     真实历史选手 ID 只来自 rosters / intl-rosters / player-lore，绝不分配给虚构选手。
+     虚构选手（替补、自由人、青训苗子、临时替补）由以下音节池按赛区风格合成原创 ID。
+     -------------------------------------------------------------------------------- */
+  let _realIdBlocklist = null;
+  let _realIdBlocklistComplete = false;
+  function realIdBlocklist() {
+    const g = typeof globalThis !== 'undefined' ? globalThis : {};
+    const complete = !!(g.RiftRosters && g.RiftIntlRosters && g.RiftPlayerLore);
+    if (_realIdBlocklist && (_realIdBlocklistComplete || complete)) return _realIdBlocklist;
+    _realIdBlocklistComplete = complete;
+    const s = new Set();
+    const add = (n) => { if (n) s.add(String(n).toLowerCase()); };
+    (KR_LPL_NAMES || []).forEach(add);
+    (TW_LPL_NAMES || []).forEach(add);
+    (VN_LPL_NAMES || []).forEach(add);
+    (STAR_ALT_HANDLES || []).forEach(add);
+    const addHandles = (v) => {
+      if (!v) return;
+      if (typeof v === 'function') { const r = v(); if (r && r.forEach) r.forEach(add); }
+      else if (v.forEach) v.forEach(add);
+    };
+    const rr = typeof globalThis !== 'undefined' ? globalThis.RiftRosters : null;
+    if (rr) {
+      addHandles(rr.allHandles);
+      if (rr.rosters) Object.values(rr.rosters).forEach((byTeam) => Object.values(byTeam || {}).forEach((r) => Object.values(r || {}).forEach(add)));
+    }
+    const ir = typeof globalThis !== 'undefined' ? globalThis.RiftIntlRosters : null;
+    if (ir) {
+      addHandles(ir.allHandles);
+      if (ir.data) Object.values(ir.data).forEach((e) => Object.values(e || {}).forEach(add));
+    }
+    const PL = typeof globalThis !== 'undefined' ? globalThis.RiftPlayerLore : null;
+    if (PL && typeof PL.allKnownNames === 'function') PL.allKnownNames().forEach(add);
+    _realIdBlocklist = s;
+    return s;
+  }
+
+  const FIC_CN_PRE = [
+    'Bai','Cang','Chu','Dong','En','Fei','Feng','Guang','Guo','Hai','Han','Hao','He','Hong','Hu','Hui','Jia','Jian','Jie','Jing','Jun','Kai','Ke','Ku','Lan','Lang','Lei','Li','Lin','Ling','Long','Lu','Luo','Man','Miao','Ming','Mo','Nan','Ning','Ou','Pan','Peng','Qi','Qian','Qing','Qiu','Ran','Ren','Rui','San','Shao','Shen','Shi','Shu','Si','Song','Su','Tao','Teng','Tian','Tie','Tong','Wan','Wen','Wu','Xi','Xiang','Xiao','Xin','Xuan','Ya','Yan','Yang','Ye','Yi','Yin','Ying','Yong','You','Yu','Yuan','Yue','Zeng','Zhan','Zhen','Zheng','Zhi','Zhong','Zhou','Zhu','Zhuo','Zou'
+  ];
+  const FIC_CN_SUF = [
+    'An','Bei','Bo','Chen','Chu','Dong','Fan','Fei','Ge','Hao','Hang','He','Jian','Jie','Jing','Kai','Ke','Kun','Lan','Le','Lei','Li','Lin','Ling','Lu','Luo','Man','Ming','Mo','Nan','Ning','Nuo','Peng','Qian','Qing','Ran','Rui','Shan','Shi','Shu','Song','Sui','Tao','Tian','Tong','Wan','Wei','Wen','Wu','Xiao','Xing','Xin','Yan','Yang','Ye','Yi','Yin','Yong','Yuan','Ze','Zhe','Zhen','Zhi','Zhong','Zhuo'
+  ];
+  const FIC_KR_PRE = [
+    'Baek','Bae','Byun','Chae','Choi','Do','Dong','Eun','Gang','Go','Han','Heo','Hwang','Hyun','Jae','Jang','Ji','Jin','Jung','Kang','Kim','Kwon','Lee','Lim','Min','Mo','Nam','Oh','Park','Ryu','Seo','Seung','Shin','Sol','Song','Sung','Tae','Yoon','Yun'
+  ];
+  const FIC_KR_SUF = [
+    'Bin','Chan','Dae','Do','Eun','Haneul','Hwan','Hyuk','Hyun','Jae','Jin','Jinwoo','Jun','Kyo','Miru','Min','Nara','Rae','Seo','Seojun','Sori','Soon','Sung','Tae','Woo','Won','Yun'
+  ];
+  const FIC_VN_PRE = ['Anh','Bao','Duc','Gia','Hoang','Huy','Khanh','Minh','Nhat','Phuc','Quang','Thanh','Trung','Tuan','Vinh','Xuan'];
+  const FIC_VN_SUF = ['Anh','Bao','Duc','Huy','Khanh','Lam','Minh','Nam','Nhat','Phuc','Quan','Thang','Trung','Vinh'];
+  const _pickFic = (arr, rng) => arr[Math.floor((rng || Math.random)() * arr.length)];
+
+  function makeFictionalHandle(rng, used, opts) {
+    opts = opts || {};
+    rng = rng || Math.random;
+    used = used || new Set();
+    const blocked = realIdBlocklist();
+    const nat = opts.nat || 'CN';
+    const pre = nat === 'KR' ? FIC_KR_PRE : nat === 'VN' ? FIC_VN_PRE : FIC_CN_PRE;
+    const suf = nat === 'KR' ? FIC_KR_SUF : nat === 'VN' ? FIC_VN_SUF : FIC_CN_SUF;
+    const usedLow = new Set();
+    used.forEach((u) => { if (u) usedLow.add(String(u).toLowerCase()); });
+    const ok = (n) => n.length >= 3 && n.length <= 12 && !usedLow.has(n.toLowerCase()) && !blocked.has(n.toLowerCase());
+    const commit = (n) => { used.add(n); usedLow.add(n.toLowerCase()); return n; };
+    for (let i = 0; i < 260; i++) {
+      const style = rng();
+      let name;
+      if (style < 0.50) name = _pickFic(pre, rng) + _pickFic(suf, rng);
+      else if (style < 0.68 && nat === 'CN') name = 'Xiao' + _pickFic(suf, rng);
+      else if (style < 0.80 && nat === 'CN') name = 'A-' + _pickFic(suf, rng);
+      else if (style < 0.92) name = _pickFic(pre, rng) + _pickFic(suf, rng) + (1 + Math.floor(rng() * 9));
+      else name = _pickFic(suf, rng) + _pickFic(pre, rng);
+      if (ok(name)) return commit(name);
+    }
+    // 兜底：合成音节 + 递增序号，绝不退回真实历史 ID
+    const base = _pickFic(pre, rng) + _pickFic(suf, rng);
+    let n = 1, out = `${base}${n}`;
+    while (!ok(out)) { n++; out = `${base}${n}`; }
+    return commit(out);
+  }
+
   let _cnHandleYearCache = null;
   function cnHandleYearIndex() {
     if (_cnHandleYearCache) return _cnHandleYearCache;
@@ -918,7 +1001,8 @@
       if (STAR_ALT_HANDLES.indexOf(k) >= 0) return;
       if (e.years.some((yy) => yy >= year - 3 && yy <= year + 2)) out.push(e.name);
     });
-    return out.concat(CN_HANDLE_FALLBACK);
+    const blocked = realIdBlocklist();
+    return out.concat(CN_HANDLE_FALLBACK.filter((n) => !blocked.has(String(n).toLowerCase())));
   }
   function eraLabel(year) {
     if (year <= 2015) return 'Early LPL';
@@ -1118,6 +1202,7 @@
     MERCH_LINES, SPONSOR_STRATEGIES, INTERVIEW_CHOICES, TACTICAL_PAUSE_OPTIONS, V12_ACHIEVEMENTS,
     YEAR_MIN, YEAR_MAX, YEAR_LIST, LEAGUE_SIZE, DEFAULT_START_YEAR, CLUB_LINEAGE, LPL_SEASON_CLUB_IDS, SEASON_TEAM_POWER, SEASON_STAR_ROLES,
     EXPANSION_CITIES, EXPANSION_WORDS, EXPANSION_COLORS, handlesForYear, CN_HANDLE_FALLBACK, eraLabel,
+    realIdBlocklist, makeFictionalHandle,
     clubAtYear, leaguePoolForYear, leagueTeamCountForYear, expansionClubsForYear
   };
 

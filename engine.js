@@ -231,9 +231,15 @@
   function applyOrigin(p, year) {
     if (!p) return p;
     const y = Number(year || ERA_YEAR || 2015);
-    if (!p.nat) p.nat = RD.originForName ? RD.originForName(p.name) : 'CN';
-    const from = RD.LPL_LOCAL_STATUS_FROM ? RD.LPL_LOCAL_STATUS_FROM[String(p.name).toLowerCase()] : null;
-    p.localStatus = !!(from && p.nat !== 'CN' && y >= from);
+    // 原创选手绝不按显示名查真实选手国籍 / 本土身份表
+    if (p.real !== false) {
+      if (!p.nat) p.nat = RD.originForName ? RD.originForName(p.name) : 'CN';
+      const from = RD.LPL_LOCAL_STATUS_FROM ? RD.LPL_LOCAL_STATUS_FROM[String(p.name).toLowerCase()] : null;
+      p.localStatus = !!(from && p.nat !== 'CN' && y >= from);
+    } else {
+      if (!p.nat) p.nat = 'CN';
+      p.localStatus = false;
+    }
     p.foreign = p.nat !== 'CN' && !p.localStatus;
     return p;
   }
@@ -245,15 +251,108 @@
     (state.freeAgents || []).forEach((p) => applyOrigin(p, y));
   }
 
-  function makeHandle(rng, used) {
-    const pool = handlesForYear(ERA_YEAR);
-    for (let i = 0; i < 80; i++) {
-      const name = pick(pool, rng);
-      if (!isNameTaken(used, name)) { used.add(name); return name; }
-    }
-    let n = 1, base = pick(pool, rng);
-    while (isNameTaken(used, `${base}${n}`)) n++;
-    const out = `${base}${n}`;
+  // 旧存档一次性身份归位：仅用权威真实名录判定旧存档中哪些 ID 属于真实历史选手，
+  // 其余一律标记为原创选手；原创选手若顶着真实名宿 ID，则换成原创 ID 并清除按姓名派生的真实荣誉与履历。
+  // 运行时一律读取 p.real / p.realKey，不再凭显示名字符串推断身份。
+  function migratePlayerIdentities(state) {
+    if (!state) return { classified: 0, renamed: 0 };
+    const L = lore();
+    const realSet = new Set();
+    const addReal = (n) => { if (n) realSet.add(String(n).toLowerCase()); };
+    const addHandles = (v) => {
+      if (!v) return;
+      if (typeof v === 'function') { const r = v(); if (r && r.forEach) r.forEach(addReal); }
+      else if (v.forEach) v.forEach(addReal);
+    };
+    if (L && L.allKnownNames) L.allKnownNames().forEach(addReal);
+    addHandles(global.RiftRosters && global.RiftRosters.allHandles);
+    addHandles(global.RiftIntlRosters && global.RiftIntlRosters.allHandles);
+    (RD.KR_LPL_NAMES || []).forEach(addReal);
+    (RD.TW_LPL_NAMES || []).forEach(addReal);
+    (RD.VN_LPL_NAMES || []).forEach(addReal);
+    (RD.STAR_ALT_HANDLES || []).forEach(addReal);
+    const blocked = RD.realIdBlocklist ? RD.realIdBlocklist() : realSet;
+
+    // 按数据来源分层：历史联赛阵容来自真实 roster 表；青训 / LDL / 国际赛临时池与自由市场里的
+    // 虚构选手在旧存档里可能顶着名宿 ID，绝不凭名字直接给它们升格为真实选手。
+    const pools = [];
+    Object.values(state.rosters || {}).forEach((r) => { if (Array.isArray(r)) pools.push({ arr: r, source: 'roster' }); });
+    if (Array.isArray(state.freeAgents)) pools.push({ arr: state.freeAgents, source: 'free' });
+    if (Array.isArray(state.youthSquad)) pools.push({ arr: state.youthSquad, source: 'youth' });
+    if (state.youthIntake && Array.isArray(state.youthIntake.candidates)) pools.push({ arr: state.youthIntake.candidates, source: 'youth' });
+    if (state.intlLive && state.intlLive.rosters) Object.values(state.intlLive.rosters).forEach((r) => { if (Array.isArray(r)) pools.push({ arr: r, source: 'intl' }); });
+    if (state.academy && state.academy.ldl && Array.isArray(state.academy.ldl.lineup)) pools.push({ arr: state.academy.ldl.lineup, source: 'youth' });
+
+    const all = [];
+    const used = new Set();
+    pools.forEach(({ arr, source }) => arr.forEach((p) => {
+      if (!p || typeof p !== 'object' || !p.name) return;
+      all.push({ p, source });
+      used.add(String(p.name).toLowerCase());
+    }));
+
+    let seed = 2166136261;
+    const seedStr = String(state.clubId || 'migrate');
+    for (let i = 0; i < seedStr.length; i++) { seed ^= seedStr.charCodeAt(i); seed = Math.imul(seed, 16777619); }
+    const rng = () => { seed = (Math.imul(seed ^ (seed >>> 13), 1274126177) >>> 0); return (seed % 100000) / 100000; };
+
+    const cleanFictional = (p) => {
+      delete p.realCareer;
+      delete p.bio;
+      p.honors = (p.honors || []).filter((h) => h && h.inGame);
+      p.titles = p.honors.filter((h) => h.type === 'league' || h.type === 'worlds' || h.type === 'msi' || h.type === 'firststand').length;
+      const pool = CHAMPIONS[p.role] || CHAMPIONS.MID || [];
+      let h = 2166136261;
+      const s = String(p.id || p.name);
+      for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+      const arr = pool.slice();
+      for (let i = arr.length - 1; i > 0; i--) {
+        h = (Math.imul(h ^ (h >>> 13), 1274126177) >>> 0);
+        const j = h % (i + 1); const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+      }
+      if (arr.length) p.champs = arr.slice(0, 4);
+      p.realKey = null;
+    };
+
+    let classified = 0, renamed = 0;
+    all.forEach(({ p, source }) => {
+      if (p.real == null) {
+        const nameKey = String(p.name).toLowerCase();
+        const isReal = realSet.has(nameKey) && (
+          source === 'roster' ||
+          (source === 'free' && p.nat && p.nat !== 'CN' && Array.isArray(p.realCareer) && p.realCareer.length > 0)
+        );
+        p.real = isReal;
+        p.realKey = isReal ? p.name : null;
+        classified++;
+      } else if (p.real === true && !p.realKey) {
+        p.realKey = p.name;
+      }
+      if (p.real === false) {
+        const nameKey = String(p.name).toLowerCase();
+        if (blocked.has(nameKey)) {
+          used.delete(nameKey);
+          const fresh = makeHandle(rng, used, { nat: p.nat === 'KR' || p.nat === 'VN' ? p.nat : 'CN' });
+          used.add(fresh.toLowerCase());
+          p.name = fresh;
+          renamed++;
+        }
+        cleanFictional(p);
+      } else if (p.real === true && L) {
+        p.honors = (p.honors || []).filter((h) => h && h.inGame);
+        delete p.realCareer;
+        L.applyToPlayer(p, state.year || ERA_YEAR);
+      }
+    });
+    return { classified, renamed };
+  }
+
+  // 虚构选手统一走原创 ID 合成器，不再从真实历史名单抽名
+  function makeHandle(rng, used, opts) {
+    if (RD.makeFictionalHandle) return RD.makeFictionalHandle(rng, used, opts);
+    const blocked = RD.realIdBlocklist ? RD.realIdBlocklist() : new Set();
+    let n = 1, out = `Rift${Math.floor(rng() * 9999)}`;
+    while (isNameTaken(used, out) || blocked.has(out.toLowerCase())) { n++; out = `Rift${Math.floor(rng() * 9999)}${n}`; }
     used.add(out);
     return out;
   }
@@ -301,17 +400,20 @@
       id: newId(rng),
       teamId: opts.teamId || null,
       name: (function () {
-        const h = opts.forceName || makeHandle(rng, opts.used || new Set());
+        const h = opts.forceName || makeHandle(rng, opts.used || new Set(), opts);
         if (opts.used) opts.used.add(h);
         return h;
       })(),
+      // 真实身份由数据来源显式标记，绝不凭 ID 字符串推断；虚构选手永远不继承真实生涯/荣誉
+      real: !!opts.real,
+      realKey: opts.real ? (opts.realKey || opts.forceName || null) : null,
       role, age,
       attrs,
       ovr,
       potential,
       trait,
       champs,
-      nat: opts.nat || (opts.forceName && RD.originForName ? RD.originForName(opts.forceName) : 'CN'),
+      nat: opts.nat || (opts.real && opts.forceName && RD.originForName ? RD.originForName(opts.forceName) : 'CN'),
       localStatus: false,
       foreign: false,
       signedInLpl: false,
@@ -399,7 +501,7 @@
       const targetOvr = clamp(65 + rng() * 19 + eraBoost, 62, 87);
       const age = 19 + Math.floor(rng() * 7);
       const p = generatePlayer(rng, {
-        role, targetOvr, age, teamId: null, used, isStarter: false, forceName: name, nat: 'KR', contractYears: 1
+        role, targetOvr, age, teamId: null, used, isStarter: false, forceName: name, real: true, nat: 'KR', contractYears: 1
       });
       if (global.RiftPlayerLore) global.RiftPlayerLore.applyToPlayer(p, state.year || ERA_YEAR);
       applyOrigin(p, state.year || ERA_YEAR);
@@ -484,6 +586,7 @@
       const p = generatePlayer(rng, {
         role, targetOvr: clamp(target, 58, 93), age, teamId: team.id, used, isStarter: true,
         forceName: hist ? hist[role] : null,
+        real: !!(hist && hist[role]),
         forceTrait: isStar ? ['bigheart', 'commander', 'clutch', 'steady'] : null,
         contractYears: isStar ? 2 + Math.floor(rng() * 3) : 1 + Math.floor(rng() * 4)
       });
@@ -494,22 +597,22 @@
       p.form = round1(55 + rng() * 5);
       p.morale = round1(61 + rng() * 6);
       refreshPlayer(p);
-      if (hist) {
-        const rc = (global.RiftRosters && global.RiftRosters.careerFor ? global.RiftRosters.careerFor(p.name) : null) || [];
+      if (p.real === true && hist) {
+        const rc = (global.RiftRosters && global.RiftRosters.careerFor ? global.RiftRosters.careerFor(p.realKey || p.name) : null) || [];
         const pre = rc.filter((c) => c.year < ERA_YEAR);
         if (pre.length) p.realCareer = pre;
       }
       // 真实生涯库：年龄、国籍、招牌英雄、历史荣誉与履历简介（OVR 仍由下方五人收敛闭环精确对齐）
-      if (global.RiftPlayerLore) {
+      if (p.real === true && global.RiftPlayerLore) {
         const L = global.RiftPlayerLore;
         L.applyToPlayer(p, ERA_YEAR);
-        const bias = L.peakBiasFor(p.name, ERA_YEAR) || 0;
+        const bias = L.peakBiasFor(p.realKey || p.name, ERA_YEAR) || 0;
         if (bias) {
           ['mech', 'lane', 'fight', 'macro'].forEach((a) => { p.attrs[a] = clamp(round1(p.attrs[a] + bias * 0.7), 30, 99); });
           refreshPlayer(p);
         }
+        L.applyToPlayer(p, ERA_YEAR);
       }
-      if (global.RiftPlayerLore) global.RiftPlayerLore.applyToPlayer(p, ERA_YEAR);
       p.signedInLpl = true;
       applyOrigin(p, ERA_YEAR);
       roster.push(p);
@@ -526,7 +629,7 @@
       delete benchByRole[role];
       const p = generatePlayer(rng, {
         role, targetOvr: clamp(target, 55, 86), age, teamId: team.id, used, isStarter: false,
-        contractYears: 1 + Math.floor(rng() * 3), forceName: realBench || undefined, nat: realBench ? undefined : 'CN'
+        contractYears: 1 + Math.floor(rng() * 3), forceName: realBench || undefined, real: !!realBench, nat: realBench ? undefined : 'CN'
       });
       if (global.RiftPlayerLore) global.RiftPlayerLore.applyToPlayer(p, ERA_YEAR);
       p.signedInLpl = true;
@@ -725,7 +828,7 @@
 
   function playerNatByRegion(p, region) {
     const L = lore();
-    if (L && L.natFor) p.nat = L.natFor(p.name);
+    if (p.real === true && L && L.natFor) p.nat = L.natFor(p.realKey || p.name);
     if (!p.nat || (p.nat === 'CN' && region !== 'LPL')) p.nat = regionDefaultNat(region);
     p.localStatus = false;
     p.foreign = p.nat !== 'CN';
@@ -776,6 +879,7 @@
   }
 
   function applyLoreSafe(p, year) {
+    if (p && p.real === false) return p;
     const L = lore();
     if (L && L.applyToPlayer) L.applyToPlayer(p, year);
     return p;
@@ -788,7 +892,7 @@
       const target = clamp(baseOvr + ((role === 'MID' || role === 'ADC') ? 1.4 : -0.35) + (rng() * 1.6 - 0.8), 55, 94);
       const p = generatePlayer(rng, {
         role, targetOvr: target, age: 21, teamId, used: (usedGlobal instanceof Set ? usedGlobal : null), isStarter: true,
-        forceName: nm, contractYears: 2
+        forceName: nm, real: true, contractYears: 2
       });
       applyLoreSafe(p, year);
       if (isLplClub) {
@@ -864,7 +968,7 @@
     const canonOf = (n) => (L && L.canon ? L.canon(n) : n);
     const usedCodes = new Set();
     const usedPlayers = new Set();
-    (state.rosters && state.rosters[state.clubId] || []).forEach((p) => usedPlayers.add(String(canonOf(p.name)).toLowerCase()));
+    (state.rosters && state.rosters[state.clubId] || []).forEach((p) => { if (p && p.real !== false) usedPlayers.add(String(canonOf(p.name)).toLowerCase()); });
     // 同 tier 内按主要赛区优先，再用确定性种子打散顺序
     const prepared = rawPool.map((e, idx) => ({ e, k: rng(), idx })).sort((a, b) =>
       (Number(a.e.tier || 2) - Number(b.e.tier || 2)) || (intlRegionPriority(a.e.region) - intlRegionPriority(b.e.region)) || (a.k - b.k)
@@ -6718,7 +6822,8 @@
     if (name === p.name) return { ok: false, message: '新 ID 与当前 ID 相同。' };
     const used = collectUsedNames(state);
     used.delete(p.name);
-    if (used.has(name)) return { ok: false, message: `ID「${name}」已被联赛内其他选手占用。` };
+    if (used.has(name) || (RD.realIdBlocklist && RD.realIdBlocklist().has(name.toLowerCase())))
+      return { ok: false, message: `ID「${name}」已被占用或属于历史真实选手，虚构选手请使用原创 ID。` };
     const old = p.name;
     p.name = name;
     addNews(state, 'youth', `【梯队更名】青训选手 ${old} 更名为 ${name}，将以新 ID 出战。`);
@@ -8403,8 +8508,8 @@
       const p = findPlayerInState(state, item.ref);
       if (!p) { skipped += 1; return; }
       p.honors = Array.isArray(p.honors) ? p.honors : [];
-      const real = (global.RiftPlayerLore && global.RiftPlayerLore.honorsFor)
-        ? global.RiftPlayerLore.honorsFor(p.name, year + 1) : [];
+      const real = (p.real === true && global.RiftPlayerLore && global.RiftPlayerLore.honorsFor)
+        ? global.RiftPlayerLore.honorsFor(p.realKey || p.name, year + 1) : [];
       const dup = p.honors.some((h) => h && h.year === year && h.title === item.title)
         || real.some((h) => h && h.year === year && h.title === item.title);
       if (dup) { skipped += 1; return; }
@@ -9790,7 +9895,7 @@
     recordIntlUserSeries, quickSimIntlMatch, advanceIntlAI, simIntlStage, simRestOfIntl, finalizeIntlTournament,
     finishSeasonQuickly, intlUserEliminated,
     getBalancePatchList, getBalancePatchById, isBalancePatchActive, getPatchImpactForTeam, getActiveBalancePatchInfo, applyPatchBootcamp, PATCH_BOOTCAMP_COST,
-    applyOrigin, applyOriginsToAll, ensureKoreanFreeAgents, krImportTargetForYear,
+    applyOrigin, applyOriginsToAll, migratePlayerIdentities, ensureKoreanFreeAgents, krImportTargetForYear,
     // 俱乐部辅助
     getBoardMood, getRosterSummary, getSquadRadar, getSquadDiagnosis, computeFinancesProjection,
     // v1.2.4 复盘数据中心

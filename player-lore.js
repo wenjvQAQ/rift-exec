@@ -1177,31 +1177,44 @@
     return 0;
   }
 
+  // 真实身份只认数据来源显式标记（real === true + realKey），绝不凭显示名字符串推断
+  function isRealIdentity(p) {
+    return !!(p && p.real === true && (p.realKey || p.name));
+  }
+  function realKeyOf(p, fallbackName) {
+    if (p && p.real === false) return null;
+    if (p && p.real === true) return p.realKey || p.name || null;
+    // 仅用于本身就是史实名录来源的显式调用（如历年真实首发表、国际赛 FMVP 榜）
+    return fallbackName || null;
+  }
+
   function applyToPlayer(p, year) {
-    if (!p) return p;
+    if (!p || p.real === false) return p;
+    const key = p.real === true ? (p.realKey || p.name) : null;
+    if (!key) return p;
     const y = Number(year || 2024);
-    const g = get(p.name);
+    const g = get(key);
     if (g && g.nat) {
       // LPL 俱乐部内部已有 originForName 精确表时，优先确保非 CN 韩援不被误判为本土；海外赛区 nat 统一用 lore
-      const rdNat = RD.originForName ? RD.originForName(p.name) : 'CN';
+      const rdNat = RD.originForName ? RD.originForName(key) : 'CN';
       if (g.nat !== 'CN' || rdNat === 'CN') p.nat = g.nat;
     }
     if (g && g.b) {
       const realAge = y - g.b;
       p.age = Math.max(16, Math.min(35, realAge));
-    } else if (p.name && debutYearFor(p.name)) {
+    } else if (debutYearFor(key)) {
       // 无出生年时按生涯长度给合理年龄下限
-      const yrs = y - debutYearFor(p.name);
+      const yrs = y - debutYearFor(key);
       if (yrs > 0) p.age = Math.max(p.age || 20, Math.min(34, 17 + yrs));
     }
-    p.champs = champsFor(p.name, p.role);
-    const realHs = honorsFor(p.name, y).map(function (h) { return Object.assign({}, h, { real: true }); });
+    p.champs = champsFor(key, p.role);
+    const realHs = honorsFor(key, y).map(function (h) { return Object.assign({}, h, { real: true }); });
     const playedHs = (p.honors || []).filter(function (h) { return h && h.inGame; });
     p.honors = realHs.concat(playedHs);
-    p.realCareer = careerFor(p.name, y).map(function (c) {
+    p.realCareer = careerFor(key, y).map(function (c) {
       return { year: c.year, teamId: c.teamId, code: c.code, name: c.name, label: c.label, region: c.region, note: c.note, intl: c.intl };
     });
-    const sum = summaryFor(p.name, y);
+    const sum = summaryFor(key, y);
     if (sum.totalTitles > 0) p.titles = Math.max(p.titles || 0, sum.totalTitles);
     if (g && g.bio) p.bio = g.bio;
     return p;
@@ -1209,7 +1222,7 @@
 
   const api = {
     canon, get, careerFor, honorsFor, summaryFor, birthYearFor, debutYearFor, natFor, bioFor, lplTitleRows, clubLplTitles,
-    champsFor, peakBiasFor, applyToPlayer,
+    champsFor, peakBiasFor, applyToPlayer, isRealIdentity, realKeyOf,
     allKnownNames: function () { return Object.keys(ALL_KEYS).sort(); }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

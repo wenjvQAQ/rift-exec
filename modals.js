@@ -74,7 +74,39 @@
       <p class="modal-note">${icon('info', 14)} ${p.ready ? `已达晋升条件（能力 ≥ ${info.promoteMinOvr}、年满 ${info.promoteMinAge} 岁），可在青训体系页晋升至一队。` : `晋升条件：年满 ${info.promoteMinAge} 岁且能力达到 ${info.promoteMinOvr}（当前 ${p.ovr}，还差 ${Math.max(0, info.promoteMinOvr - p.ovr)}）。每周随比赛日自动成长，也可用「重点特训」加速。`}</p>`;
     return shell({
       kicker: 'YOUTH ACADEMY', title: '青训选手档案', body, bodyCls: 'player-body',
-      foot: `<button class="btn ghost" data-action="openRenameYouth" data-pid="${p.id}">${icon('user', 15)} 修改 ID</button><button class="btn ghost" data-action="focusTrainYouth" data-pid="${p.id}">${icon('bolt', 15)} 重点特训 · ${D.YOUTH.specialTrainCost} 万</button><button class="btn primary" data-action="closeModal">关闭</button>`
+      foot: `<button class="btn ghost" data-action="openRenameYouth" data-pid="${p.id}">${icon('user', 15)} 修改 ID</button><button class="btn ghost" data-action="focusTrainYouth" data-pid="${p.id}">${icon('bolt', 15)} ${esc(E.getAcademyProgram(S).name)} · ${E.getAcademyProgram(S).cost} 万</button><button class="btn primary" data-action="closeModal">关闭</button>`
+    });
+  }
+
+  /* ------------------------------ 1.2.1 晋升仪式 ------------------------------ */
+  function promotionCeremonyModal(S, pid) {
+    const p = (S.youthSquad || []).find((x) => x.id === pid);
+    if (!p) return '';
+    const info = E.getAcademyInfo(S);
+    const cost = Math.max(15, Math.round(p.ovr * 1.4 / 5) * 5);
+    const salary = Math.max(15, Math.round(E.expectedSalary(p) * 0.62 / 5) * 5);
+    const full = info.rosterCount >= info.maxRoster;
+    const log = (p.devLog || []).slice(-5);
+    const body = `<div class="ya-ceremony">
+      <div class="ya-ceremony-stage">
+        ${avatar(p, 68)}
+        <div><span class="kicker">PROMOTION CEREMONY · 青训晋升仪式</span><h4>${esc(p.name)}</h4>
+          <p>${esc(D.ROLE_META[p.role].name)} · ${p.age} 岁 · ${esc((D.TRAITS[p.trait] || D.TRAITS.none).name)} · 第 ${p.joinedSeason} 赛季第 ${p.joinedWeek} 周入队</p></div>
+        <div class="ya-ceremony-ovr"><b>${p.ovr}</b><span>当前能力 / 潜力 ${p.potential}</span></div>
+      </div>
+      <div class="ya-ceremony-grid">
+        <div><span>梯队比赛</span><b>${p.academyGames || 0} 场</b></div>
+        <div><span>潜力上限</span><b class="gold-text">${p.potential}</b></div>
+        <div><span>转正签约费</span><b>${cost} 万</b></div>
+        <div><span>新秀年薪</span><b>约 ${salary} 万</b></div>
+      </div>
+      ${log.length ? `<div class="ya-ceremony-log">${log.map((d) => `<span class="devlog-chip ${d.brk ? 'brk' : ''}">S${d.season}·W${d.week} ${d.after - d.before >= 0 ? '+' : ''}${(d.after - d.before).toFixed(1)}</span>`).join('')}</div>` : ''}
+      <p class="ya-ceremony-note">${icon('star', 14)} 将签下 <b>3 年新秀合同</b>（年薪按市场价六折计算，团队默契 -1.5），正式进入一队大名单，晋升后可在「阵容管理」中安排首发。${full ? `<br><span class="neg">一队大名单已满（最多 ${info.maxRoster} 人），请先出售或解约球员后再晋升。</span>` : ''}</p>
+    </div>`;
+    return shell({
+      kicker: 'YOUTH ACADEMY · v1.2.1', title: `晋升 ${p.name} 至一队？`,
+      body, bodyCls: 'ya-ceremony-body',
+      foot: `<span class="foot-hint">${icon('info', 14)} 晋升后该选手 ID 固定，不可再修改</span><button class="btn ghost" data-action="closeModal">再培养一下</button><button class="btn primary" data-action="doPromoteYouth" data-pid="${p.id}" ${full ? 'disabled' : ''}>${icon('arrowUp', 15)} 确认晋升</button>`
     });
   }
 
@@ -1713,6 +1745,71 @@
     return shell({ kicker: 'PATCH NOTES · V1.2', title: '1.2 大版本更新公告', body, bodyCls: 'patch-notes-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 进入新版本</button>` });
   }
 
+  /* ------------------------------ v1.2.1 青训重制公告 ------------------------------ */
+  function patchNotes121Modal() {
+    const notes = [
+      {
+        en: 'ACADEMY COMMAND', icon: 'star', tag: '基地重制',
+        title: '青训基地指挥台',
+        desc: '「青训体系」从台账表格重构为基地指挥台：基地徽章、建设进度、实时简报与四阶段流水线一屏总览，当前该做哪一步一目了然。',
+        bullets: ['上周全队成长、教学赛战绩、可晋升人数实时呈现', '基地建设路线与综合培养效能、周支出、晋升门槛同屏对照', '配置中心新增「特训方案」并保留全部原有教练 / 方向 / 投入 / 球探设置']
+      },
+      {
+        en: 'TRAINING PROGRAMS', icon: 'bolt', tag: '玩法升级',
+        title: '三种重点特训方案',
+        desc: '重点特训不再只是单一加练按钮，可按苗子特点选择课表，在能力、比赛经验与潜力上限之间做经营取舍。',
+        bullets: ['一对一加练（70 万）：沿用原数值，最快拉高主属性', '梯队实战模拟（90 万）：额外 +1 场梯队赛经验与士气，团战 / 运营加成', '数据复盘课（80 万）：强化大局观与稳定性，每名选手最多拔高 2 点潜力']
+      },
+      {
+        en: 'VISIBLE GROWTH', icon: 'shield', tag: '成长可见',
+        title: '球探评级与成长轨迹',
+        desc: '试训苗子新增 S/A/B/C 潜力评级、培养方向契合度与四维属性速览；梯队花名册展示阶段徽章、上周成长与兑现进度。',
+        bullets: ['梯队教学赛保留最近 8 场战绩与胜率，不再只留最后一场', '可晋升苗子单独高亮，附最近成长轨迹与查看档案入口', '晋升记录新增「青训出身」荣誉标记']
+      },
+      {
+        en: 'PROMOTION CEREMONY', icon: 'medal', tag: '晋升仪式',
+        title: '新秀晋升仪式',
+        desc: '晋升一队从普通确认框升级为晋升仪式：队色舞台、选手定妆照、能力 / 潜力 / 梯队赛 / 新秀合同与成长轨迹集中呈现。',
+        bullets: ['转正签约费、新秀年薪与名单容量在仪式上直接核对', '完整保留原有晋升逻辑、3 年新秀合同与成就统计', '文档与玩法说明同步更新至 1.2.1 口径']
+      }
+    ];
+    const cards = notes.map((n, i) => `<article class="pn-card">
+      <div class="pn-card-top">
+        <span class="pn-icon">${icon(n.icon, 18)}</span>
+        <span class="pn-en">${n.en}</span>
+        <span class="pn-badge">${n.tag}</span>
+      </div>
+      <h4><em>${String(i + 1).padStart(2, '0')}</em> ${n.title}</h4>
+      <p>${n.desc}</p>
+      <ul>${n.bullets.map((b) => `<li>${icon('check', 12)}<span>${b}</span></li>`).join('')}</ul>
+    </article>`).join('');
+    const body = `<div class="pn-body">
+      <div class="pn-hero">
+        <div class="pn-hero-copy">
+          <span class="kicker">VERSION 1.2.1 · ACADEMY REBUILD</span>
+          <h3>峡谷操盘手 <b>v1.2.1</b>「星火计划」</h3>
+          <p>青训不该是一张等待数字自己涨起来的表格。这一版把梯队经营变成看得见、选得动、有仪式感的造星流水线——从球探试训到新秀晋升，每一步都握在你手里。</p>
+          <div class="pn-hero-tags"><span>${icon('star', 12)} 基地指挥台</span><span>${icon('bolt', 12)} 三种特训方案</span><span>${icon('shield', 12)} 成长轨迹与战绩</span><span>${icon('medal', 12)} 晋升仪式</span></div>
+        </div>
+        <div class="pn-version-seal"><span>RELEASE</span><strong>1.2.1</strong><small>ACADEMY</small></div>
+      </div>
+      <div class="pn-grid">${cards}</div>
+      <div class="pn-core">
+        <div class="pn-core-head">${icon('shield', 15)}<strong>v1.2.1 保留与兼容</strong></div>
+        <div class="pn-core-items">
+          <span>旧存档自动补齐新字段，无需清档</span>
+          <span>默认「一对一加练」与旧版特训数值完全一致</span>
+          <span>全部原有操作入口、改名与晋升 / 毕业规则不变</span>
+          <span>v1.2 演播室直播、每局独立 BP、战队殿堂与设置控制台继续生效</span>
+        </div>
+      </div>
+      <div class="pn-foot">
+        <p>${icon('save', 13)} <b>存档兼容：</b>v1.2.1 沿用 version: 4 合并式迁移，在读取存档时补齐特训方案、教学赛战绩与成长简报默认值；纯静态零构建，双击 index.html 或在线页面均可运行。</p>
+      </div>
+    </div>`;
+    return shell({ kicker: 'PATCH NOTES · V1.2.1', title: '1.2.1 青训重制更新说明', body, bodyCls: 'patch-notes-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 前往青训基地</button>` });
+  }
+
   function helpModal() {
     const body = `<div class="help-grid">
       <section><h4><span>01</span> 两种开局，一套体系</h4><p>「自建战队」由你命名、选色、定预算，从次级联赛（2014-2017 赛季为 LSPL，2018 赛季起为 LDL）起步，常规赛前 2 名可升级 LPL；「接手 LPL 俱乐部」则替换原经理，继承当年真实 LPL 参赛俱乐部（如 2024 赛季完整 17 队）之一的阵容与目标。LPL 参赛规模随年份还原历史：2013-2014 为 8 队、2018 为 14 队、2019 为 16 队、2020-2024 为 17 队、2025 为 16 队、2026 为 14 队；常规赛采用双循环赛制，奇数队数时每周 1 队轮空。两种模式的菜单、流程、数据展示与青训体系完全一致。董事会每赛季给出三项硬指标：常规赛排名、季后赛成绩、赛季末资金。开局可选难度：休闲 / 标准 / 硬核（影响每周收入与董事会耐心）。2015 赛季起在常规赛第 12 周（按赛季周数比例缩放）前后按真实名额规则决出季中冠军赛席位（2015-2022 为春季/常规赛积分头名 1 席，2023 起前 2 席且 1 号种子直通正赛；2020 年特别还原为季中杯 MSC 中韩对抗赛），季后赛结束后进入全球总决赛（2013 年 2 席、2014-2019 年 3 席、2020 年起 4 席）。国际赛完整还原入围赛、小组循环、对抗赛、瑞士轮（2023 起 S 赛，3 胜晋级 / 3 负淘汰，赛点局 BO3）、无重置双败（2023 起 MSI）与 BO5 淘汰阶段，比赛挂起联赛进行，可逐场直播、快模拟单场、推进至下一战、模拟本阶段或整届模拟，并支持历届史册回看。外援生态贴近真实 LPL：2013 年无韩援，2014 年韩援初现，2015-2016 为韩援潮（自由市场韩援候选较多），此后联赛以本土选手为绝对主体、适量引进韩援；越南外援历史上仅有 SofM 等极个别案例，欧美外援基本为零。LPL 规则首发最多同时上场 2 名外援（占外援名额者包括韩援、越援及 LMS 赛区注册选手，超过 2 人时默契受罚且换人/最优阵容会自动合规）；历史上仅 Doinb（2019 年底生效）、Scout（2021）、SofM（2021 年底）、Rookie（2021 年底）4 人获批 LPL 本土选手身份，获批后不再占用外援名额。2025 赛季起新增每年 3 月窗口（常规赛早期）的全球先锋赛（First Stand）：2025 年由联赛积分第 1 名出战 5 队 BO3 单循环 + 交叉半决赛 BO5，2026 年起由联赛前 2 名出战 8 队两组 GSL 双败 BO5 + 交叉半决赛 BO5。未签约的外部 LCK 韩援候选会在跨赛季时返回原赛区。</p></section>
@@ -1723,7 +1820,7 @@
       <section><h4><span>06</span> 转会与合同</h4><p>赛季初转会窗在第 1-4 周开放，季中转会窗按赛季总周数安排在中段（如 22 周赛程为第 11-13 周），具体周次见「转会市场」顶部说明。自由人只需谈年薪；挖角其他队球员需支付转会费，轮换/主力/核心球员要价约为身价的 1.2/1.55/2.0 倍。合同年球员在赛季结束后离队，记得续约或用出售/买断止损。</p></section>
       <section><h4><span>07</span> 财务与设施</h4><p>每周收入 = 联盟分红 + 商业赞助（可在「俱乐部运营」签约）+ 周边，支出 = 薪资（年薪/赛季周数）+ 设施维护（总等级 ×3 万）+ 青训每周投入。薪资总额超过动态薪资帽时每周董事会信心 -1.5。设施升级立即生效：训练基地提升成长、数据中心提升战术契合并降低引援要价、医疗中心提升恢复并降低伤病、青训学院每季向梯队推荐新星、商务中心提升收入。</p></section>
       <section><h4><span>08</span> 起始年份与动态名录</h4><p>开局先选择起始年份，再按该年份创建俱乐部或接手已有俱乐部。俱乐部名称与选手 ID 保留原始名称，不使用中文译名。名录随年份与赛季推进动态演化：俱乐部更名、迁城、加入与退出、老将退役、新秀按年代进入市场都会写进「联赛名录」。只有在你加入俱乐部之后，联赛内部转会模拟才会启动；转入、转出与阵容变化会实时反映到各队名单与变动记录中，并随存档保存。</p></section>
-      <section><h4><span>09</span> 青训体系（重点）</h4><p>在「青训体系」中：① 花资金建立 / 升级梯队，解锁名额与培养效率；② 聘请教练、设定培养方向、每周投入与球探网络；③ 发起球探招募，从候选苗子中择优签约；④ 每周随比赛日自动成长（梯队等级、教练、方向、投入、潜力与特质共同决定），也可花 70 万「重点特训」单名选手；⑤ 年满 17 岁且能力达到 66 后可「晋升一队」，签下 3 年新秀合同进入正式大名单，履历记入晋升记录。超过 22 岁未提拔者会在休赛期毕业离队。</p></section>
+      <section><h4><span>09</span> 青训基地（1.2.1 重制）</h4><p>「青训基地」按「建设基地 → 球探试训 → 在训培养 → 晋升一队」四阶段推进：① 建立 / 升级梯队解锁名额与培养效率，配置青训教练、培养方向、每周投入与球探网络；② 发起球探招募，按 S/A/B/C 潜力评级、方向契合度与四维属性择优签约；③ 每周随比赛日自动成长（梯队等级、教练、方向、投入、潜力与特质共同决定），也可选择「一对一加练（70 万）」「梯队实战模拟（90 万，额外比赛经验与士气）」「数据复盘课（80 万，每人最多 +2 潜力）」三种重点特训方案，教学赛战绩与上周成长在基地首页实时可见；④ 年满 17 岁且能力达到 66 的苗子进入「晋升就绪」，通过晋升仪式签下 3 年新秀合同进入正式大名单，履历记入青训光荣榜。超过 22 岁未提拔者会在休赛期毕业离队。</p></section>
       <section><h4><span>10</span> 季后赛与赛季结算</h4><p>常规赛打完全部双循环轮次后，前 6 名进入季后赛：4v5、3v6 打 1/4 决赛，1、2 名直接进入半决赛，总决赛为 BO5。赛季结束后按目标完成度评定 S/A/B/C/D 评级，发放奖金并影响董事会信心；随后进入休赛期，可续约、升级设施，再开启新赛季。自建队伍若拿到次级联赛常规赛前 2（或打进决赛），新赛季将升入 LPL。</p></section>
       <section><h4><span>11</span> 俱乐部运营（1.1.1）</h4><p>「俱乐部运营」集中管理商业赞助（按声望解锁，成绩条款未达标会扣减周赞助）、每周社媒运营（粉丝、董事会、赞助商满意度与士气，连发造势收益递减）、薪资帽与财务健康（超帽每周扣董事会信心），以及更衣室选手诉求（低士气、合同年薪资偏低或长期替补时触发，需选择满足加薪 / 承诺首发、口头安抚、同意挂牌或强硬拒绝）。</p></section>
       <section><h4><span>12</span> 退役与生涯规划</h4><p>退役完全由选手个人因素模拟：年龄曲线、相对生涯巅峰的下滑幅度、个人特质（劳模/训练狂延长生涯，玻璃人更易受困伤病）、累计伤停、士气与出场时间、合同年续约前景、征战年限与冠军荣誉。你可以在选手详情中查看「退役倾向」与具体原因，也可主动「商议提前退役」（放弃剩余薪资、免买断费，生涯档案收入「荣誉室 · 退役名人堂」）。生涯末期的老将也可能在赛季中主动表达退役想法，由你决定尊重退役、真诚挽留还是按合同留人。退役后选手按特质与领导力转型教练、解说、主播或青训导师。</p></section>
@@ -2042,6 +2139,6 @@
   global.RiftModals = {
     shell, onboardingModal, youthDetailModal, eventModal, eventOutcomeModal, lineupPickerModal, playerDetailModal, offerModal,
     confirmModal, scoutModal, simLabModal, teamInfoModal, regularEndModal, roundReadyModal, seasonSummaryModal,
-    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
+    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, promotionCeremonyModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
   };
 })(typeof window !== 'undefined' ? window : globalThis);

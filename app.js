@@ -1755,6 +1755,7 @@
     advance() { onAdvance(); },
     openHelp() { openModal(M.helpModal(), { size: 'xl', cls: 'help-modal' }); },
     openPatchNotes() { openModal(M.patchNotesModal(), { size: 'xl', cls: 'patch-notes-dialog' }); },
+    openPatch121Notes() { openModal(M.patchNotes121Modal(), { size: 'xl', cls: 'patch-notes-dialog ya-patch121-dialog' }); },
     openSettings() {
       if (AU) { AU.refreshClips().then(() => refreshVoicePackSection()); AU.listVoices(); }
       openModal(M.settingsModal(settings), { size: 'lg', cls: 'settings-console-dialog ' + (settings.uiTheme === 'dark' ? 'theme-dark' : '') });
@@ -2158,10 +2159,7 @@
       const pid = el.dataset.pid;
       const p = (S.youthSquad || []).find((x) => x.id === pid);
       if (!p) return;
-      openModal(M.confirmModal({
-        title: `晋升 ${p.name} 至一队？`, tone: 'gold', iconName: 'arrowUp', confirmLabel: '确认晋升', action: 'doPromoteYouth', data: { pid },
-        body: `<p>青训出身的 <b>${U.esc(p.name)}</b>（${D.ROLE_META[p.role].name}，${p.age} 岁，能力 ${p.ovr} / 潜力 ${p.potential}）将签下 3 年新秀合同，正式进入一队大名单。</p><p class="muted">转正签约费约 ${Math.max(15, Math.round(p.ovr * 1.4 / 5) * 5)} 万，年薪按市场价六折计算；团队默契 -1.5。晋升后可在「阵容管理」中安排首发。</p>`
-      }), { size: 'md' });
+      openModal(M.promotionCeremonyModal(S, pid), { size: 'md', cls: 'ya-ceremony-dialog' });
     },
     doPromoteYouth(el) {
       const res = E.promoteYouth(S, el.dataset.pid);

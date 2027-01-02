@@ -47,6 +47,17 @@ v1.2 在完全保留 1.1.x 存档（`rift_exec_saves_v1`）与已验证平衡的
 
 - **兼容与打磨**：存档版本 `version: 4` 合并式迁移，旧档导入与完赛不受影响；`audio.js` 扩充 `bp`/`crowd`/`pause` 音效与自定义语音槽位，旧语音包缺键自动回退 TTS；设置项提供「简化现场动效」。
 
+### v1.2.1「星火计划」青训基地重制
+
+青训页内「1.2.1 更新说明」入口（`patchNotes121Modal`）呈现本轮重构，核心是把青训从「等待数字自己上涨的表格」改造为可决策、可追踪、有仪式感的造星流水线：
+
+1. **青训基地指挥台**：基地徽章、建设进度、上周全队成长 / 梯队教学赛 / 可晋升人数简报与「建设基地 → 球探试训 → 在训培养 → 晋升一队」四阶段流水线；基地效能摘要同屏对照综合培养倍率、周支出、特训方案与晋升门槛。
+2. **三种重点特训方案**：`YOUTH_PROGRAMS` 提供「一对一加练（70 万，沿用原数值）」「梯队实战模拟（90 万，额外 +1 场梯队赛经验与士气、团战运营加成）」「数据复盘课（80 万，每人最多 +2 潜力上限）」，可按苗子特点做经营取舍。
+3. **成长可见**：试训苗子增加 S/A/B/C 潜力评级、培养方向契合度与四维属性速览；梯队花名册展示阶段徽章（苗子 / 成型 / 冲刺 / 可晋升）与上周成长；教学赛保留最近 8 场战绩与胜率；达标苗子单独「晋升就绪」高光展示最近成长轨迹。
+4. **新秀晋升仪式**：`promotionCeremonyModal` 以深色舞台、选手定妆照、能力 / 潜力 / 梯队赛 / 新秀合同与成长轨迹集中呈现晋升确认，晋升记录新增「青训出身」标记。
+
+- **存档与平衡兼容**：`makeAcademyState()` 补齐 `program`、`scrimHistory`、`lastDevSummary` 默认值，旧存档读取时自动迁移，无需清档；默认「一对一加练」与旧版特训数值完全一致，全部原有按钮、改名、每周成长、晋升与毕业规则保持不变。
+
 ## 本地运行
 
 无任何构建步骤与第三方依赖：
@@ -135,7 +146,7 @@ v1.2 在完全保留 1.1.x 存档（`rift_exec_saves_v1`）与已验证平衡的
 - `sim-wasm.js`：**自动生成**的 Rust WASM 内联包与加载器（暴露全局 `RiftSimNative`）
 - `native/sim_core.rs`：Rust 原生模拟内核源码（单场 `simulate_game` 与批量系列赛 `simulate_batch`）
 - `native/build-wasm.mjs`：Rust → WASM 编译与 base64 内联打包脚本
-- `css/01-base.css` … `css/09-v12.css` / `css/10-live-refactor.css` / `css/11-start-epic.css` / `css/12-live-studio.css` / `css/13-settings-console.css` / `css/14-patch-notes.css`：模块化样式
+- `css/01-base.css` … `css/09-v12.css` / `css/10-live-refactor.css` / `css/11-start-epic.css` / `css/12-live-studio.css` / `css/13-settings-console.css` / `css/14-patch-notes.css` / `css/15-academy-v121.css`：模块化样式
 - `data.js` / `rosters.js` / `intl-rosters.js` / `player-lore.js` / `logos.js` / `intl-logos.js`：静态数据、生涯荣誉档案库与队标索引
 - `engine.js`：生涯、经济、转会、退役、原生桥接（含 JS 回退）、涌现式团战与临场指挥引擎
 - `audio.js`：WebAudio 音效、TTS 语音与 IndexedDB 自定义语音包

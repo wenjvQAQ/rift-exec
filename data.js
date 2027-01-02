@@ -379,6 +379,16 @@
     { level: 3, name: '顶级星探', candidates: 6, quality: 6.0, cost: 400, desc: '能挖到罕见的天赋怪' }
   ];
 
+  // 1.2.1 特训方案：决定「重点特训」的课表与收益结构（duel 与旧版数值完全一致）
+  const YOUTH_PROGRAMS = [
+    { id: 'duel', name: '一对一加练', glyph: '练', cost: 70, gameBonus: 0, reviewPot: 0, morale: 0,
+      desc: '沿用当前培养方向集中打磨主属性，最直接的能力提升。' },
+    { id: 'scrim', name: '梯队实战模拟', glyph: '赛', cost: 90, gameBonus: 1, reviewPot: 0, morale: 4,
+      desc: '与外校梯队高强度对抗，额外积累 1 场梯队赛经验与士气，团战与运营收益更高。' },
+    { id: 'review', name: '数据复盘课', glyph: '研', cost: 80, gameBonus: 0, reviewPot: 1, morale: 1,
+      desc: '逐帧复盘强化大局观与稳定性，每名选手最多拔高 2 点潜力上限。' }
+  ];
+
   const YOUTH = {
     minAge: 16, maxAge: 19, graduateAge: 22,
     promoteMinOvr: 66, promoteMinAge: 17,
@@ -1093,7 +1103,7 @@
     WEEKLY_SALARY_DIVISOR, TRANSFER_WINDOWS, DIFFICULTY_LABELS, FINISH_LABELS, TARGET_FINISH_LABELS,
     GAME_MODES, LEAGUES, SECONDARY_TEAMS, CUSTOM_TEAM, leagueForYear, customClubAllowed,
     DIFFICULTIES, KR_HANDLES, KR_LPL_NAMES, TW_LPL_NAMES, VN_LPL_NAMES, LPL_LOCAL_STATUS_FROM, originForName, ACHIEVEMENTS,
-    ACADEMY_TIERS, ACADEMY_COACHES, ACADEMY_FOCUS, ACADEMY_BUDGETS, ACADEMY_SCOUTING, YOUTH,
+    ACADEMY_TIERS, ACADEMY_COACHES, ACADEMY_FOCUS, ACADEMY_BUDGETS, ACADEMY_SCOUTING, YOUTH, YOUTH_PROGRAMS,
     MAP_ZONES, LIVE_COMMANDS, LIVE_COMMAND_LIMIT,
     SPONSORS, SOCIAL_ACTIONS, SALARY_CAP_FACTOR, SALARY_CAP_WARN, RETIRE_POST_CAREERS,
     PLAYOFF_FORMATS, PLAYOFF_FORMAT_FALLBACKS, SPONSOR_BRAND_TIERS, SPONSOR_CLAUSES,

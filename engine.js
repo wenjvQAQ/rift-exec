@@ -11,7 +11,7 @@
     CN_PREFIX, CN_SUFFIX, EN_HANDLES, SEASON_WEEKS, PLAYOFF_TEAMS, MAX_ROSTER, MIN_ROSTER,
     WEEKLY_SALARY_DIVISOR, TRANSFER_WINDOWS, FINISH_LABELS, TARGET_FINISH_LABELS,
     LEAGUES, SECONDARY_TEAMS, CUSTOM_TEAM, GAME_MODES,
-    ACADEMY_TIERS, ACADEMY_COACHES, ACADEMY_FOCUS, ACADEMY_BUDGETS, ACADEMY_SCOUTING, YOUTH,
+    ACADEMY_TIERS, ACADEMY_COACHES, ACADEMY_FOCUS, ACADEMY_BUDGETS, ACADEMY_SCOUTING, YOUTH, YOUTH_PROGRAMS,
     MAP_ZONES, LIVE_COMMANDS, LIVE_COMMAND_LIMIT,
     SPONSORS, SOCIAL_ACTIONS, SALARY_CAP_FACTOR, SALARY_CAP_WARN,
     PLAYOFF_FORMATS, PLAYOFF_FORMAT_FALLBACKS, SPONSOR_BRAND_TIERS, SPONSOR_CLAUSES,
@@ -2690,6 +2690,7 @@
   function makeAcademyState() {
     return {
       level: 0, coach: 'rookie', focus: 'fundamentals', budget: 'standard', scouting: 0,
+      program: 'duel', scrimHistory: [], lastDevSummary: null,
       lastScoutAt: null, scoutCountSeason: 0, totalInvested: 0, weeklySpend: 0,
       promoted: 0, graduated: 0, signed: 0
     };
@@ -3467,6 +3468,7 @@
   function getAcademyFocus(state) { return ACADEMY_FOCUS[(state.academy && state.academy.focus)] || ACADEMY_FOCUS.fundamentals; }
   function getAcademyBudget(state) { return ACADEMY_BUDGETS.find((b) => b.id === (state.academy && state.academy.budget)) || ACADEMY_BUDGETS[1]; }
   function getAcademyScouting(state) { return ACADEMY_SCOUTING[clamp((state.academy && state.academy.scouting) || 0, 0, ACADEMY_SCOUTING.length - 1)]; }
+  function getAcademyProgram(state) { return YOUTH_PROGRAMS.find((p) => p.id === (state.academy && state.academy.program)) || YOUTH_PROGRAMS[0]; }
   function getAcademyWeeklyCost(state) {
     if (!state.academy || state.academy.level <= 0) return 0;
     return getAcademyTier(state).weeklyCost + getAcademyBudget(state).weeklyCost;
@@ -6414,7 +6416,10 @@
     return {
       config: A, tier, nextTier: ACADEMY_TIERS[A.level + 1] || null,
       coach: getAcademyCoach(state), focus: getAcademyFocus(state),
-      budget: getAcademyBudget(state), scouting: sc,
+      budget: getAcademyBudget(state), scouting: sc, program: getAcademyProgram(state),
+      growthMult: tier.growth * getAcademyCoach(state).growth * getAcademyBudget(state).mult * (1 + getFacilityBonuses(state).academyGrowth),
+      scrimHistory: Array.isArray(A.scrimHistory) ? A.scrimHistory : [],
+      lastDevSummary: A.lastDevSummary || null,
       slots: tier.slots, used: (state.youthSquad || []).length, slotsLeft: youthSlotsLeft(state),
       weeklyCost: getAcademyWeeklyCost(state), scoutCost: sc.cost, scoutRemain: remain,
       canScout: A.level > 0 && remain === 0 && state.cash >= sc.cost && youthSlotsLeft(state) > 0,
@@ -6460,6 +6465,13 @@
       if (!ACADEMY_BUDGETS.find((b) => b.id === value)) return { ok: false, message: '未知投入档位。' };
       A.budget = value;
       return { ok: true, message: `青训每周投入已调整为「${getAcademyBudget(state).name}」。` };
+    }
+    if (key === 'program') {
+      const pr = YOUTH_PROGRAMS.find((p) => p.id === value);
+      if (!pr) return { ok: false, message: '未知特训方案。' };
+      if (A.program === pr.id) return { ok: false, message: '当前已是该特训方案。' };
+      A.program = pr.id;
+      return { ok: true, message: `重点特训方案已切换为「${pr.name}」（${pr.cost} 万 / 次）。` };
     }
     if (key === 'scouting') {
       const lv = clamp(Number(value) || 0, 0, ACADEMY_SCOUTING.length - 1);
@@ -6592,38 +6604,64 @@
       const score = win ? `${wl} : ${Math.floor(rng() * wl)}` : `${Math.floor(rng() * wl)} : ${wl}`;
       report.scrim = { opponent: opp, win, score };
       A.lastScrim = { season: state.season || 1, week: state.week || 1, opponent: opp, win, score };
+      A.scrimHistory = (Array.isArray(A.scrimHistory) ? A.scrimHistory : []).concat([Object.assign({}, A.lastScrim)]).slice(-8);
       if (win && rng() < 0.6) addNews(state, 'youth', `【梯队赛况】教学赛 ${report.scrim.score} 力克 ${opp}，青训营氛围火热。`);
     }
     report.gains.sort((a, b) => b.total - a.total);
+    A.lastDevSummary = {
+      season: state.season || 1, week: state.week || 1,
+      totalGain: round2(report.gains.reduce((acc, g) => acc + (g.total || 0), 0)),
+      breakthroughs: report.breakthroughs.length, games: report.games || 0,
+      cost: report.cost, topName: report.gains[0] ? report.gains[0].name : null
+    };
     if (report.breakthroughs.length) {
       addNews(state, 'youth', `【青训突破】${report.breakthroughs.map((b) => b.name).join('、')} 在梯队训练中迎来明显涨球。`);
     }
     return report;
   }
 
-  // 重点特训：花钱即时提升单名青训选手
+  // 重点特训：花钱即时提升单名青训选手（1.2.1：三种特训方案）
   function focusTrainYouth(state, playerId, rng) {
     rng = rng || Math.random;
     const p = (state.youthSquad || []).find((x) => x.id === playerId);
     if (!p) return { ok: false, message: '青训选手不存在。' };
-    if (state.cash < YOUTH.specialTrainCost) return { ok: false, message: `重点特训需要 ${YOUTH.specialTrainCost} 万。` };
+    const prog = getAcademyProgram(state);
+    if (state.cash < prog.cost) return { ok: false, message: `${prog.name}需要 ${prog.cost} 万。` };
     if (p.ovr >= p.potential) return { ok: false, message: `${p.name} 已触及当前潜力上限，建议提拔至一队继续成长。` };
-    state.cash -= YOUTH.specialTrainCost;
-    state.academy.totalInvested = (state.academy.totalInvested || 0) + YOUTH.specialTrainCost;
+    state.cash -= prog.cost;
+    state.academy.totalInvested = (state.academy.totalInvested || 0) + prog.cost;
     const focus = getAcademyFocus(state);
     const before = p.ovr;
+    const potBefore = p.potential;
     Object.keys(focus.gains).forEach((attr) => {
       if (focus.gains[attr] <= 0) return;
       p.attrs[attr] = clamp(p.attrs[attr] + YOUTH.specialTrainGain * focus.gains[attr] * 3.2, 30, 99);
     });
+    if (prog.id === 'scrim') {
+      ['fight', 'macro'].forEach((a) => { p.attrs[a] = clamp(p.attrs[a] + 0.55, 30, 99); });
+      p.academyGames = (p.academyGames || 0) + 1;
+      p.morale = clamp(p.morale + prog.morale, 0, 100);
+    } else if (prog.id === 'review') {
+      ['macro', 'consistency'].forEach((a) => { p.attrs[a] = clamp(p.attrs[a] + 0.45, 30, 99); });
+      p.morale = clamp(p.morale + prog.morale, 0, 100);
+      if ((p.reviewCount || 0) < 2 && p.potential < 96) {
+        p.potential += 1;
+        p.reviewCount = (p.reviewCount || 0) + 1;
+      }
+    }
     ['mech', 'lane', 'fight', 'macro', 'consistency', 'leadership'].forEach((a) => { p.attrs[a] = round2(p.attrs[a]); });
     refreshPlayer(p);
     p.value = 0;
-    p.stamina = clamp(p.stamina - 8, 0, 100);
+    p.stamina = clamp(p.stamina - (prog.id === 'scrim' ? 10 : 8), 0, 100);
     p.devPoints = round2((p.devPoints || 0) + (p.ovr - before));
     p.ready = p.age >= YOUTH.promoteMinAge && p.ovr >= YOUTH.promoteMinOvr;
-    addNews(state, 'youth', `【重点特训】${p.name} 完成一对一加练，能力 ${before} → ${p.ovr}。`);
-    return { ok: true, cost: YOUTH.specialTrainCost, before, after: p.ovr, message: `${p.name} 特训完成，能力 ${before} → ${p.ovr}。` };
+    if (p.ovr !== before || p.potential > potBefore) {
+      p.devLog = (p.devLog || []).slice(-7);
+      p.devLog.push({ season: state.season || 1, week: state.week || 1, before: Math.round(before * 10) / 10, after: p.ovr, brk: p.potential > potBefore });
+    }
+    const potNote = p.potential > potBefore ? `，潜力 ${potBefore} → ${p.potential}` : '';
+    addNews(state, 'youth', `【重点特训】${p.name} 完成${prog.name}，能力 ${before} → ${p.ovr}${potNote}。`);
+    return { ok: true, cost: prog.cost, program: prog.id, before, after: p.ovr, potential: p.potential, message: `${p.name} 完成${prog.name}，能力 ${before} → ${p.ovr}${potNote}。` };
   }
 
   // 晋升至一队：完整流程的终点
@@ -9063,7 +9101,7 @@
     setEra, getEra, buildLeagueTeams, buildSecondaryTeams, getStartClubs, cloneTeam,
     pushTransferLog, evolveLeague, stepAITransferMarket,
     // 青训体系
-    getAcademyTier, getAcademyCoach, getAcademyFocus, getAcademyBudget, getAcademyScouting,
+    getAcademyTier, getAcademyCoach, getAcademyFocus, getAcademyBudget, getAcademyScouting, getAcademyProgram,
     getAcademyWeeklyCost, getAcademyInfo, youthSlotsLeft, generateYouthProspect,
     upgradeAcademy, setAcademyOption, scoutYouth, youthSigningCost, signYouth,
     applyYouthDevelopment, focusTrainYouth, promoteYouth, releaseYouth,

@@ -1592,14 +1592,49 @@
     return `<div class="yp-bar" title="能力 ${p.ovr} / 潜力 ${p.potential}"><i style="width:${pct}%"></i></div>`;
   }
 
+  function youthGrade(p) {
+    if (p.potential >= 88) return { g: 'S', label: '天才苗子' };
+    if (p.potential >= 82) return { g: 'A', label: '精英苗子' };
+    if (p.potential >= 76) return { g: 'B', label: '优质苗子' };
+    return { g: 'C', label: '潜力可塑' };
+  }
+
+  function youthStage(p, info) {
+    if (p.ready) return { label: '可晋升', cls: 'ready' };
+    if (p.ovr >= (info.promoteMinOvr || 66) - 4) return { label: '冲刺', cls: 'sprint' };
+    const ratio = (p.ovr - 42) / Math.max(1, (p.potential || 70) - 42);
+    if (ratio >= 0.55) return { label: '成型', cls: 'formed' };
+    return { label: '苗子', cls: 'seed' };
+  }
+
+  function youthFocusFit(p, focus) {
+    const gains = (focus && focus.gains) || {};
+    const keys = Object.keys(gains);
+    let score = 0, max = 0;
+    keys.forEach((k) => {
+      const w = gains[k] || 0;
+      score += (p.attrs && p.attrs[k] ? p.attrs[k] : 50) * w;
+      max += 100 * w;
+    });
+    const pct = max > 0 ? Math.round(score / max * 100) : 50;
+    return pct >= 62 ? { label: '契合方向', cls: 'good' } : pct >= 55 ? { label: '可塑性强', cls: 'mid' } : { label: '需打磨', cls: 'low' };
+  }
+
   function academyView(S, ui) {
     const info = E.getAcademyInfo(S);
     const A = info.config;
+    const prog = info.program;
     const tiers = D.ACADEMY_TIERS;
     const league = D.leagueForYear(S.leagueTier || 'lpl', S.year);
     const squad = S.youthSquad || [];
     const intake = S.youthIntake;
     const history = (S.promotionHistory || []).slice().reverse();
+    const readyList = squad.filter((p) => p.ready);
+    const scrims = info.scrimHistory.slice().reverse();
+    const scrimWins = scrims.filter((x) => x.win).length;
+    const summary = info.lastDevSummary;
+    const pendingCands = intake ? intake.candidates.filter((p) => !intake.signed.includes(p.id)).length : 0;
+    const stageIndex = A.level <= 0 ? 0 : pendingCands > 0 ? 1 : squad.length > 0 ? 2 : 3;
 
     const tierPips = tiers.map((t) => `<div class="at-tier ${t.level === A.level ? 'cur' : ''} ${t.level < A.level ? 'done' : ''}" style="--atc:${A.level >= t.level ? 'var(--gold)' : 'var(--line-2)'}">
       <span class="at-num">${t.level === 0 ? '—' : 'Lv.' + t.level}</span><strong>${esc(t.name)}</strong><small>${esc(t.effect)}</small>
@@ -1615,9 +1650,14 @@
       const signed = intake.signed.includes(p.id);
       const cost = E.youthSigningCost(p);
       const can = !signed && info.slotsLeft > 0 && S.cash >= cost;
+      const grade = youthGrade(p);
+      const fit = youthFocusFit(p, info.focus);
+      const mini = ['mech', 'lane', 'fight', 'macro'].map((a) => `<span><i>${esc(D.ATTR_META[a].name.slice(0, 2))}</i><b>${Math.round((p.attrs && p.attrs[a]) || 50)}</b></span>`).join('');
       return `<div class="cand-card ${signed ? 'signed' : ''}" style="--rc:${D.ROLE_META[p.role].color}">
-        <div class="cand-top">${avatar(p, 34)}<div><strong>${esc(p.name)}</strong><small>${D.ROLE_META[p.role].name} · ${p.age} 岁</small></div>${ovrBadge(p.ovr)}</div>
+        <div class="ya-cand-head"><span class="ya-grade g-${grade.g}"><b>${grade.g}</b><small>${grade.label}</small></span><span class="ya-fit ${fit.cls}">${fit.label}</span></div>
+        <div class="cand-top">${avatar(p, 34)}<div><strong>${esc(p.name)}</strong><small>${D.ROLE_META[p.role].name} · ${p.age} 岁 · ${esc((D.TRAITS[p.trait] || D.TRAITS.none).name)}</small></div>${ovrBadge(p.ovr)}</div>
         <div class="cand-stats"><span>潜力 <b class="gold-text">${p.potential}</b></span><span>特质 <b>${esc(D.TRAITS[p.trait] ? D.TRAITS[p.trait].name : '—')}</b></span></div>
+        <div class="ya-mini-attr">${mini}</div>
         ${youthProgress(p)}
         <div class="cand-foot"><span>${icon('wallet', 13)} 签约费 <b>${fmt(cost)} 万</b></span>
           <button class="btn sm ${can ? 'primary' : 'ghost'}" data-action="signYouth" data-pid="${p.id}" ${can ? '' : 'disabled'}>${signed ? '已签下' : info.slotsLeft <= 0 ? '名额已满' : S.cash < cost ? '资金不足' : '签下'}</button></div>
@@ -1626,25 +1666,41 @@
 
     const squadRows = squad.map((p) => {
       const full = info.rosterCount >= info.maxRoster;
+      const st = youthStage(p, info);
+      const last = (p.devLog || []).slice(-1)[0];
+      const delta = last ? (last.after - last.before) : 0;
       return `<tr class="${p.ready ? 'ready-row' : ''}">
         <td><button class="player-link" data-action="youthDetail" data-pid="${p.id}">${avatar(p, 30)}<span><b>${esc(p.name)}</b><small>${p.age} 岁 · 第 ${p.joinedSeason} 赛季加入</small></span></button></td>
         <td>${roleCell(p.role)}</td>
         <td class="num"><b>${p.ovr}</b><small class="cell-sub">/ ${p.potential}</small></td>
         <td><div class="yp-cell">${youthProgress(p)}<small>${Math.round(U.clamp((p.ovr - 42) / Math.max(1, p.potential - 42) * 100, 0, 100))}%</small></div></td>
-        <td class="num">${p.academyGames || 0}</td>
-        <td>${p.ready ? `<span class="pill win">可提拔</span>` : `<span class="pill subtle">培养中</span>`}</td>
+        <td><span class="ya-stage ${st.cls}">${st.label}</span></td>
+        <td class="num">${p.academyGames || 0}<small class="cell-sub">${last ? ` · ${delta >= 0 ? '+' : ''}${delta.toFixed(1)}` : ''}</small></td>
         <td class="row-actions">
           <button class="btn ghost xs" data-action="openRenameYouth" data-pid="${p.id}" title="修改选手 ID">${icon('user', 13)} 改名</button>
-          <button class="btn ghost xs" data-action="focusTrainYouth" data-pid="${p.id}" title="重点特训（${D.YOUTH.specialTrainCost} 万）">${icon('bolt', 13)} 特训</button>
+          <button class="btn ghost xs" data-action="focusTrainYouth" data-pid="${p.id}" title="${esc(prog.name)}（${prog.cost} 万）">${icon('bolt', 13)} 特训</button>
           <button class="btn sm ${p.ready && !full ? 'primary' : 'ghost'}" data-action="promoteYouth" data-pid="${p.id}" ${p.ready && !full ? '' : 'disabled'}>${icon('arrowUp', 13)} 晋升</button>
           <button class="icon-btn tiny" data-action="releaseYouth" data-pid="${p.id}" title="放弃">${icon('close', 14)}</button>
         </td>
       </tr>`;
     }).join('');
 
+    const readyCards = readyList.map((p) => {
+      const st = youthStage(p, info);
+      const tail = (p.devLog || []).slice(-3).map((d) => `<span class="devlog-chip ${d.brk ? 'brk' : ''}">S${d.season}·W${d.week} +${Math.max(0, d.after - d.before).toFixed(1)}</span>`).join('');
+      return `<div class="ya-ready-card" style="--rc:${D.ROLE_META[p.role].color}">
+        <div class="ya-ready-top">${avatar(p, 38)}<div><strong>${esc(p.name)}</strong><small>${D.ROLE_META[p.role].name} · ${p.age} 岁 · ${esc((D.TRAITS[p.trait] || D.TRAITS.none).name)}</small></div><span class="ya-stage ready">${st.label}</span></div>
+        <div class="ya-ready-stats"><span>能力 <b>${p.ovr}</b> / 潜力 <b class="gold-text">${p.potential}</b></span><span>梯队赛 <b>${p.academyGames || 0}</b> 场</span></div>
+        ${tail ? `<div class="devlog-row">${tail}</div>` : ''}
+        <button class="btn ghost xs" data-action="youthDetail" data-pid="${p.id}">${icon('star', 12)} 查看成长档案</button>
+      </div>`;
+    }).join('');
+
+    const scrimList = scrims.slice(0, 6).map((s) => `<span class="ya-scrim-item ${s.win ? 'win' : 'loss'}" title="第 ${s.season} 赛季第 ${s.week} 周 · ${esc(s.opponent)}"><b>${esc(s.score)}</b><small>${s.win ? '胜' : '负'} ${esc(s.opponent)}</small></span>`).join('');
+
     const historyRows = history.map((h) => `<tr>
       <td class="num">S${h.season} · W${h.week}</td>
-      <td><b>${esc(h.name)}</b></td>
+      <td><b>${esc(h.name)}</b> <span class="ya-alumni">青训出身</span></td>
       <td>${roleCell(h.role)}</td>
       <td class="num">${h.age} 岁</td>
       <td class="num"><b>${h.ovr}</b> / ${h.potential}</td>
@@ -1652,14 +1708,42 @@
       <td><span class="pill subtle">${esc(h.source || '青训梯队')}</span></td>
     </tr>`).join('');
 
-    return `<div class="view academy-view">
-      <div class="page-head">
-        <div><span class="kicker">YOUTH ACADEMY · ${esc(league.name)}</span><h2>青训体系</h2><p>建立梯队 → 球探招募 → 每周培养 / 重点特训 → 晋升一队。两种开局模式共用同一套流程。</p></div>
-        <div class="head-actions">
-          <button class="btn ghost sm" data-action="openHelp">${icon('book', 15)} 玩法说明</button>
-          <button class="btn primary sm" data-action="scoutYouth" ${info.canScout ? '' : 'disabled'}>${icon('search', 15)} 发起球探招募 ${info.scoutRemain ? `(${info.scoutRemain} 周后)` : `· ${fmt(info.scoutCost)} 万`}</button>
+    const flow = [
+      { n: '01', t: '建设基地', d: `Lv.${A.level} ${esc(info.tier.name)}`, on: stageIndex === 0 },
+      { n: '02', t: '球探试训', d: pendingCands ? `${pendingCands} 名候选待签约` : `${info.scouting.name} · ${info.scoutCost} 万/次`, on: stageIndex === 1 },
+      { n: '03', t: '在训培养', d: `${squad.length} 名苗子 · ${esc(prog.name)}`, on: stageIndex === 2 },
+      { n: '04', t: '晋升一队', d: `${info.promoted} 人已转正`, on: stageIndex === 3 }
+    ];
+    const flowHTML = flow.map((f, i) => `${i ? icon('chevronRight', 16) : ''}<div class="${f.on ? 'cur' : ''}"><b>${f.n}</b><strong>${f.t}</strong><span>${f.d}</span></div>`).join('');
+
+    return `<div class="view academy-view ya-v121">
+      <div class="ya-hero">
+        <div class="ya-hero-main">
+          <span class="kicker">YOUTH ACADEMY · v1.2.1 青训重制 · ${esc(league.name)}</span>
+          <div class="ya-hero-title">
+            <div class="ya-crest"><span>${esc(info.tier.glyph)}</span></div>
+            <div><h2>青训基地</h2><p>${A.level > 0 ? `当前「${esc(info.tier.name)}」· ${esc(info.tier.effect)}` : '从第一间训练室开始，亲手搭起属于俱乐部的造星流水线。'}</p></div>
+          </div>
+          <div class="ya-progress">
+            <div class="ya-progress-top"><span>基地建设进度</span><b class="gold-text">Lv.${A.level} / 4</b></div>
+            <div class="ya-progress-track"><i style="width:${Math.round(A.level / 4 * 100)}%"></i></div>
+          </div>
+        </div>
+        <div class="ya-hero-side">
+          <div class="ya-brief">
+            <div><span>上周全队成长</span><b>${summary ? '+' + Number(summary.totalGain || 0).toFixed(1) : '—'}</b></div>
+            <div><span>梯队教学赛</span><b>${scrims.length ? `${scrimWins} 胜 / ${scrims.length} 场` : '未开赛'}</b></div>
+            <div><span>可晋升苗子</span><b class="${readyList.length ? 'gold-text' : ''}">${readyList.length} 人</b></div>
+          </div>
+          <div class="ya-hero-actions">
+            <button class="btn primary sm" data-action="scoutYouth" ${info.canScout ? '' : 'disabled'}>${icon('search', 15)} 发起球探招募 ${info.scoutRemain ? `(${info.scoutRemain} 周后)` : `· ${fmt(info.scoutCost)} 万`}</button>
+            <button class="btn ghost sm" data-action="openPatch121Notes">${icon('star', 14)} 1.2.1 更新说明<i class="pn-new-dot">NEW</i></button>
+            <button class="btn ghost sm" data-action="openHelp">${icon('book', 14)} 玩法说明</button>
+          </div>
         </div>
       </div>
+
+      <div class="ac-flow ya-pipeline">${flowHTML}</div>
 
       <div class="ac-stats">
         <div class="fin-tile"><span class="st-ico">${icon('star', 17)}</span><span class="st-label">梯队等级</span><b class="st-val">${esc(info.tier.name)}</b><span class="st-sub">${esc(info.tier.effect)}</span></div>
@@ -1668,47 +1752,53 @@
         <div class="fin-tile"><span class="st-ico">${icon('arrowUp', 17)}</span><span class="st-label">晋升一队 / 累计投入</span><b class="st-val">${info.promoted} <small>人</small></b><span class="st-sub">累计投入 ${fmt(info.totalInvested)} 万 · 毕业 ${info.graduated} 人</span></div>
       </div>
 
-      ${(A.level >= 2 && A.lastScrim) ? `<div class="scrim-banner ${A.lastScrim.win ? 'win' : 'loss'}">${icon(A.lastScrim.win ? 'check' : 'info', 16)}<span>最近梯队教学赛（第 ${A.lastScrim.season} 赛季第 ${A.lastScrim.week} 周）：<b>${A.lastScrim.score}</b> ${A.lastScrim.win ? '力克' : '惜败'} ${esc(A.lastScrim.opponent)}</span></div>` : ''}
+      ${scrims.length ? `<div class="ya-scrim scrim-banner ${scrims[0].win ? 'win' : 'loss'}">
+        <div class="ya-scrim-head">${icon('shield', 15)}<strong>梯队教学赛战绩</strong><span>最近 ${scrims.length} 场 · ${scrimWins} 胜 ${scrims.length - scrimWins} 负</span></div>
+        <div class="ya-scrim-list">${scrimList}</div>
+      </div>` : ''}
 
-      <section class="panel academy-build">
-        <div class="panel-head"><div><span class="kicker">ACADEMY INFRASTRUCTURE</span><h3>梯队建设</h3></div>
+      <section class="panel academy-build ya-build">
+        <div class="panel-head"><div><span class="kicker">ACADEMY INFRASTRUCTURE</span><h3>基地建设与训练配置</h3></div>
           ${info.nextTier ? `<button class="btn sm ${S.cash >= info.tier.upgradeCost ? 'primary' : 'ghost'}" data-action="upgradeAcademy" ${S.cash >= info.tier.upgradeCost ? '' : 'disabled'}>${icon('arrowUp', 14)} 升级至「${esc(info.nextTier.name)}」· ${fmt(info.tier.upgradeCost)} 万</button>` : `<span class="pill gold">已达最高等级</span>`}
         </div>
         <div class="at-ladder">${tierPips}</div>
         <p class="ac-build-note">${icon('info', 14)} ${A.level <= 0 ? '当前尚未建立青训梯队，升级后即可招募并培养年轻选手。' : esc(info.tier.desc)} 升级立即生效，每周运营成本随等级提高。</p>
+        <div class="ya-efficiency">
+          <div><span>综合培养效能</span><b>×${info.growthMult.toFixed(2)}</b></div>
+          <div><span>每周固定支出</span><b>${fmt(info.weeklyCost)} 万</b></div>
+          <div><span>当前特训方案</span><b>${esc(prog.name)} · ${prog.cost} 万/次</b></div>
+          <div><span>晋升门槛</span><b>≥ ${info.promoteMinOvr} 能力 · ≥ ${info.promoteMinAge} 岁</b></div>
+        </div>
 
         <div class="ac-options">
           ${optionGroup('coach', '青训教练', '聘请一次性付费，长期影响培养速度', D.ACADEMY_COACHES, A.coach, (x) => x.name, (x) => `${x.cost ? x.cost + ' 万 · ' : ''}成长 ×${x.growth.toFixed(2)}`)}
           ${optionGroup('focus', '培养方向', '决定每周属性成长的分布', Object.values(D.ACADEMY_FOCUS), A.focus, (x) => x.name, (x) => x.desc)}
           ${optionGroup('budget', '每周投入', '影响培养速度与每周支出', D.ACADEMY_BUDGETS, A.budget, (x) => x.name, (x) => x.desc)}
+          ${optionGroup('program', '特训方案 · 1.2.1', '决定重点特训的课表与额外收益', D.YOUTH_PROGRAMS, prog.id, (x) => `${x.glyph} ${x.name}`, (x) => `${x.cost} 万 / 次 · ${x.desc}`)}
           ${optionGroup('scouting', '球探网络', '影响招募批次人数与苗子质量', D.ACADEMY_SCOUTING.map((x) => Object.assign({ id: String(x.level) }, x)), String(A.scouting), (x) => x.name, (x) => `${x.cost} 万 / 次 · ${x.candidates} 人`)}
         </div>
       </section>
 
-      <section class="panel academy-intake">
-        <div class="panel-head"><div><span class="kicker">SCOUTING INTAKE</span><h3>试训名单</h3></div><span class="panel-note">${intake ? `第 ${intake.season} 赛季 · 第 ${intake.week} 周招募` : '尚未发起招募'}</span></div>
-        ${intake && candidateCards ? `<div class="cand-grid">${candidateCards}</div>` : `<div class="empty-inline">${icon('search', 16)} ${A.level <= 0 ? '先建立青训梯队，再发起球探招募。' : info.scoutRemain ? `球探网络休整中，${info.scoutRemain} 周后可再次招募。` : '点击右上角「发起球探招募」，从候选苗子中择优签约。'}</div>`}
+      <section class="panel academy-intake ya-intake">
+        <div class="panel-head"><div><span class="kicker">SCOUTING INTAKE</span><h3>试训名单</h3></div><span class="panel-note">${intake ? `第 ${intake.season} 赛季 · 第 ${intake.week} 周招募 · ${pendingCands} 人待签` : '尚未发起招募'}</span></div>
+        ${intake && candidateCards ? `<div class="cand-grid">${candidateCards}</div>` : `<div class="empty-inline">${icon('search', 16)} ${A.level <= 0 ? '先建立青训梯队，再发起球探招募。' : info.scoutRemain ? `球探网络休整中，${info.scoutRemain} 周后可再次招募。` : '点击「发起球探招募」，从候选苗子中择优签约。'}</div>`}
       </section>
 
-      <section class="panel table-panel academy-squad">
+      ${readyCards ? `<section class="panel ya-ready">
+        <div class="panel-head"><div><span class="kicker">PROMOTION READY</span><h3>晋升就绪 · ${readyList.length} 名苗子已达标</h3></div><span class="panel-note">在下方梯队名单中完成晋升仪式，签下 3 年新秀合同</span></div>
+        <div class="ya-ready-grid">${readyCards}</div>
+      </section>` : ''}
+
+      <section class="panel table-panel academy-squad ya-squad">
         <div class="panel-head"><div><span class="kicker">YOUTH SQUAD</span><h3>梯队名单与培养</h3></div><span class="panel-note">每周随比赛日自动成长 · 达到 ${info.promoteMinOvr} 能力且满 ${info.promoteMinAge} 岁可晋升一队</span></div>
         ${squad.length ? `<div class="table-wrap"><table class="data-table academy-table">
-          <thead><tr><th>选手</th><th>位置</th><th>能力 / 潜力</th><th>兑现进度</th><th>梯队赛</th><th>状态</th><th>操作</th></tr></thead>
+          <thead><tr><th>选手</th><th>位置</th><th>能力 / 潜力</th><th>兑现进度</th><th>阶段</th><th>梯队赛 / 上周</th><th>操作</th></tr></thead>
           <tbody>${squadRows}</tbody>
         </table></div>` : `<div class="empty-inline">${icon('star', 16)} 梯队中还没有选手。建立梯队并签下试训苗子后，这里会显示每周成长与晋升操作。</div>`}
-        <div class="ac-flow">
-          <div><b>01</b><strong>建立梯队</strong><span>升级梯队等级，解锁名额与培养效率</span></div>
-          ${icon('chevronRight', 16)}
-          <div><b>02</b><strong>招募苗子</strong><span>球探带回候选，按潜力与位置择优签约</span></div>
-          ${icon('chevronRight', 16)}
-          <div><b>03</b><strong>每周培养</strong><span>设定方向 / 投入，配合重点特训加速成长</span></div>
-          ${icon('chevronRight', 16)}
-          <div><b>04</b><strong>晋升一队</strong><span>达标后签下新秀合同，进入正式大名单</span></div>
-        </div>
       </section>
 
       <section class="panel table-panel">
-        <div class="panel-head"><div><span class="kicker">PROMOTION HISTORY</span><h3>晋升记录</h3></div><span class="panel-note">${history.length ? `共 ${history.length} 名青训选手升入一队` : '尚无晋升记录'}</span></div>
+        <div class="panel-head"><div><span class="kicker">PROMOTION HISTORY</span><h3>晋升记录 · 青训光荣榜</h3></div><span class="panel-note">${history.length ? `共 ${history.length} 名青训选手升入一队` : '尚无晋升记录'}</span></div>
         ${history.length ? `<div class="table-wrap"><table class="data-table">
           <thead><tr><th>时间</th><th>选手</th><th>位置</th><th>年龄</th><th>能力 / 潜力</th><th>梯队赛</th><th>来源</th></tr></thead>
           <tbody>${historyRows}</tbody>

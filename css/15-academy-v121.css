@@ -1,0 +1,207 @@
+/* ==========================================================================
+   RIFT EXEC · v1.2.1 青训基地重制
+   仅作用于 .ya-v121 作用域与晋升仪式 / 1.2.1 公告弹窗
+   ========================================================================== */
+.ya-v121 {
+  --ya-txt: #1b2b46;
+  --ya-txt-2: #354d70;
+  --ya-muted: #6c82a1;
+  --ya-line: rgba(32, 66, 116, 0.13);
+  --ya-gold: #b47d22;
+  --ya-gold-line: rgba(196, 142, 40, 0.38);
+  --ya-gold-soft: rgba(196, 142, 40, 0.12);
+  --ya-navy: #102544;
+  color: var(--ya-txt);
+}
+
+/* ---- 基地主视觉 ---- */
+.ya-hero {
+  display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.85fr); gap: 16px;
+  padding: 18px 20px; margin-bottom: 13px; border-radius: 15px;
+  background:
+    radial-gradient(85% 140% at 92% 0%, rgba(217, 164, 65, 0.22), transparent 62%),
+    linear-gradient(125deg, #eaf0f9, #f9fbfe 72%);
+  border: 1px solid var(--ya-gold-line);
+  box-shadow: 0 6px 22px rgba(24, 52, 96, 0.06);
+  align-items: center;
+}
+.ya-hero .kicker { display: block; font-size: 9.5px; font-weight: 750; letter-spacing: 0.18em; color: var(--ya-gold); }
+.ya-hero-title { display: flex; align-items: center; gap: 13px; margin: 10px 0 13px; }
+.ya-crest {
+  flex: none; width: 58px; height: 58px; border-radius: 15px; display: grid; place-items: center;
+  background: linear-gradient(145deg, #1b3a64, #0d1c34); border: 2px solid rgba(242, 198, 92, 0.55);
+  box-shadow: 0 8px 18px rgba(13, 28, 52, 0.22), inset 0 0 16px rgba(242, 198, 92, 0.12);
+}
+.ya-crest span { font-size: 26px; font-weight: 900; color: #f2c65c; line-height: 1; }
+.ya-hero-title h2 { margin: 0; font-size: 23px; font-weight: 850; letter-spacing: -0.01em; color: var(--ya-txt); }
+.ya-hero-title p { margin: 4px 0 0; font-size: 11.8px; line-height: 1.55; color: var(--ya-txt-2); }
+.ya-progress-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 10.8px; color: var(--ya-muted); margin-bottom: 5px; }
+.ya-progress-top b { font-family: var(--font-num); font-size: 12px; }
+.ya-progress-track { height: 7px; border-radius: 99px; background: rgba(28, 48, 84, 0.09); overflow: hidden; }
+.ya-progress-track i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #c8901c, #f2c65c); transition: width 0.28s ease; }
+
+.ya-hero-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ya-brief { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.ya-brief > div {
+  padding: 9px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.86);
+  border: 1px solid var(--ya-line); min-width: 0;
+}
+.ya-brief span { display: block; font-size: 10px; color: var(--ya-muted); white-space: nowrap; }
+.ya-brief b { display: block; margin-top: 3px; font-family: var(--font-num); font-size: 16px; font-weight: 820; color: var(--ya-txt); }
+.ya-hero-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ya-hero-actions .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+
+/* ---- 四阶段流水线 ---- */
+.ya-v121 .ya-pipeline {
+  margin: 0 0 13px; padding: 10px 14px; gap: 8px;
+  background: #fff; border: 1px solid var(--ya-line); border-radius: 12px;
+}
+.ya-v121 .ya-pipeline > div { min-width: 120px; padding: 2px 8px; border-radius: 9px; transition: background 0.16s ease; }
+.ya-v121 .ya-pipeline > div.cur { background: var(--ya-gold-soft); box-shadow: inset 0 0 0 1px var(--ya-gold-line); }
+.ya-v121 .ya-pipeline > div.cur strong { color: var(--ya-gold); }
+.ya-v121 .ya-pipeline > div span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- 教学赛战绩 ---- */
+.ya-scrim {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 10px 14px; margin-bottom: 13px; border-radius: 12px;
+  background: #fff; border: 1px solid var(--ya-line); color: var(--ya-txt);
+}
+.ya-scrim-head { display: flex; align-items: center; gap: 6px; flex: none; }
+.ya-scrim-head .ic { color: var(--ya-gold); }
+.ya-scrim-head strong { font-size: 12.4px; color: var(--ya-txt); }
+.ya-scrim-head span { font-size: 10.6px; color: var(--ya-muted); }
+.ya-scrim-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.ya-scrim-item {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 7px;
+  font-size: 10.6px; border: 1px solid transparent;
+}
+.ya-scrim-item.win { background: rgba(20, 134, 90, 0.08); border-color: rgba(20, 134, 90, 0.22); color: #14865a; }
+.ya-scrim-item.loss { background: rgba(195, 64, 82, 0.07); border-color: rgba(195, 64, 82, 0.2); color: #c34052; }
+.ya-scrim-item b { font-family: var(--font-num); }
+.ya-scrim-item small { opacity: 0.86; }
+
+/* ---- 基地建设效能摘要 ---- */
+.ya-efficiency {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+  margin: 0 0 13px; padding: 10px 12px; border-radius: 11px;
+  background: linear-gradient(120deg, rgba(47, 111, 214, 0.06), #f9fbfe);
+  border: 1px solid rgba(47, 111, 214, 0.18);
+}
+.ya-efficiency > div { min-width: 0; }
+.ya-efficiency span { display: block; font-size: 10px; color: var(--ya-muted); }
+.ya-efficiency b { display: block; margin-top: 3px; font-size: 12px; font-weight: 780; color: var(--ya-txt); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ya-v121 .ac-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ya-v121 .ac-options .ac-opt:last-child { grid-column: 1 / -1; }
+.ya-v121 .ac-options .ac-opt:last-child .aco-btns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ya-v121 .aco-btn small { line-height: 1.45; }
+.ya-v121 .ac-build-note { margin-bottom: 11px; }
+
+/* ---- 试训候选评级与迷你属性 ---- */
+.ya-cand-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ya-grade {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 6px;
+  font-size: 10px; border: 1px solid var(--ya-gold-line); background: var(--ya-gold-soft); color: var(--ya-gold);
+}
+.ya-grade b { font-family: var(--font-num); font-size: 13px; font-weight: 900; line-height: 1; }
+.ya-grade.g-S { background: linear-gradient(90deg, rgba(196, 142, 40, 0.22), rgba(242, 198, 92, 0.12)); border-color: rgba(196, 142, 40, 0.6); }
+.ya-grade.g-A { color: #2f6fd6; border-color: rgba(47, 111, 214, 0.28); background: rgba(47, 111, 214, 0.08); }
+.ya-grade.g-C { color: var(--ya-muted); border-color: var(--ya-line); background: #f6f8fc; }
+.ya-fit { font-size: 9.8px; font-weight: 700; padding: 2px 6px; border-radius: 5px; }
+.ya-fit.good { color: #14865a; background: rgba(20, 134, 90, 0.09); }
+.ya-fit.mid { color: #2f6fd6; background: rgba(47, 111, 214, 0.08); }
+.ya-fit.low { color: var(--ya-muted); background: rgba(28, 48, 84, 0.06); }
+.ya-v121 .cand-card { gap: 8px; }
+.ya-mini-attr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.ya-mini-attr span {
+  display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 2px; border-radius: 6px;
+  background: #f6f8fc; border: 1px solid var(--ya-line);
+}
+.ya-mini-attr i { font-style: normal; font-size: 9px; color: var(--ya-muted); }
+.ya-mini-attr b { font-family: var(--font-num); font-size: 11.5px; color: var(--ya-txt); }
+
+/* ---- 晋升就绪高光 ---- */
+.ya-ready {
+  margin-bottom: 14px; padding-bottom: 14px;
+  border-color: var(--ya-gold-line);
+  background: linear-gradient(130deg, #fffdf6, #ffffff 60%);
+}
+.ya-ready-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.ya-ready-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 11px 12px; border-radius: 11px;
+  background: #fff; border: 1px solid var(--ya-line); border-left: 3px solid var(--rc, var(--ya-gold));
+  box-shadow: 0 3px 10px rgba(24, 52, 96, 0.05);
+}
+.ya-ready-top { display: flex; align-items: center; gap: 8px; }
+.ya-ready-top > div { min-width: 0; flex: 1; }
+.ya-ready-top strong { display: block; font-size: 13px; color: var(--ya-txt); }
+.ya-ready-top small { display: block; font-size: 10.3px; color: var(--ya-muted); margin-top: 1px; }
+.ya-ready-stats { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--ya-muted); }
+.ya-ready-stats b { color: var(--ya-txt); }
+.ya-ready-card .btn { align-self: flex-start; }
+
+/* ---- 阶段徽章与校友标 ---- */
+.ya-stage {
+  display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 720;
+  border: 1px solid transparent; white-space: nowrap;
+}
+.ya-stage.seed { color: var(--ya-muted); background: rgba(28, 48, 84, 0.06); border-color: var(--ya-line); }
+.ya-stage.formed { color: #2f6fd6; background: rgba(47, 111, 214, 0.08); border-color: rgba(47, 111, 214, 0.2); }
+.ya-stage.sprint { color: #b47d22; background: rgba(196, 142, 40, 0.1); border-color: var(--ya-gold-line); }
+.ya-stage.ready { color: #14865a; background: rgba(20, 134, 90, 0.1); border-color: rgba(20, 134, 90, 0.28); }
+.ya-alumni {
+  display: inline-block; margin-left: 5px; padding: 1px 6px; border-radius: 5px;
+  font-size: 9.5px; font-weight: 700; color: var(--ya-gold); background: var(--ya-gold-soft); border: 1px solid var(--ya-gold-line);
+}
+
+/* ---- 晋升仪式确认弹窗 ---- */
+.modal-dialog.ya-ceremony-dialog {
+  width: calc(100vw - 40px); max-width: 620px;
+  background: #f7faff; border: 1px solid var(--ya-gold-line);
+  box-shadow: 0 24px 62px rgba(17, 38, 72, 0.24);
+}
+.ya-ceremony {
+  --ya-txt: #1b2b46; --ya-txt-2: #354d70; --ya-muted: #6c82a1;
+  --ya-line: rgba(32, 66, 116, 0.13); --ya-gold: #b47d22;
+  --ya-gold-line: rgba(196, 142, 40, 0.38); --ya-gold-soft: rgba(196, 142, 40, 0.12);
+  color: var(--ya-txt);
+}
+.ya-ceremony-stage {
+  display: flex; align-items: center; gap: 15px; padding: 16px 18px; margin-bottom: 12px; border-radius: 13px;
+  background: radial-gradient(90% 140% at 88% 0%, rgba(242, 198, 92, 0.3), transparent 58%), linear-gradient(125deg, #163256, #0c1b32);
+  border: 1px solid rgba(242, 198, 92, 0.45); color: #f2f7ff;
+}
+.ya-ceremony-stage .avatar { flex: none; box-shadow: 0 0 0 2px rgba(242, 198, 92, 0.6); }
+.ya-ceremony-stage > div { flex: 1; min-width: 0; }
+.ya-ceremony-stage .kicker { display: block; font-size: 9.5px; letter-spacing: 0.2em; color: #f2c65c; }
+.ya-ceremony-stage h4 { margin: 4px 0 3px; font-size: 22px; font-weight: 850; color: #fff; }
+.ya-ceremony-stage p { margin: 0; font-size: 11.4px; color: #bdd0e8; }
+.ya-ceremony-ovr { flex: none; text-align: center; }
+.ya-ceremony-ovr b { display: block; font-family: var(--font-num); font-size: 38px; line-height: 1; color: #f2c65c; }
+.ya-ceremony-ovr span { font-size: 10px; color: #a8bddb; }
+.ya-ceremony-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.ya-ceremony-grid > div { padding: 9px 10px; border-radius: 10px; background: #fff; border: 1px solid var(--ya-line); }
+.ya-ceremony-grid span { display: block; font-size: 10px; color: var(--ya-muted); }
+.ya-ceremony-grid b { display: block; margin-top: 3px; font-family: var(--font-num); font-size: 15px; color: var(--ya-txt); }
+.ya-ceremony-note { margin: 0 0 8px; padding: 10px 12px; border-radius: 10px; background: #fff; border: 1px solid var(--ya-line); font-size: 11.5px; line-height: 1.65; color: var(--ya-txt-2); }
+.ya-ceremony-note b { color: var(--ya-txt); }
+.ya-ceremony-log { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+
+/* ---- 1.2.1 更新公告微调 ---- */
+.modal-dialog.ya-patch121-dialog .pn-hero-tags span:first-child .ic { color: #f2c65c; }
+
+@media (max-width: 1180px) {
+  .ya-hero { grid-template-columns: 1fr; }
+  .ya-efficiency { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .ya-v121 .ac-options { grid-template-columns: 1fr; }
+  .ya-v121 .ac-options .ac-opt:last-child { grid-column: auto; }
+  .ya-v121 .ac-options .ac-opt:last-child .aco-btns { grid-template-columns: 1fr; }
+}
+@media (max-width: 620px) {
+  .ya-brief { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ya-brief span { font-size: 9px; }
+  .ya-efficiency { grid-template-columns: 1fr; }
+  .ya-ceremony-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

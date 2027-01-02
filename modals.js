@@ -77,7 +77,7 @@
       </div>
       <div class="pd-attrs">${attrRows}</div>
       <div class="pd-champs"><span class="al-label">英雄池</span><div>${(p.champs || []).map((c) => `<span class="champ-chip">${esc(c)}</span>`).join('')}</div></div>
-      ${(p.devLog || []).length ? `<div class="pd-devlog"><span class="al-label">成长轨迹（最近 ${(p.devLog || []).length} 次记录）</span><div class="devlog-row">${(p.devLog || []).map((d) => `<span class="devlog-chip ${d.brk ? 'brk' : ''} ${d.after - d.before >= 1 ? 'big' : ''}" title="第 ${d.season} 赛季第 ${d.week} 周：能力 ${d.before} → ${d.after}">S${d.season}·W${d.week} ${d.after - d.before >= 0 ? '+' : ''}${(d.after - d.before).toFixed(1)}${d.brk ? ' ✦突破' : ''}</span>`).join('')}</div></div>` : ''}
+      ${(p.devLog || []).length ? `<div class="pd-devlog"><span class="al-label">成长轨迹（最近 ${(p.devLog || []).length} 次记录）</span><div class="devlog-row">${(p.devLog || []).map((d) => `<span class="devlog-chip ${d.brk ? 'brk' : ''} ${d.after - d.before >= 1 ? 'big' : ''}" title="第 ${d.season} 赛季第 ${d.week} 周：能力 ${d.before} → ${d.after}">S${d.season}·W${d.week} ${d.after - d.before >= 0 ? '+' : ''}${(d.after - d.before).toFixed(2)}${d.brk ? ' ✦突破' : ''}</span>`).join('')}</div></div>` : ''}
       <p class="modal-note">${icon('info', 14)} ${p.ready ? `已达晋升条件（能力 ≥ ${info.promoteMinOvr}、年满 ${info.promoteMinAge} 岁），可在青训体系页晋升至一队。` : `晋升条件：年满 ${info.promoteMinAge} 岁且能力达到 ${info.promoteMinOvr}（当前 ${p.ovr}，还差 ${Math.max(0, info.promoteMinOvr - p.ovr)}）。每周随比赛日自动成长，也可用「重点特训」加速。`}</p>`;
     return shell({
       kicker: 'YOUTH ACADEMY', title: '青训选手档案', body, bodyCls: 'player-body',
@@ -550,6 +550,7 @@
         <div class="pd-grid">
           <div class="pd-col">
             <div class="pd-box"><div class="pd-box-head"><span>能力属性</span><small>综合能力 ${p.ovr} · 潜力上限 ${p.potential}</small></div><div class="pd-attrs">${attrs}</div></div>
+            ${(p.devLog || []).length ? `<div class="pd-box"><div class="pd-box-head"><span>每周成长轨迹</span><small>最近 ${(p.devLog || []).length} 周 · 放慢曲线后的真实能力变化</small></div><div class="pd-devlog"><div class="devlog-row">${(p.devLog || []).slice(-8).map((d) => `<span class="devlog-chip ${d.brk ? 'brk' : ''} ${d.after - d.before >= 1 ? 'big' : ''}" title="第 ${d.season} 赛季第 ${d.week} 周：能力 ${d.before} → ${d.after}">S${d.season}·W${d.week} ${d.after - d.before >= 0 ? '+' : ''}${(d.after - d.before).toFixed(2)}${d.brk ? ' ✦突破' : ''}</span>`).join('')}</div></div></div>` : ''}
             <div class="pd-box">
               <div class="pd-box-head"><span>竞技状态</span></div>
               <div class="pd-state">
@@ -2657,9 +2658,11 @@
     const letters = ['W', 'E', 'L', 'C', 'O', 'M', 'E'];
     const feeLabel = isPromotion ? '转正签约' : '转会费';
     const termsHtml = isYouth
-      ? `<span class="ar-term"><em>签约费</em><b>${fmt(s.fee || 0)} 万</b></span><span class="ar-term"><em>潜力</em><b>${s.potential || p.potential || 0}</b></span><span class="ar-term"><em>所属</em><b>青训梯队</b></span>`
+      ? (s.noFee
+        ? `<span class="ar-term"><em>阶段</em><b>三队 → 二队</b></span><span class="ar-term"><em>潜力</em><b>${s.potential || p.potential || 0}</b></span><span class="ar-term"><em>所属</em><b>${esc(s.teamLabel || '二队梯队')}</b></span>`
+        : `<span class="ar-term"><em>签约费</em><b>${fmt(s.fee || 0)} 万</b></span><span class="ar-term"><em>潜力</em><b>${s.potential || p.potential || 0}</b></span><span class="ar-term"><em>所属</em><b>${esc(s.teamLabel || '青训梯队')}</b></span>`)
       : `<span class="ar-term"><em>${feeLabel}</em><b>${fmt(s.fee || 0)} 万</b></span><span class="ar-term"><em>年薪</em><b>${fmt(s.salary || p.salary || 0)} 万</b></span><span class="ar-term"><em>合同</em><b>${s.years || p.contractYears || 1} 年</b></span>`;
-    const source = isPromotion ? '青训梯队晋升一队' : isYouth ? '青训试训签约 · 梯队' : (s.fromName ? `自 ${s.fromName} 加盟` : '自由市场加盟');
+    const source = s.source || (isPromotion ? '青训梯队晋升一队' : isYouth ? '青训试训签约 · 梯队' : (s.fromName ? `自 ${s.fromName} 加盟` : '自由市场加盟'));
     const quote = isPromotion
       ? '从青训营到一队更衣室，这一刻属于天赋与坚持'
       : isYouth

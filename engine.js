@@ -11,7 +11,7 @@
     CN_PREFIX, CN_SUFFIX, EN_HANDLES, SEASON_WEEKS, PLAYOFF_TEAMS, MAX_ROSTER, MIN_ROSTER,
     WEEKLY_SALARY_DIVISOR, TRANSFER_WINDOWS, FINISH_LABELS, TARGET_FINISH_LABELS,
     LEAGUES, SECONDARY_TEAMS, CUSTOM_TEAM, GAME_MODES,
-    ACADEMY_TIERS, ACADEMY_COACHES, ACADEMY_FOCUS, ACADEMY_BUDGETS, ACADEMY_SCOUTING, YOUTH, YOUTH_PROGRAMS, YOUTH_LDL,
+    ACADEMY_TIERS, ACADEMY_COACHES, ACADEMY_FOCUS, ACADEMY_BUDGETS, ACADEMY_SCOUTING, YOUTH, YOUTH_PROGRAMS, YOUTH_LDL, GROWTH_PACE, THIRD_TEAM,
     MAP_ZONES, LIVE_COMMANDS, LIVE_COMMAND_LIMIT,
     SPONSORS, SOCIAL_ACTIONS, SALARY_CAP_FACTOR, SALARY_CAP_WARN,
     PLAYOFF_FORMATS, PLAYOFF_FORMAT_FALLBACKS, SPONSOR_BRAND_TIERS, SPONSOR_CLAUSES,
@@ -141,7 +141,7 @@
      ====================================================================== */
   function calcRoleOvr(attrs, role) {
     const w = ROLE_WEIGHTS[role];
-    return round1(attrs.mech * w.mech + attrs.lane * w.lane + attrs.fight * w.fight + attrs.macro * w.macro);
+    return round2(attrs.mech * w.mech + attrs.lane * w.lane + attrs.fight * w.fight + attrs.macro * w.macro);
   }
 
   function calcOvr(attrs, role) {
@@ -149,10 +149,20 @@
   }
 
   function refreshPlayer(p) {
-    p.ovr = calcOvr(p.attrs, p.role);
+    p.ovrExact = calcRoleOvr(p.attrs, p.role);
+    p.ovr = Math.round(p.ovrExact);
     if (p.age != null) p.peakOvr = Math.max(p.peakOvr || 0, p.ovr);
     p.value = marketValue(p);
     return p;
+  }
+
+  // 统一记录每周能力变化（保留 1 位小数，让整数 OVR 未跳变时也能看到成长曲线）
+  function recordDevLog(p, state, beforeExact, afterExact, opts) {
+    const b = round2(beforeExact), a = round2(afterExact);
+    if (Math.abs(a - b) < 0.005 && !(opts && opts.brk)) return false;
+    p.devLog = (p.devLog || []).slice(-7);
+    p.devLog.push(Object.assign({ season: (state && state.season) || 1, week: (state && state.week) || 1, before: b, after: a, brk: false }, opts || {}));
+    return true;
   }
 
   function ageFactor(age) {
@@ -444,6 +454,8 @@
     (state.freeAgents || []).forEach(add);
     (state.youthSquad || []).forEach(add);
     if (state.youthIntake) (state.youthIntake.candidates || []).forEach(add);
+    if (state.thirdTeam && Array.isArray(state.thirdTeam.squad)) state.thirdTeam.squad.forEach(add);
+    if (state.thirdTeam && state.thirdTeam.intake) (state.thirdTeam.intake.candidates || []).forEach(add);
     if (state.intlLive && state.intlLive.rosters) Object.values(state.intlLive.rosters).forEach((r) => (r || []).forEach(add));
     if (state.academy && state.academy.ldl && Array.isArray(state.academy.ldl.lineup)) state.academy.ldl.lineup.forEach(add);
     return used;
@@ -2806,6 +2818,18 @@
       promoted: 0, graduated: 0, signed: 0
     };
   }
+  function makeThirdTeamState() {
+    return {
+      enabled: false, established: false, squad: [], intake: null, lastScoutAt: null,
+      weeklySpend: 0, games: 0, wins: 0, promoted: 0, history: []
+    };
+  }
+  function ensureThirdTeam(state) {
+    state.thirdTeam = Object.assign(makeThirdTeamState(), state.thirdTeam || {});
+    if (!Array.isArray(state.thirdTeam.squad)) state.thirdTeam.squad = [];
+    if (!Array.isArray(state.thirdTeam.history)) state.thirdTeam.history = [];
+    return state.thirdTeam;
+  }
   /* ------------------------------ 1.1.1 / v1.2 俱乐部运营状态 ------------------------------ */
   function numOr(value, fallback) {
     const n = Number(value);
@@ -3003,7 +3027,7 @@
   function pushSentimentLog(state, delta, reason) {
     const op = ensureOperations(state);
     op.sentimentLog = (op.sentimentLog || []).concat([{
-      season: state.season, week: state.week, delta: round1(delta || 0), reason: reason || '舆情变动'
+      season: state.season, week: state.week, delta: round2(delta || 0), reason: reason || '舆情变动'
     }]).slice(-20);
     return op.sentimentLog;
   }
@@ -3582,7 +3606,8 @@
   function getAcademyProgram(state) { return YOUTH_PROGRAMS.find((p) => p.id === (state.academy && state.academy.program)) || YOUTH_PROGRAMS[0]; }
   function getAcademyWeeklyCost(state) {
     if (!state.academy || state.academy.level <= 0) return 0;
-    return getAcademyTier(state).weeklyCost + getAcademyBudget(state).weeklyCost;
+    const thirdCost = state.thirdTeam && state.thirdTeam.enabled ? THIRD_TEAM.weeklyCost : 0;
+    return getAcademyTier(state).weeklyCost + getAcademyBudget(state).weeklyCost + thirdCost;
   }
   function youthSlotsLeft(state) { return Math.max(0, getAcademyTier(state).slots - (state.youthSquad || []).length); }
 
@@ -3739,6 +3764,7 @@
       aiTactics,
       aiChemistry,
       academy: makeAcademyState(),
+      thirdTeam: makeThirdTeamState(),
       operations: makeOperationsState(),
       youthSquad: [],
       youthIntake: null,
@@ -6415,6 +6441,7 @@
       }
       const beforeOvr = p.ovr;
       const ovrBefore = p.ovr;
+      const beforeExact = calcRoleOvr(p.attrs, p.role);
       // 体能
       let staminaDelta;
       if (plan.staminaRecover > 0) {
@@ -6438,8 +6465,8 @@
       const gains = [];
       Object.keys(plan.baseGains).forEach((attr) => {
         const base = plan.baseGains[attr];
-        let factor = facF * ageF * traitF * playF * inten.mult * lowStamina * potF * (0.7 + rng() * 0.6);
-        if (!['mech', 'lane', 'fight', 'macro'].includes(attr)) factor = facF * ageF * traitF * playF * inten.mult * lowStamina * (gap > 0 ? 0.9 : 0.6) * (0.7 + rng() * 0.6);
+        let factor = facF * ageF * traitF * playF * inten.mult * lowStamina * potF * GROWTH_PACE.firstTeam * (0.7 + rng() * 0.6);
+        if (!['mech', 'lane', 'fight', 'macro'].includes(attr)) factor = facF * ageF * traitF * playF * inten.mult * lowStamina * (gap > 0 ? 0.9 : 0.6) * GROWTH_PACE.firstTeam * (0.7 + rng() * 0.6);
         let inc = base * factor;
         p.attrs[attr] = clamp(p.attrs[attr] + inc, 30, 99);
         if (inc > 0.004) gains.push({ attr, inc: round2(inc) });
@@ -6450,9 +6477,12 @@
       ['mech', 'lane', 'fight', 'macro', 'consistency', 'leadership'].forEach((a) => { p.attrs[a] = round2(p.attrs[a]); });
       refreshPlayer(p);
       if (gains.length) {
+        recordDevLog(p, state, beforeExact, p.ovrExact, { team: 'first' });
         report.gains.push({
           playerId: p.id, name: p.name, role: p.role, age: p.age,
-          ovrBefore, ovrAfter: p.ovr, attrs: gains, total: round2(sum(gains.map((g) => g.inc)))
+          ovrBefore, ovrAfter: p.ovr, exactBefore: round2(beforeExact), exactAfter: round2(p.ovrExact),
+          delta: round2(p.ovrExact - beforeExact),
+          attrs: gains, total: round2(sum(gains.map((g) => g.inc)))
         });
       }
       // 训练伤病
@@ -6532,6 +6562,7 @@
       scrimHistory: Array.isArray(A.scrimHistory) ? A.scrimHistory : [],
       lastDevSummary: A.lastDevSummary || null,
       ldl: getLdlInfo(state),
+      thirdTeam: getThirdTeamInfo(state),
       slots: tier.slots, used: (state.youthSquad || []).length, slotsLeft: youthSlotsLeft(state),
       weeklyCost: getAcademyWeeklyCost(state), scoutCost: sc.cost, scoutRemain: remain,
       canScout: A.level > 0 && remain === 0 && state.cash >= sc.cost && youthSlotsLeft(state) > 0,
@@ -6660,13 +6691,14 @@
 
     (state.youthSquad || []).forEach((p) => {
       const before = p.ovr;
+      const beforeExact = calcRoleOvr(p.attrs, p.role);
       const gap = p.potential - p.ovr;
       const ageF = p.age <= 18 ? 1.25 : p.age <= 20 ? 1.0 : 0.68;
       const potF = gap >= 10 ? 1.32 : gap >= 5 ? 1.06 : gap > 0 ? 0.72 : 0.3;
       let traitF = 1;
       if (p.trait === 'prodigy') traitF *= 1.18;
       if (p.trait === 'grinder') traitF *= 1.22;
-      const f = 1.8 * tier.growth * coach.growth * budget.mult * ageF * potF * traitF *
+      const f = 1.8 * GROWTH_PACE.youth * tier.growth * coach.growth * budget.mult * ageF * potF * traitF *
         (1 + bonuses.academyGrowth) * (0.8 + rng() * 0.4);
       const gains = [];
       Object.keys(focus.gains).forEach((attr) => {
@@ -6684,7 +6716,7 @@
       }
       // 偶尔的突破：天赋兑现
       let broke = false;
-      if (gap > 2 && rng() < 0.035 * tier.level * coach.growth) {
+      if (gap > 2 && rng() < 0.035 * GROWTH_PACE.breakthrough * tier.level * coach.growth) {
         const boost = 0.6 + rng() * 1.1;
         ['mech', 'lane', 'fight', 'macro'].forEach((a) => { p.attrs[a] = clamp(p.attrs[a] + boost, 30, 99); });
         gains.push({ attr: 'breakthrough', inc: round2(boost * 4) });
@@ -6699,12 +6731,9 @@
       p.form = clamp(p.form + (62 - p.form) * 0.12, 0, 100);
       p.morale = clamp(p.morale + (70 - p.morale) * 0.08, 0, 100);
       p.ready = p.age >= YOUTH.promoteMinAge && p.ovr >= YOUTH.promoteMinOvr;
-      report.gains.push({ playerId: p.id, name: p.name, role: p.role, age: p.age, ovrBefore: before, ovrAfter: p.ovr, total: round2(p.ovr - before), breakthrough: broke });
+      report.gains.push({ playerId: p.id, name: p.name, role: p.role, age: p.age, ovrBefore: before, ovrAfter: p.ovr, exactBefore: round2(beforeExact), exactAfter: round2(p.ovrExact), total: round2(p.ovr - before), delta: round2(p.ovrExact - beforeExact), breakthrough: broke });
       // 成长轨迹（保留最近 8 条，供选手档案展示）
-      if (p.ovr !== before || broke) {
-        p.devLog = (p.devLog || []).slice(-7);
-        p.devLog.push({ season: state.season || 1, week: state.week || 1, before: Math.round(before * 10) / 10, after: p.ovr, brk: broke });
-      }
+      recordDevLog(p, state, beforeExact, p.ovrExact, { brk: broke, team: 'second' });
     });
     // 1.2.2：已编排 LDL 分部的梯队每周参加一轮 LDL 双循环；否则沿用 2 级以上教学赛
     if (ldlLineupReady(state)) {
@@ -6750,10 +6779,11 @@
     state.academy.totalInvested = (state.academy.totalInvested || 0) + prog.cost;
     const focus = getAcademyFocus(state);
     const before = p.ovr;
+    const beforeExact = p.ovrExact != null ? p.ovrExact : calcRoleOvr(p.attrs, p.role);
     const potBefore = p.potential;
     Object.keys(focus.gains).forEach((attr) => {
       if (focus.gains[attr] <= 0) return;
-      p.attrs[attr] = clamp(p.attrs[attr] + YOUTH.specialTrainGain * focus.gains[attr] * 3.2, 30, 99);
+      p.attrs[attr] = clamp(p.attrs[attr] + YOUTH.specialTrainGain * GROWTH_PACE.specialTrain * focus.gains[attr] * 3.2, 30, 99);
     });
     if (prog.id === 'scrim') {
       ['fight', 'macro'].forEach((a) => { p.attrs[a] = clamp(p.attrs[a] + 0.55, 30, 99); });
@@ -6773,10 +6803,7 @@
     p.stamina = clamp(p.stamina - (prog.id === 'scrim' ? 10 : 8), 0, 100);
     p.devPoints = round2((p.devPoints || 0) + (p.ovr - before));
     p.ready = p.age >= YOUTH.promoteMinAge && p.ovr >= YOUTH.promoteMinOvr;
-    if (p.ovr !== before || p.potential > potBefore) {
-      p.devLog = (p.devLog || []).slice(-7);
-      p.devLog.push({ season: state.season || 1, week: state.week || 1, before: Math.round(before * 10) / 10, after: p.ovr, brk: p.potential > potBefore });
-    }
+    recordDevLog(p, state, beforeExact, p.ovrExact, { brk: p.potential > potBefore, team: 'second' });
     const potNote = p.potential > potBefore ? `，潜力 ${potBefore} → ${p.potential}` : '';
     addNews(state, 'youth', `【重点特训】${p.name} 完成${prog.name}，能力 ${before} → ${p.ovr}${potNote}。`);
     return { ok: true, cost: prog.cost, program: prog.id, before, after: p.ovr, potential: p.potential, message: `${p.name} 完成${prog.name}，能力 ${before} → ${p.ovr}${potNote}。` };
@@ -6819,6 +6846,217 @@
     return { ok: true, cost, player: p, message: `${p.name} 已晋升至一队，签下 3 年新秀合同（年薪 ${p.salary} 万）。` };
   }
 
+  /* ==================== 可选三队（预备队） ====================
+     比二队更年轻的慢速培养池，不打断主线，可按需开设 / 停用；达标苗子可选拔进入二队。 */
+  function getThirdTeamInfo(state) {
+    const T = ensureThirdTeam(state);
+    const A = state.academy || makeAcademyState();
+    const remain = T.lastScoutAt == null ? 0 : Math.max(0, THIRD_TEAM.scoutCooldownWeeks - (absoluteWeek(state) - T.lastScoutAt));
+    const candidates = T.intake ? (T.intake.candidates || []).filter((p) => !(T.intake.signed || []).includes(p.id)) : [];
+    return {
+      config: T, enabled: !!T.enabled, unlocked: A.level >= THIRD_TEAM.unlockTier,
+      setupCost: THIRD_TEAM.setupCost, weeklyCost: THIRD_TEAM.weeklyCost,
+      slots: THIRD_TEAM.squadSize, used: T.squad.length, slotsLeft: Math.max(0, THIRD_TEAM.squadSize - T.squad.length),
+      scoutCost: THIRD_TEAM.scoutCost, scoutRemain: remain,
+      pendingCands: candidates.length,
+      canScout: !!T.enabled && remain === 0 && state.cash >= THIRD_TEAM.scoutCost && T.squad.length < THIRD_TEAM.squadSize,
+      ready: T.squad.filter((p) => p.ready).length,
+      promoteMinOvr: THIRD_TEAM.promoteMinOvr, promoteMinAge: THIRD_TEAM.promoteMinAge,
+      games: T.games || 0, wins: T.wins || 0, promoted: T.promoted || 0,
+      history: (T.history || []).slice().reverse()
+    };
+  }
+
+  function setThirdTeamEnabled(state, enabled) {
+    const T = ensureThirdTeam(state);
+    const A = state.academy || makeAcademyState();
+    if (enabled) {
+      if (T.enabled) return { ok: true, message: '三队已在运行中。' };
+      if (A.level < THIRD_TEAM.unlockTier) return { ok: false, message: `青训基地需达到 Lv.${THIRD_TEAM.unlockTier} 才能开设三队。` };
+      const firstTime = !T.established;
+      if (firstTime) {
+        if (state.cash < THIRD_TEAM.setupCost) return { ok: false, message: `开设三队需要 ${THIRD_TEAM.setupCost} 万启动资金。` };
+        state.cash -= THIRD_TEAM.setupCost;
+        T.established = true;
+      }
+      T.enabled = true;
+      T.weeklySpend = THIRD_TEAM.weeklyCost;
+      addNews(state, 'youth', firstTime
+        ? `【三队成立】${teamName(state.clubId)} 正式设立预备队（三队），每周运营投入 ${THIRD_TEAM.weeklyCost} 万，用于沉淀 15–18 岁年轻苗子。`
+        : `【三队恢复】${teamName(state.clubId)} 恢复预备队（三队）运营。`);
+      return { ok: true, cost: firstTime ? THIRD_TEAM.setupCost : 0, message: firstTime ? `三队（预备队）已成立，启动投入 ${THIRD_TEAM.setupCost} 万。` : '三队已恢复运营，无需重复缴纳启动费。' };
+    }
+    if (!T.enabled) return { ok: true, message: '三队尚未开启。' };
+    T.enabled = false;
+    T.weeklySpend = 0;
+    addNews(state, 'youth', `【三队停用】${teamName(state.clubId)} 暂停三队运营，苗子与档案保留，可随时恢复。`);
+    return { ok: true, message: '三队已停用（名单与档案保留，恢复无需重复缴纳启动费）。' };
+  }
+
+  function generateThirdTeamProspect(state, rng, used) {
+    const T3 = THIRD_TEAM;
+    const role = pick(ROLES, rng);
+    const age = clamp(Math.round(T3.minAge + rng() * (T3.maxAge - T3.minAge + 1)), T3.minAge, T3.maxAge);
+    const target = clamp(T3.baseOvr + gauss(rng) * 3.5, 38, 58);
+    const p = generatePlayer(rng, {
+      role, targetOvr: target, age, teamId: state.clubId, used, isStarter: false,
+      forceTrait: rng() < 0.5 ? ['prodigy', 'grinder', 'steady', 'bigheart'] : null,
+      contractYears: 3
+    });
+    p.potential = Math.round(clamp(T3.basePotential + gauss(rng) * 5 + (p.trait === 'prodigy' ? 4 : 0), p.ovr + 8, 92));
+    p.salary = 0;
+    p.value = 0;
+    p.youth = true;
+    p.thirdTeam = true;
+    p.joinedSeason = state.season;
+    p.joinedWeek = state.week;
+    p.academyGames = 0;
+    p.thirdGames = 0;
+    p.devPoints = 0;
+    p.ready = false;
+    p.form = round1(clamp(54 + rng() * 12, 45, 78));
+    p.morale = round1(clamp(66 + rng() * 14, 55, 88));
+    p.stamina = 96;
+    p.injuryWeeks = 0;
+    refreshPlayer(p);
+    return p;
+  }
+
+  function scoutThirdTeam(state, rng) {
+    rng = rng || Math.random;
+    const info = getThirdTeamInfo(state);
+    if (!info.enabled) return { ok: false, message: '请先开设三队（预备队）。' };
+    if (!info.unlocked) return { ok: false, message: `青训基地需达到 Lv.${THIRD_TEAM.unlockTier} 才能招募三队苗子。` };
+    if (info.scoutRemain > 0) return { ok: false, message: `三队球探休整中，${info.scoutRemain} 周后可再次招募。` };
+    if (state.cash < THIRD_TEAM.scoutCost) return { ok: false, message: `三队招募需要 ${THIRD_TEAM.scoutCost} 万。` };
+    if (info.slotsLeft <= 0) return { ok: false, message: '三队名额已满。' };
+    state.cash -= THIRD_TEAM.scoutCost;
+    const T = ensureThirdTeam(state);
+    T.lastScoutAt = absoluteWeek(state);
+    const used = collectUsedNames(state);
+    const candidates = Array.from({ length: 3 }, () => {
+      const p = generateThirdTeamProspect(state, rng, used);
+      used.add(p.name);
+      return p;
+    });
+    T.intake = { season: state.season, week: state.week, candidates, signed: [] };
+    addNews(state, 'youth', `【三队招募】预备队完成一轮球探试训，${candidates.length} 名年轻苗子等待签约。`);
+    return { ok: true, candidates, message: `三队试训名单已出炉（${candidates.length} 人）。` };
+  }
+
+  function thirdTeamSigningCost(p) {
+    return Math.max(15, Math.round((p.potential || 65) * THIRD_TEAM.signingCostPerPot / 5) * 5);
+  }
+
+  function signThirdTeam(state, playerId) {
+    const T = ensureThirdTeam(state);
+    if (!T.enabled) return { ok: false, message: '三队尚未开启。' };
+    const intake = T.intake;
+    const p = intake && (intake.candidates || []).find((x) => x.id === playerId);
+    if (!p) return { ok: false, message: '该苗子不在三队试训名单中。' };
+    if ((intake.signed || []).includes(playerId)) return { ok: false, message: '该苗子已签下。' };
+    if (T.squad.length >= THIRD_TEAM.squadSize) return { ok: false, message: '三队名额已满。' };
+    const cost = thirdTeamSigningCost(p);
+    if (state.cash < cost) return { ok: false, message: `签约费需要 ${cost} 万。` };
+    state.cash -= cost;
+    intake.signed.push(playerId);
+    p.teamId = state.clubId;
+    T.squad.push(p);
+    state.academy = state.academy || makeAcademyState();
+    state.academy.totalInvested = (state.academy.totalInvested || 0) + cost;
+    addNews(state, 'youth', `【三队签约】${p.name}（${ROLE_META[p.role].name}，${p.age} 岁，能力 ${p.ovr} / 潜力 ${p.potential}）加入预备队，签约费 ${cost} 万。`);
+    return { ok: true, cost, player: p, message: `${p.name} 已加入三队（签约费 ${cost} 万）。` };
+  }
+
+  function releaseThirdTeam(state, playerId) {
+    const T = ensureThirdTeam(state);
+    const idx = T.squad.findIndex((x) => x.id === playerId);
+    if (idx < 0) return { ok: false, message: '三队中找不到该选手。' };
+    const p = T.squad[idx];
+    T.squad.splice(idx, 1);
+    addNews(state, 'youth', `【三队离队】预备队选手 ${p.name} 已离队。`);
+    return { ok: true, player: p, message: `${p.name} 已离开三队。` };
+  }
+
+  function promoteThirdToSecond(state, playerId) {
+    const T = ensureThirdTeam(state);
+    if (!T.enabled) return { ok: false, message: '三队尚未开启。' };
+    const idx = T.squad.findIndex((x) => x.id === playerId);
+    if (idx < 0) return { ok: false, message: '三队中找不到该选手。' };
+    const p = T.squad[idx];
+    if (youthSlotsLeft(state) <= 0) return { ok: false, message: '二队（青训梯队）名额已满，请先晋升或释放苗子。' };
+    if (p.age < THIRD_TEAM.promoteMinAge) return { ok: false, message: `需年满 ${THIRD_TEAM.promoteMinAge} 岁才能升入二队。` };
+    if (p.ovr < THIRD_TEAM.promoteMinOvr) return { ok: false, message: `能力需达到 ${THIRD_TEAM.promoteMinOvr} 才能选拔进二队（当前 ${p.ovr}）。` };
+    T.squad.splice(idx, 1);
+    delete p.thirdTeam;
+    p.youth = true;
+    p.joinedSeason = state.season;
+    p.joinedWeek = state.week;
+    p.devPoints = 0;
+    p.ready = p.age >= YOUTH.promoteMinAge && p.ovr >= YOUTH.promoteMinOvr;
+    (state.youthSquad = state.youthSquad || []).push(p);
+    T.promoted = (T.promoted || 0) + 1;
+    (T.history = T.history || []).push({ season: state.season, week: state.week, name: p.name, role: p.role, age: p.age, ovr: p.ovr, potential: p.potential });
+    addNews(state, 'youth', `【三队选拔】预备队 ${p.name}（${ROLE_META[p.role].name}，能力 ${p.ovr}）升入二队青训梯队。`);
+    return { ok: true, player: p, message: `${p.name} 已从三队选拔进入二队。` };
+  }
+
+  function applyThirdTeamDevelopment(state, rng) {
+    rng = rng || Math.random;
+    const T = ensureThirdTeam(state);
+    if (!T.enabled || !T.squad.length) { T.weeklySpend = 0; return null; }
+    const A = state.academy || makeAcademyState();
+    const tier = getAcademyTier(state);
+    const coach = getAcademyCoach(state);
+    const focus = getAcademyFocus(state);
+    const bonuses = getFacilityBonuses(state);
+    const report = { week: state.week, gains: [], cost: THIRD_TEAM.weeklyCost, scrim: null };
+    T.weeklySpend = report.cost;
+    const mult = GROWTH_PACE.thirdTeam * tier.growth * coach.growth * getAcademyBudget(state).mult * (1 + bonuses.academyGrowth);
+
+    T.squad.forEach((p) => {
+      const before = p.ovr;
+      const beforeExact = p.ovrExact != null ? p.ovrExact : calcRoleOvr(p.attrs, p.role);
+      const gap = p.potential - p.ovr;
+      const potF = gap >= 10 ? 1.25 : gap >= 5 ? 1.0 : gap > 0 ? 0.65 : 0.25;
+      const ageF = p.age <= 16 ? 1.15 : 1.0;
+      const f = 1.8 * mult * potF * ageF * (0.8 + rng() * 0.4);
+      Object.keys(focus.gains).forEach((attr) => {
+        if (focus.gains[attr] <= 0) return;
+        p.attrs[attr] = clamp(p.attrs[attr] + focus.gains[attr] * f, 30, 99);
+      });
+      ['mech', 'lane', 'fight', 'macro'].forEach((a) => { p.attrs[a] = clamp(p.attrs[a] + 0.04 * mult * (0.7 + rng() * 0.6), 30, 99); });
+      ['mech', 'lane', 'fight', 'macro', 'consistency', 'leadership'].forEach((a) => { p.attrs[a] = round2(p.attrs[a]); });
+      refreshPlayer(p);
+      p.value = 0;
+      p.thirdGames = (p.thirdGames || 0) + 1;
+      p.ready = p.age >= THIRD_TEAM.promoteMinAge && p.ovr >= THIRD_TEAM.promoteMinOvr;
+      p.stamina = clamp(p.stamina - 2 + 3, 0, 100);
+      p.form = clamp(p.form + (60 - p.form) * 0.1, 0, 100);
+      recordDevLog(p, state, beforeExact, p.ovrExact, { team: 'third' });
+      report.gains.push({ playerId: p.id, name: p.name, role: p.role, age: p.age, ovrBefore: before, ovrAfter: p.ovr, exactBefore: round2(beforeExact), exactAfter: round2(p.ovrExact), delta: round2(p.ovrExact - beforeExact) });
+    });
+
+    // 与二队的内部对抗赛：给三队苗子额外的比赛经验与士气
+    const second = state.youthSquad || [];
+    const thirdAvg = T.squad.reduce((a, x) => a + x.ovr, 0) / T.squad.length;
+    const secondAvg = second.length ? second.reduce((a, x) => a + x.ovr, 0) / second.length : thirdAvg + 10;
+    const winProb = clamp(0.5 + (thirdAvg - secondAvg) * 0.03 + THIRD_TEAM.scrimWinBonus, 0.18, 0.82);
+    const win = rng() < winProb;
+    T.games = (T.games || 0) + 1;
+    if (win) T.wins = (T.wins || 0) + 1;
+    T.squad.forEach((p) => {
+      p.morale = clamp(p.morale + (win ? 3 : -1), 0, 100);
+      if (win) {
+        ['mech', 'lane', 'fight', 'macro'].forEach((a) => { p.attrs[a] = clamp(p.attrs[a] + THIRD_TEAM.scrimWinBonus, 30, 99); });
+        refreshPlayer(p);
+      }
+    });
+    report.scrim = { win, opponent: '二队青训梯队', score: win ? '3 : 1' : '1 : 3' };
+    A.lastThirdDev = { week: state.week, totalGain: round1(report.gains.reduce((a, g) => a + g.delta, 0)) };
+    return report;
+  }
+
   // 修改青训选手 ID（仅限尚未升入一队的梯队选手；不得与联赛现役/自由人/梯队/试训重名）
   function renameYouth(state, playerId, newName) {
     const p = (state.youthSquad || []).find((x) => x.id === playerId);
@@ -6851,6 +7089,8 @@
     pools.push({ arr: state.freeAgents || [], source: 'free', label: '自由市场' });
     pools.push({ arr: state.youthSquad || [], source: 'youth', label: '青训梯队' });
     if (state.youthIntake && state.youthIntake.candidates) pools.push({ arr: state.youthIntake.candidates, source: 'youth', label: '试训名单' });
+    if (state.thirdTeam && Array.isArray(state.thirdTeam.squad)) pools.push({ arr: state.thirdTeam.squad, source: 'third', label: '三队预备队' });
+    if (state.thirdTeam && state.thirdTeam.intake && state.thirdTeam.intake.candidates) pools.push({ arr: state.thirdTeam.intake.candidates, source: 'third', label: '三队试训名单' });
     if (state.intlLive && state.intlLive.rosters) Object.keys(state.intlLive.rosters).forEach((tid) => pools.push({ arr: state.intlLive.rosters[tid] || [], source: 'intl', label: '国际赛·' + teamName(tid) }));
     if (state.academy && state.academy.ldl && Array.isArray(state.academy.ldl.lineup)) pools.push({ arr: state.academy.ldl.lineup, source: 'youth', label: 'LDL 分部' });
     return pools;
@@ -7193,7 +7433,8 @@
 
     lineup.forEach((p) => {
       const before = p.ovr;
-      const boost = (YOUTH_LDL.weeklyGrowthBonus + (win ? YOUTH_LDL.winGrowthBonus : 0)) * (0.8 + rng() * 0.4);
+      const beforeExact = p.ovrExact != null ? p.ovrExact : calcRoleOvr(p.attrs, p.role);
+      const boost = (YOUTH_LDL.weeklyGrowthBonus + (win ? YOUTH_LDL.winGrowthBonus : 0)) * GROWTH_PACE.ldlBonus * (0.8 + rng() * 0.4);
       ['mech', 'lane', 'fight', 'macro'].forEach((a) => { p.attrs[a] = clamp(p.attrs[a] + boost, 30, 99); });
       ['mech', 'lane', 'fight', 'macro', 'consistency', 'leadership'].forEach((a) => { p.attrs[a] = round2(p.attrs[a]); });
       refreshPlayer(p);
@@ -7201,10 +7442,7 @@
       p.academyGames = (p.academyGames || 0) + 2 + gl;
       p.morale = clamp(p.morale + (win ? YOUTH_LDL.winMorale : YOUTH_LDL.lossMorale), 0, 100);
       p.ready = p.age >= YOUTH.promoteMinAge && p.ovr >= YOUTH.promoteMinOvr;
-      if (p.ovr !== before) {
-        p.devLog = (p.devLog || []).slice(-7);
-        p.devLog.push({ season: state.season || 1, week: state.week || 1, before: Math.round(before * 10) / 10, after: p.ovr, brk: false, ldl: true });
-      }
+      recordDevLog(p, state, beforeExact, p.ovrExact, { ldl: true, team: 'second' });
     });
 
     const A = state.academy;
@@ -8029,12 +8267,13 @@
     // 训练可能新增伤员，自动调整首发
     ensureLineup(state);
     const youthReport = applyYouthDevelopment(state, rng);
+    const thirdTeamReport = applyThirdTeamDevelopment(state, rng);
     const financeReport = applyWeeklyFinances(state, rng);
     const event = rollEvent(state, rng);
     const pendingDemand = rollPlayerDemand(state, rng);
     const transferMoves = stepAITransferMarket(state, rng);
     state.totalWeeksManaged = (state.totalWeeksManaged || 0) + 1;
-    return { trainingReport, youthReport, financeReport, pendingEvent: event, pendingDemand, transferMoves: transferMoves.moves };
+    return { trainingReport, youthReport, thirdTeamReport, financeReport, pendingEvent: event, pendingDemand, transferMoves: transferMoves.moves };
   }
 
   // 常规赛收官 / 季中冠军赛触发边界（finishRegularWeek 与轮空周结算共用）
@@ -8902,7 +9141,7 @@
     if (p.age <= 23) {
       const gap = Math.max(0, p.potential - p.ovr);
       if (gap > 0) {
-        delta = clamp(gap * 0.30 + rng() * 1.2, 0.3, 5.0);
+        delta = clamp(gap * 0.30 + rng() * 1.2, 0.3, 5.0) * GROWTH_PACE.offseason;
         if (isUser) delta *= 1 + bonuses.academyGrowth * 1.2;
         if (p.trait === 'prodigy') delta *= 1.12;
       }
@@ -10081,6 +10320,8 @@
     getAcademyWeeklyCost, getAcademyInfo, youthSlotsLeft, generateYouthProspect,
     upgradeAcademy, setAcademyOption, scoutYouth, youthSigningCost, signYouth,
     applyYouthDevelopment, focusTrainYouth, promoteYouth, releaseYouth, renameYouth,
+    ensureThirdTeam, makeThirdTeamState, getThirdTeamInfo, setThirdTeamEnabled, scoutThirdTeam,
+    thirdTeamSigningCost, signThirdTeam, releaseThirdTeam, promoteThirdToSecond, applyThirdTeamDevelopment,
     ensureAcademyLdl, getLdlInfo, getLdlStandings, getLdlLineupPlayers, ldlLineupReady,
     setLdlLineup, autoLdlLineup, playYouthLdlRound, settleLdlMatch,
     buildLdlSeasonReview, getLdlHonors, buildLdlLiveContext, applyLdlLiveResult,

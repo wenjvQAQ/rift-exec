@@ -203,6 +203,7 @@
     st.tacticMastery = st.tacticMastery || {};
     st.financeHistory = st.financeHistory || [{ week: 0, season: st.season || 1, cash: st.cash || 0 }];
     st.training = st.training || { plan: 'teamfight', intensity: 'standard' };
+    if (E.ensureThirdTeam) E.ensureThirdTeam(st);
     if (E.migratePlayerIdentities) E.migratePlayerIdentities(st);
     // 进行中的旧档若存在八强半决赛重复晋级，载入时自动依据 QF 胜者重算
     if (st.phase === 'playoffs' && E.repairPlayoffBracket) E.repairPlayoffBracket(st);
@@ -503,6 +504,7 @@
       potential: p.potential, salary: o.salary != null ? o.salary : p.salary,
       years: o.years != null ? o.years : (p.contractYears || 1),
       fee: o.fee || 0, fromName: o.fromName || '',
+      source: o.source || '', teamLabel: o.teamLabel || '', noFee: !!o.noFee,
       clubName: U.TEAM_INDEX[S.clubId] ? U.TEAM_INDEX[S.clubId].name : S.clubId,
       year: S.year || (S.season || 1)
     };
@@ -2299,6 +2301,38 @@
       if (res.ok) {
         closeModal(true); autosave(); render(); toast(res.message, 'success', 3600);
         playArrival('promotion', res.player, { fee: res.cost, salary: res.player.salary, years: res.player.contractYears });
+      } else toast(res.message, 'error');
+    },
+    // 可选三队（预备队）
+    toggleThirdTeam(el) {
+      const res = E.setThirdTeamEnabled(S, el.dataset.enable === '1');
+      if (res.ok) { autosave(); render(); toast(res.message, 'success', 3400); }
+      else toast(res.message, 'error');
+    },
+    scoutThirdTeam() {
+      const res = E.scoutThirdTeam(S, Math.random);
+      if (res.ok) { autosave(); render(); toast(res.message, 'success'); }
+      else toast(res.message, 'error');
+    },
+    signThirdTeam(el) {
+      const res = E.signThirdTeam(S, el.dataset.pid);
+      if (res.ok) {
+        autosave(); render(); toast(res.message, 'success');
+        playArrival('youth', res.player, { fee: res.cost, teamLabel: '三队预备队', source: '三队试训签约 · 预备队' });
+      } else toast(res.message, 'error');
+    },
+    releaseThirdTeam(el) {
+      const res = E.releaseThirdTeam(S, el.dataset.pid);
+      if (res.ok) {
+        closeModal(true); autosave(); render(); toast(res.message, 'info');
+        playFarewell('release', res.player, '自由市场', 0);
+      } else toast(res.message, 'error');
+    },
+    promoteThirdToSecond(el) {
+      const res = E.promoteThirdToSecond(S, el.dataset.pid);
+      if (res.ok) {
+        autosave(); render(); toast(res.message, 'success', 3400);
+        playArrival('youth', res.player, { noFee: true, teamLabel: '二队梯队', source: '三队预备队选拔进入二队' });
       } else toast(res.message, 'error');
     },
     releaseYouth(el) {

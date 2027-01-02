@@ -1,0 +1,89 @@
+/* ==========================================================================
+   RIFT EXEC · 可选三队（预备队）与成长节奏面板
+   仅作用于 .tt-panel
+   ========================================================================== */
+.tt-panel {
+  --tt-txt: #1b2b46;
+  --tt-muted: #6c82a1;
+  --tt-line: rgba(32, 66, 116, 0.13);
+  --tt-gold: #b47d22;
+  --tt-teal: #1f8a8a;
+  --tt-teal-line: rgba(31, 138, 138, 0.26);
+  --tt-teal-soft: rgba(31, 138, 138, 0.09);
+  margin-bottom: 14px;
+  border-color: var(--tt-teal-line);
+  background: linear-gradient(135deg, #f2faf9, #ffffff 55%);
+  color: var(--tt-txt);
+}
+.tt-panel .panel-head .kicker { color: var(--tt-teal); }
+.tt-head-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+
+.tt-summary {
+  display: grid; grid-template-columns: 84px repeat(5, minmax(0, 1fr)); gap: 8px;
+  align-items: stretch; margin-bottom: 12px;
+}
+.tt-badge {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  border-radius: 10px; padding: 8px 4px; color: #eefcfb;
+  background: radial-gradient(circle at 50% 20%, #1f8a8a, #123a42 78%);
+  border: 1px solid rgba(242, 198, 92, 0.42);
+  box-shadow: 0 6px 16px rgba(18, 58, 66, 0.18);
+}
+.tt-badge span { font-family: var(--font-num); font-size: 20px; font-weight: 900; letter-spacing: .06em; color: #f2c65c; line-height: 1; }
+.tt-badge small { font-family: var(--font-num); font-size: 7px; letter-spacing: .12em; color: #b6dfdd; }
+.tt-fact {
+  padding: 9px 10px; border-radius: 9px; background: #fff;
+  border: 1px solid var(--tt-line); min-width: 0;
+}
+.tt-fact span { display: block; font-size: 10px; color: var(--tt-muted); }
+.tt-fact b { display: block; margin-top: 4px; font-family: var(--font-num); font-size: 14px; font-weight: 820; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.tt-cand-row {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-bottom: 12px;
+}
+.tt-cand {
+  display: flex; flex-direction: column; gap: 7px; padding: 10px;
+  border-radius: 11px; background: #fff; border: 1px solid var(--tt-line);
+  border-left: 3px solid var(--rc, var(--tt-teal));
+}
+.tt-cand-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tt-cand-top > div { flex: 1; min-width: 0; }
+.tt-cand-top strong { display: block; font-size: 12.8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-cand-top small { display: block; font-size: 10.5px; color: var(--tt-muted); }
+.tt-cand-meta { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--tt-muted); }
+.tt-cand-meta b { color: var(--tt-txt); }
+.tt-cand .btn { width: 100%; }
+
+.tt-table { width: 100%; }
+.tt-panel .ya-stage.growing { background: rgba(32, 66, 116, .08); color: var(--tt-muted); border-color: var(--tt-line); }
+
+.tt-history {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 4px;
+}
+.tt-history .kicker { margin-right: 4px; color: var(--tt-muted); }
+.tt-hist-chip {
+  padding: 3px 8px; border-radius: 6px; font-size: 10.5px; color: var(--tt-txt);
+  background: var(--tt-teal-soft); border: 1px solid var(--tt-line);
+}
+.tt-hist-chip b { color: var(--tt-teal); }
+.tt-note {
+  margin: 10px 0 0; display: flex; align-items: flex-start; gap: 6px;
+  font-size: 11px; line-height: 1.55; color: var(--tt-muted);
+}
+.tt-note .ic { flex: none; margin-top: 1px; color: var(--tt-teal); }
+
+.ya-v121 .ya-efficiency { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
+@media (max-width: 1180px) {
+  .ya-v121 .ya-efficiency { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tt-summary { grid-template-columns: 78px repeat(2, minmax(0, 1fr)); }
+  .tt-cand-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .ya-v121 .ya-efficiency { grid-template-columns: 1fr; }
+  .tt-summary { grid-template-columns: 1fr 1fr; }
+  .tt-badge { grid-column: 1 / -1; }
+  .tt-cand-row { grid-template-columns: 1fr; }
+  .tt-head-actions { justify-content: flex-start; }
+  .tt-panel .row-actions { flex-wrap: wrap; gap: 4px; }
+}

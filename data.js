@@ -408,6 +408,27 @@
     maxSquadBonus: 2
   };
 
+  // 成长节奏：统一放慢一队 / 二队 / 三队与休赛期的成长曲线，保留每周可见的小幅能力波动
+  const GROWTH_PACE = {
+    firstTeam: 0.58,
+    youth: 0.60,
+    thirdTeam: 0.42,
+    offseason: 0.62,
+    ldlBonus: 0.65,
+    breakthrough: 0.55,
+    specialTrain: 0.62
+  };
+
+  // 可选三队（预备队）：比二队更年轻的梯队，慢速培养并择优输送至二队
+  const THIRD_TEAM = {
+    unlockTier: 2, setupCost: 260, weeklyCost: 45,
+    squadSize: 6, scoutCost: 55, scoutCooldownWeeks: 8,
+    minAge: 15, maxAge: 18, baseOvr: 44, basePotential: 70,
+    signingCostPerPot: 2.4,
+    promoteMinOvr: 58, promoteMinAge: 16,
+    scrimWinBonus: 0.22
+  };
+
   /* ------------------------------ 战术体系 ------------------------------ */
   const STYLES = {
     balanced: {
@@ -1195,7 +1216,7 @@
     WEEKLY_SALARY_DIVISOR, TRANSFER_WINDOWS, DIFFICULTY_LABELS, FINISH_LABELS, TARGET_FINISH_LABELS,
     GAME_MODES, LEAGUES, SECONDARY_TEAMS, CUSTOM_TEAM, leagueForYear, customClubAllowed,
     DIFFICULTIES, KR_HANDLES, KR_LPL_NAMES, TW_LPL_NAMES, VN_LPL_NAMES, LPL_LOCAL_STATUS_FROM, originForName, ACHIEVEMENTS,
-    ACADEMY_TIERS, ACADEMY_COACHES, ACADEMY_FOCUS, ACADEMY_BUDGETS, ACADEMY_SCOUTING, YOUTH, YOUTH_PROGRAMS, YOUTH_LDL,
+    ACADEMY_TIERS, ACADEMY_COACHES, ACADEMY_FOCUS, ACADEMY_BUDGETS, ACADEMY_SCOUTING, YOUTH, YOUTH_PROGRAMS, YOUTH_LDL, GROWTH_PACE, THIRD_TEAM,
     MAP_ZONES, LIVE_COMMANDS, LIVE_COMMAND_LIMIT,
     SPONSORS, SOCIAL_ACTIONS, SALARY_CAP_FACTOR, SALARY_CAP_WARN, RETIRE_POST_CAREERS,
     PLAYOFF_FORMATS, PLAYOFF_FORMAT_FALLBACKS, SPONSOR_BRAND_TIERS, SPONSOR_CLAUSES,

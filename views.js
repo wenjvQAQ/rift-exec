@@ -632,7 +632,8 @@
       const fr = lastReport.finance;
       const ev = lastReport.event;
       const mt = lastReport.match;
-      const gains = tr ? tr.gains.slice(0, 3).map((g) => `<span class="gain-chip"><b>${esc(g.name)}</b> ${g.attrs.slice(0, 2).map((a) => `${U.attrName(a.attr)} +${a.inc.toFixed(1)}`).join(' · ')}</span>`).join('') : '';
+      const gains = tr ? tr.gains.slice(0, 3).map((g) => `<span class="gain-chip"><b>${esc(g.name)}</b> ${g.delta != null ? `能力 +${g.delta.toFixed(2)}` : ''}${g.attrs && g.attrs.length ? ` · ${g.attrs.slice(0, 2).map((a) => `${U.attrName(a.attr)} +${a.inc.toFixed(1)}`).join(' · ')}` : ''}</span>`).join('') : '';
+      const growthTotal = tr && tr.gains.length ? tr.gains.reduce((acc, g) => acc + (g.delta || 0), 0) / tr.gains.length : 0;
       reportHtml = `<section class="panel weekly-report">
         <div class="panel-head">
           <div><span class="kicker">WEEKLY REPORT</span><h3>第 ${lastReport.week} 周周报</h3></div>
@@ -648,7 +649,7 @@
           <div class="wr-cell">
             <span class="wr-label">${icon('bolt', 14)} 训练成果</span>
             <div class="gain-list">${gains || '<span class="muted">本周以恢复调整为主</span>'}</div>
-            <p>${tr ? `${esc(tr.planName)} · ${esc(tr.intensityName)}${tr.notes && tr.notes.length ? ' · ' + esc(tr.notes.join(' · ')) : ''}` : ''}</p>
+            <p>${tr ? `${esc(tr.planName)} · ${esc(tr.intensityName)}${tr.gains.length ? ` · 一队 ${tr.gains.length} 人成长，均 +${growthTotal.toFixed(2)}` : ''}${tr.notes && tr.notes.length ? ' · ' + esc(tr.notes.join(' · ')) : ''}` : ''}</p>
           </div>
           <div class="wr-cell">
             <span class="wr-label">${icon('wallet', 14)} 财务结算</span>
@@ -1689,7 +1690,7 @@
 
     const readyCards = readyList.map((p) => {
       const st = youthStage(p, info);
-      const tail = (p.devLog || []).slice(-3).map((d) => `<span class="devlog-chip ${d.brk ? 'brk' : ''}">S${d.season}·W${d.week} +${Math.max(0, d.after - d.before).toFixed(1)}</span>`).join('');
+      const tail = (p.devLog || []).slice(-3).map((d) => `<span class="devlog-chip ${d.brk ? 'brk' : ''}">S${d.season}·W${d.week} +${Math.max(0, d.after - d.before).toFixed(2)}</span>`).join('');
       return `<div class="ya-ready-card" style="--rc:${D.ROLE_META[p.role].color}">
         <div class="ya-ready-top">${avatar(p, 38)}<div><strong>${esc(p.name)}</strong><small>${D.ROLE_META[p.role].name} · ${p.age} 岁 · ${esc((D.TRAITS[p.trait] || D.TRAITS.none).name)}</small></div><span class="ya-stage ready">${st.label}</span></div>
         <div class="ya-ready-stats"><span>能力 <b>${p.ovr}</b> / 潜力 <b class="gold-text">${p.potential}</b></span><span>梯队赛 <b>${p.academyGames || 0}</b> 场</span></div>
@@ -1732,6 +1733,42 @@
       : !ldl.ready
         ? `签下至少 ${D.YOUTH_LDL.lineupSize} 名苗子并指派五个位置后，每周比赛日自动参加一轮 LDL 联赛（当前 ${squad.length}/${D.YOUTH_LDL.lineupSize} 人，已指派 ${ldl.lineup.filter(Boolean).length}/${D.YOUTH_LDL.lineupSize}）。`
         : `每周比赛日自动出战 LDL（或点「直播下一轮」亲自看 OB、BP 与指挥）：首发苗子额外获得比赛经验、评分与高光；赛季结算颁发最佳新秀与最佳阵容，前三名提升俱乐部声望与董事会信心。`;
+
+    // 可选三队（预备队）
+    const third = info.thirdTeam;
+    const tConfig = third.config;
+    const tEnabled = third.enabled;
+    const tCands = tConfig.intake ? (tConfig.intake.candidates || []).filter((p) => !(tConfig.intake.signed || []).includes(p.id)) : [];
+    const tCandCards = tCands.map((p) => {
+      const cost = E.thirdTeamSigningCost(p);
+      const can = tEnabled && third.slotsLeft > 0 && S.cash >= cost;
+      return `<div class="tt-cand" style="--rc:${D.ROLE_META[p.role].color}">
+        <div class="tt-cand-top">${avatar(p, 32)}<div><strong>${esc(p.name)}</strong><small>${D.ROLE_META[p.role].name} · ${p.age} 岁 · ${esc((D.TRAITS[p.trait] || D.TRAITS.none).name)}</small></div>${ovrBadge(p.ovr)}</div>
+        <div class="tt-cand-meta"><span>潜力 <b class="gold-text">${p.potential}</b></span><span>签约费 <b>${fmt(cost)} 万</b></span></div>
+        <button class="btn sm ${can ? 'primary' : 'ghost'}" data-action="signThirdTeam" data-pid="${p.id}" ${can ? '' : 'disabled'}>${third.slotsLeft <= 0 ? '名额已满' : S.cash < cost ? '资金不足' : '签下'}</button>
+      </div>`;
+    }).join('');
+    const tSquadRows = tConfig.squad.map((p) => {
+      const last = (p.devLog || []).slice(-1)[0];
+      const delta = last ? (last.after - last.before) : 0;
+      const canPromote = tEnabled && p.ready && info.slotsLeft > 0;
+      return `<tr>
+        <td><button class="player-link" data-action="youthDetail" data-pid="${p.id}">${avatar(p, 28)}<span><b>${esc(p.name)}</b><small>${p.age} 岁 · 预备队</small></span></button></td>
+        <td>${roleCell(p.role)}</td>
+        <td class="num"><b>${p.ovr}</b><small class="cell-sub">/ ${p.potential}</small></td>
+        <td class="num">${p.thirdGames || 0}<small class="cell-sub">${last ? ` · ${delta >= 0 ? '+' : ''}${delta.toFixed(2)}` : ''}</small></td>
+        <td>${p.ready ? '<span class="ya-stage ready">可选拔</span>' : '<span class="ya-stage growing">培养中</span>'}</td>
+        <td class="row-actions">
+          <button class="btn sm ${canPromote ? 'primary' : 'ghost'}" data-action="promoteThirdToSecond" data-pid="${p.id}" ${canPromote ? '' : 'disabled'}>${icon('arrowUp', 13)} 选拔进二队</button>
+          <button class="icon-btn tiny" data-action="releaseThirdTeam" data-pid="${p.id}" title="放弃">${icon('close', 14)}</button>
+        </td>
+      </tr>`;
+    }).join('');
+    const tNote = !third.unlocked
+      ? `将青训基地升至「${esc(D.ACADEMY_TIERS[D.THIRD_TEAM.unlockTier].name)}」后，可选择性开设三队（预备队），以 ${fmt(D.THIRD_TEAM.setupCost)} 万启动、${fmt(D.THIRD_TEAM.weeklyCost)} 万/周运营。`
+      : !tEnabled
+        ? `三队为可选模块：开设后接收 15–18 岁年轻苗子，成长更慢、成本更低，达标后可选拔进二队；停用不删除名单与档案。`
+        : `三队每周与二队进行内部对抗赛并小幅成长，能力 ≥ ${third.promoteMinOvr} 且年满 ${third.promoteMinAge} 岁可选拔进二队（当前二队空位 ${info.slotsLeft}）。`;
 
     return `<div class="view academy-view ya-v121">
       <div class="ya-hero">
@@ -1795,6 +1832,33 @@
         <p class="ldl-note">${icon('info', 14)} ${ldlNote}</p>
       </section>
 
+      <section class="panel tt-panel" id="thirdTeamPanel">
+        <div class="panel-head">
+          <div><span class="kicker">THIRD TEAM · 预备队（可选）</span><h3>三队 · 苗子蓄水池</h3></div>
+          <div class="tt-head-actions">
+            ${tEnabled
+              ? `<button class="btn ghost sm" data-action="toggleThirdTeam" data-enable="0">${icon('close', 14)} 停用三队</button>
+                 <button class="btn primary sm" data-action="scoutThirdTeam" ${third.canScout ? '' : 'disabled'}>${icon('search', 14)} ${third.canScout ? `三队招募 · ${fmt(third.scoutCost)} 万` : third.scoutRemain ? `休整中 · ${third.scoutRemain} 周后` : third.slotsLeft <= 0 ? '名额已满' : '资金不足'}</button>`
+              : `<button class="btn primary sm" data-action="toggleThirdTeam" data-enable="1" ${third.unlocked && (tConfig.established || S.cash >= third.setupCost) ? '' : 'disabled'}>${icon('plus', 14)} ${tConfig.established ? '恢复三队' : `开设三队 · ${fmt(third.setupCost)} 万`}</button>`}
+          </div>
+        </div>
+        <div class="tt-summary">
+          <div class="tt-badge"><span>III</span><small>RESERVE</small></div>
+          <div class="tt-fact"><span>运营状态</span><b>${tEnabled ? '运行中' : '未开设'}</b></div>
+          <div class="tt-fact"><span>名单名额</span><b>${third.used} / ${third.slots}</b></div>
+          <div class="tt-fact"><span>内部对抗</span><b>${third.games ? `${third.wins} 胜 / ${third.games} 场` : '待开赛'}</b></div>
+          <div class="tt-fact"><span>已选拔进二队</span><b>${third.promoted} 人</b></div>
+          <div class="tt-fact"><span>每周投入</span><b>${tEnabled ? fmt(third.weeklyCost) + ' 万' : '—'}</b></div>
+        </div>
+        ${tEnabled && tCandCards ? `<div class="tt-cand-row">${tCandCards}</div>` : ''}
+        ${tEnabled && tSquadRows ? `<div class="table-wrap"><table class="data-table tt-table">
+          <thead><tr><th>预备队选手</th><th>位置</th><th>能力 / 潜力</th><th>三队赛 / 上周</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody>${tSquadRows}</tbody>
+        </table></div>` : ''}
+        ${third.history.length ? `<div class="tt-history"><span class="kicker">选拔记录</span>${third.history.slice(0, 5).map((h) => `<span class="tt-hist-chip">S${h.season}·W${h.week} <b>${esc(h.name)}</b> → 二队</span>`).join('')}</div>` : ''}
+        <p class="tt-note">${icon('info', 14)} ${tNote}</p>
+      </section>
+
       <div class="ac-stats">
         <div class="fin-tile"><span class="st-ico">${icon('star', 17)}</span><span class="st-label">梯队等级</span><b class="st-val">${esc(info.tier.name)}</b><span class="st-sub">${esc(info.tier.effect)}</span></div>
         <div class="fin-tile"><span class="st-ico">${icon('roster', 17)}</span><span class="st-label">梯队名额</span><b class="st-val">${info.used} <small>/ ${info.slots}</small></b><span class="st-sub">${info.slotsLeft ? `剩余 ${info.slotsLeft} 个名额` : '名额已满'}</span></div>
@@ -1818,6 +1882,7 @@
           <div><span>每周固定支出</span><b>${fmt(info.weeklyCost)} 万</b></div>
           <div><span>当前特训方案</span><b>${esc(prog.name)} · ${prog.cost} 万/次</b></div>
           <div><span>晋升门槛</span><b>≥ ${info.promoteMinOvr} 能力 · ≥ ${info.promoteMinAge} 岁</b></div>
+          <div><span>成长节奏</span><b>慢速 ×${D.GROWTH_PACE.youth.toFixed(2)} · 每周可见</b></div>
         </div>
 
         <div class="ac-options">

@@ -291,7 +291,11 @@ body.reduce-motion .v12-ceremony-trophy { animation: none; }
 .live-dialog .modal-body { overflow-x: hidden; }
 .v12-ls-momentum, .v12-bp-panel, .v12-ls-interval { max-width: 100%; overflow: hidden; }
 .v12-neg-brands, .v12-merch-grid, .v12-neg-strategies, .v12-ceremony-grid, .v12-situation-card {
-  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+/* 总览「态势速览」保持三列等宽；minmax(0,1fr) + auto-fit 会退化成 1px 轨道 */
+.v12-situation-card {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .v12-offer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 1100px) {

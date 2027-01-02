@@ -273,7 +273,7 @@
         <div class="start-top-right">
           <span class="season-pill"><i></i> ${isCustom ? league.name + ' CREATE-A-CLUB' : 'LPL CLUB MANAGER'} · ${startYear} 赛季</span>
           <button class="btn ghost sm" data-action="openSettings">${icon('settings', 15)} 设置</button>
-          <button class="btn ghost sm" data-action="openPatchNotes">${icon('star', 15)} 1.2 更新公告<i class="pn-new-dot">NEW</i></button>
+          <button class="btn ghost sm" data-action="openPatch124Notes">${icon('star', 15)} 1.2.4 更新公告<i class="pn-new-dot">NEW</i></button>
           <button class="btn ghost sm" data-action="openHelp">${icon('book', 15)} 玩法说明</button>
           <button class="btn ghost sm" data-action="openSaves">${icon('save', 15)} 存档管理</button>
         </div>
@@ -417,7 +417,7 @@
       <div class="side-foot">
         <button data-action="openSaves">${icon('save', 15)} 存档 / 读档</button>
         <button data-action="openSettings">${icon('settings', 15)} 游戏设置</button>
-        <button data-action="openPatchNotes">${icon('star', 15)} 1.2 更新公告<i class="pn-new-dot">NEW</i></button>
+        <button data-action="openPatch124Notes">${icon('star', 15)} 1.2.4 更新公告<i class="pn-new-dot">NEW</i></button>
         <button data-action="openHelp">${icon('book', 15)} 玩法说明</button>
         <button data-action="newGameConfirm">${icon('refresh', 15)} 重新开始</button>
       </div>
@@ -436,7 +436,7 @@
       <div class="tb-right">
         <div class="tb-stat"><span>可用资金</span><b class="${S.cash < 0 ? 'neg' : ''}">${fmt(S.cash)} 万</b></div>
         <div class="tb-stat tb-hide-md"><span>董事会</span><b class="mood-${mood.tone}">${Math.round(S.boardConfidence)}%</b></div>
-        <button class="icon-btn tb-icon" data-action="openPatchNotes" title="1.2 版本更新" aria-label="1.2 版本更新">${icon('star', 18)}</button>
+        <button class="icon-btn tb-icon" data-action="openPatch124Notes" title="1.2.4 版本更新" aria-label="1.2.4 版本更新">${icon('star', 18)}</button>
         <button class="icon-btn tb-icon" data-action="openSettings" title="游戏设置" aria-label="游戏设置">${icon('settings', 18)}</button>
         <button class="icon-btn tb-icon" data-action="openSaves" title="存档 / 读档" aria-label="存档 / 读档">${icon('save', 18)}</button>
         <button class="btn primary cta ${cta.busy ? 'is-busy' : ''}" data-action="advance" ${cta.busy || ui.busy ? 'disabled' : ''}>
@@ -1736,7 +1736,7 @@
     return `<div class="view academy-view ya-v121">
       <div class="ya-hero">
         <div class="ya-hero-main">
-          <span class="kicker">YOUTH ACADEMY · v1.2.3 新秀舞台 · ${esc(league.name)}</span>
+          <span class="kicker">YOUTH ACADEMY · 星火计划 · ${esc(league.name)}</span>
           <div class="ya-hero-title">
             <div class="ya-crest"><span>${esc(info.tier.glyph)}</span></div>
             <div><h2>青训基地</h2><p>${A.level > 0 ? `当前「${esc(info.tier.name)}」· ${esc(info.tier.effect)}` : '从第一间训练室开始，亲手搭起属于俱乐部的造星流水线。'}</p></div>
@@ -1753,9 +1753,8 @@
             <div><span>可晋升苗子</span><b class="${readyList.length ? 'gold-text' : ''}">${readyList.length} 人</b></div>
           </div>
           <div class="ya-hero-actions">
-            <button class="btn primary sm" data-action="scoutYouth" ${info.canScout ? '' : 'disabled'}>${icon('search', 15)} 发起球探招募 ${info.scoutRemain ? `(${info.scoutRemain} 周后)` : `· ${fmt(info.scoutCost)} 万`}</button>
-            <button class="btn ghost sm" data-action="openPatch123Notes">${icon('star', 14)} 1.2.3 更新说明<i class="pn-new-dot">NEW</i></button>
-            <button class="btn ghost sm" data-action="openPatch121Notes">${icon('star', 14)} 1.2.1 更新说明</button>
+            <button class="btn primary sm" data-action="scoutYouth" ${info.canScout ? '' : 'disabled'}>${icon('search', 15)} ${info.canScout ? `发起球探招募 · ${fmt(info.scoutCost)} 万` : `球探休整中 · ${info.scoutRemain} 周后`}</button>
+            <button class="btn ghost sm" data-action="openPatch124Notes">${icon('star', 14)} 1.2.4 更新说明<i class="pn-new-dot">NEW</i></button>
             <button class="btn ghost sm" data-action="openHelp">${icon('book', 14)} 玩法说明</button>
           </div>
         </div>
@@ -1765,18 +1764,16 @@
 
       <section class="panel ya-ldl" id="youthLdlPanel">
         <div class="panel-head">
-          <div><span class="kicker">LDL ACADEMY DIVISION · v1.2.3 新秀舞台</span><h3>LDL 青训分部</h3></div>
+          <div><span class="kicker">LDL ACADEMY DIVISION · 新秀舞台</span><h3>LDL 青训分部</h3></div>
           <div class="ldl-head-actions">
             <button class="btn ghost sm" data-action="openLdlStandings">${icon('standings', 14)} 积分榜</button>
             <button class="btn ghost sm" data-action="openLdlHonors">${icon('medal', 14)} 荣誉档案</button>
             <button class="btn primary sm" data-action="autoLdlLineup" ${ldl.canAuto ? '' : 'disabled'}>${icon('roster', 14)} 自动最佳阵容</button>
-            <button class="btn ghost sm" data-action="openPatch123Notes">${icon('star', 14)} 1.2.3 更新说明<i class="pn-new-dot">NEW</i></button>
-            <button class="btn ghost sm" data-action="openPatch122Notes">${icon('star', 14)} 1.2.2</button>
           </div>
         </div>
         <div class="ldl-stage-bar">
           <div class="ldl-stage-copy">
-            <span class="ldl-stage-tag">NEWCOMER STAGE · v1.2.3</span>
+            <span class="ldl-stage-tag">NEWCOMER STAGE · LDL</span>
             <strong>新秀舞台 · 亲自直播指挥 LDL 分部</strong>
             <small>LDL 单独进行，不打断主线推进；点此进入与一队共用的演播室，每局独立 BP 与临场指挥，赛果、评分与高光直接写回积分榜。</small>
           </div>
@@ -2953,7 +2950,7 @@
     return `<div class="view analytics rv-root">
       <div class="an-hero">
         <div class="an-hero-copy"><span class="kicker">REVIEW LAB · v1.2.4</span><h2>数据中心与赛后复盘</h2><p>每一局的经济曲线、阶段运营、选手评分与 BP 选择都会自动沉淀，帮你从比分之外看清胜负的原因。</p></div>
-        <div class="an-hero-actions"><button class="btn sm ghost" data-action="openPatch124Notes">${icon('star', 14)} 1.2.4 更新说明</button>${A.reports.length ? `<button class="btn sm primary" data-action="openGameReview" data-key="${esc(A.reports[0].key)}">${icon('play', 14)} 复盘最近一场</button>` : ''}</div>
+        <div class="an-hero-actions"><button class="btn sm ghost" data-action="openPatch124Notes">${icon('star', 14)} 1.2.4 更新说明<i class="pn-new-dot">NEW</i></button>${A.reports.length ? `<button class="btn sm primary" data-action="openGameReview" data-key="${esc(A.reports[0].key)}">${icon('play', 14)} 复盘最近一场</button>` : ''}</div>
       </div>
       <div class="an-toolbar"><div class="an-tabs">${tabs}</div><div class="an-seasons">${seasonChips}</div></div>
       <div class="an-tiles">${tiles}</div>

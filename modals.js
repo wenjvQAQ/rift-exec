@@ -1673,6 +1673,18 @@
   }
 
   /* ------------------------------ v1.2 大版本更新公告 ------------------------------ */
+  function patchNotesSwitcher(active) {
+    const vers = [
+      ['120', '1.2', 'openPatchNotes'],
+      ['121', '1.2.1', 'openPatch121Notes'],
+      ['122', '1.2.2', 'openPatch122Notes'],
+      ['123', '1.2.3', 'openPatch123Notes'],
+      ['124', '1.2.4', 'openPatch124Notes']
+    ];
+    return `<div class="pn-version-switch"><span>历届版本</span>${vers.map(([k, label, action]) =>
+      `<button class="pn-ver-chip ${active === k ? 'active' : ''}" data-action="${action}">${label}</button>`).join('')}</div>`;
+  }
+
   function patchNotesModal() {
     const notes = [
       {
@@ -1717,6 +1729,7 @@
       <ul>${n.bullets.map((b) => `<li>${icon('check', 12)}<span>${b}</span></li>`).join('')}</ul>
     </article>`).join('');
     const body = `<div class="pn-body">
+      ${patchNotesSwitcher('120')}
       <div class="pn-hero">
         <div class="pn-hero-copy">
           <span class="kicker">VERSION 1.2 · MAJOR UPDATE</span>
@@ -1784,6 +1797,7 @@
       <ul>${n.bullets.map((b) => `<li>${icon('check', 12)}<span>${b}</span></li>`).join('')}</ul>
     </article>`).join('');
     const body = `<div class="pn-body">
+      ${patchNotesSwitcher('121')}
       <div class="pn-hero">
         <div class="pn-hero-copy">
           <span class="kicker">VERSION 1.2.1 · ACADEMY REBUILD</span>
@@ -1902,6 +1916,7 @@
       <ul>${n.bullets.map((b) => `<li>${icon('check', 12)}<span>${b}</span></li>`).join('')}</ul>
     </article>`).join('');
     const body = `<div class="pn-body">
+      ${patchNotesSwitcher('122')}
       <div class="pn-hero">
         <div class="pn-hero-copy">
           <span class="kicker">VERSION 1.2.2 · LDL ACADEMY DIVISION</span>
@@ -2030,6 +2045,7 @@
       <ul>${n.bullets.map((b) => `<li>${icon('check', 12)}<span>${b}</span></li>`).join('')}</ul>
     </article>`).join('');
     const body = `<div class="pn-body">
+      ${patchNotesSwitcher('123')}
       <div class="pn-hero">
         <div class="pn-hero-copy">
           <span class="kicker">VERSION 1.2.3 · NEWCOMER STAGE</span>
@@ -2088,6 +2104,7 @@
       <ul>${n.bullets.map((b) => `<li>${icon('check', 12)}<span>${b}</span></li>`).join('')}</ul>
     </article>`).join('');
     const body = `<div class="pn-body">
+      ${patchNotesSwitcher('124')}
       <div class="pn-hero">
         <div class="pn-hero-copy">
           <span class="kicker">VERSION 1.2.4 · REVIEW LAB</span>
@@ -2518,7 +2535,7 @@
   }
 
   global.RiftModals = {
-    shell, onboardingModal, youthDetailModal, eventModal, eventOutcomeModal, lineupPickerModal, playerDetailModal, offerModal,
+    shell, patchNotesSwitcher, onboardingModal, youthDetailModal, eventModal, eventOutcomeModal, lineupPickerModal, playerDetailModal, offerModal,
     confirmModal, scoutModal, simLabModal, teamInfoModal, regularEndModal, roundReadyModal, seasonSummaryModal,
     newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, patchNotes122Modal, patchNotes123Modal, patchNotes124Modal, reviewModal, reviewModulesHTML, promotionCeremonyModal, ldlLineupModal, ldlStandingsModal, ldlSeasonFinaleModal, ldlHonorsModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
   };

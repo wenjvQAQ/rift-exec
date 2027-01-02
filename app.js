@@ -204,6 +204,8 @@
     st.financeHistory = st.financeHistory || [{ week: 0, season: st.season || 1, cash: st.cash || 0 }];
     st.training = st.training || { plan: 'teamfight', intensity: 'standard' };
     if (E.migratePlayerIdentities) E.migratePlayerIdentities(st);
+    // 进行中的旧档若存在八强半决赛重复晋级，载入时自动依据 QF 胜者重算
+    if (st.phase === 'playoffs' && E.repairPlayoffBracket) E.repairPlayoffBracket(st);
     if (E.applyOriginsToAll) { E.applyOriginsToAll(st); E.ensureLineup(st); }
     if (st.phase === 'offseason' && !st.seasonSummary) st.phase = 'regular';
     return st;
@@ -2347,6 +2349,16 @@
       if (ui.renameFromAudit) { ui.renameFromAudit = false; actions.openIdentityAudit(); }
       else openModal(M.playerDetailModal(S, el.dataset.pid, res.name), { size: 'xl', cls: 'player-modal' });
       toast(res.message, 'success');
+    },
+    recomputePlayoffs() {
+      if (!S) return;
+      const res = S.phase === 'offseason'
+        ? E.recomputeFinishedPlayoffs(S)
+        : E.repairPlayoffBracket(S);
+      if (!res || !res.ok) { toast((res && res.message) || '对阵校验未发现问题。', 'error'); return; }
+      autosave(); render();
+      actions.openIdentityAudit();
+      toast(res.message || '已按 1/4 决赛胜者重算季后赛对阵。', 'success');
     },
 
     showSeasonSummary() {

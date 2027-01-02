@@ -167,7 +167,12 @@
     const q = String(query || '').trim().toLowerCase();
     const matches = q ? (E.allStatePlayers(S) || []).filter((x) => String(x.p.name).toLowerCase().includes(q) || String(x.p.realKey || '').toLowerCase().includes(q)).slice(0, 30) : [];
     const clean = !a.duplicates.length && !a.suspected.length && !a.blockedOriginals.length;
+    const badPlayoffs = E.hasCorruptedPlayoffs ? E.hasCorruptedPlayoffs(S) : false;
     const body = `<div class="identity-audit">
+      ${badPlayoffs ? `<div class="ia-block ia-playoff-warn">
+        <div class="ia-block-head"><strong>季后赛对阵校验异常（同一队重复晋级 / 自己打自己）</strong><button class="btn primary sm" data-action="recomputePlayoffs">${icon('refresh', 14)} ${S.phase === 'offseason' ? '重算本赛季季后赛与冠军' : '重算半决赛与总决赛'}</button></div>
+        <p class="modal-note">${icon('alert', 14)} 旧版八强赛制把 1/2 号种子错误地同时放进 1/4 决赛与半决赛。将依据有效的 1/4 决赛胜者重算半决赛与总决赛；已结束赛季会同步修正冠军、奖杯与赛季总结。</p>
+      </div>` : ''}
       <div class="ia-summary">
         <div><b>${a.total}</b><span>存档选手总数</span></div>
         <div><b class="${a.duplicates.length ? 'warn' : ''}">${a.duplicates.length}</b><span>重名组合</span></div>

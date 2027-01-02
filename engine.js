@@ -8234,8 +8234,13 @@
       seeds[pair[0] - 1] || null, seeds[pair[1] - 1] || null,
       pair[0], pair[1], numOr(bo[0], 3), '1/4 决赛'
     ));
+    // 8 队 4 场 1/4 决赛没有轮空种子，半决赛席位必须由 QF 胜者填满；
+    // 只有 6 队 2 场 QF 才让 1/2 号种子轮空直接进半决赛
+    const hasByes = qf.length < 4;
     const sf = sfHomeSeeds.map((homeSeed, j) => makePlayoffSeries(
-      state, 1, j, seeds[homeSeed - 1] || null, null, homeSeed, null,
+      state, 1, j,
+      hasByes ? (seeds[homeSeed - 1] || null) : null, null,
+      hasByes ? homeSeed : null, null,
       numOr(bo[1], 3), '半决赛'
     ));
     const fin = [makePlayoffSeries(state, 2, 0, null, null, null, null, numOr(bo[2], 5), '总决赛')];
@@ -8323,18 +8328,37 @@
       const qf = rounds[0].series;
       const sfSource = fmt.sfSource || [[0], [1]];
       const sfHomeSeeds = fmt.sfHomeSeeds || [1, 2];
+      const hasByes = qf.length < 4;
       rounds[1].series.forEach((s, j) => {
-        const homeSeed = numOr(sfHomeSeeds[j], j + 1);
-        s.homeId = seeds[homeSeed - 1] || null;
-        s.homeSeed = s.homeId ? homeSeed : null;
-        // 从候选 QF 中挑出不含本轮轮空种子（homeId）的那一场胜者
-        const candidates = (sfSource[j] || [j]).filter((k) => {
-          const q = qf[k];
-          return q && q.homeId !== s.homeId && q.awayId !== s.homeId;
-        });
-        const src = qf[candidates[0]];
-        s.awayId = src ? (src.winnerId || null) : null;
-        s.awaySeed = src && s.awayId ? (s.awayId === src.homeId ? src.homeSeed : src.awaySeed) : null;
+        if (hasByes) {
+          const homeSeed = numOr(sfHomeSeeds[j], j + 1);
+          s.homeId = seeds[homeSeed - 1] || null;
+          s.homeSeed = s.homeId ? homeSeed : null;
+          // 从候选 QF 中挑出不含本轮轮空种子（homeId）的那一场胜者
+          const candidates = (sfSource[j] || [j]).filter((k) => {
+            const q = qf[k];
+            return q && q.homeId !== s.homeId && q.awayId !== s.homeId;
+          });
+          const src = qf[candidates[0]];
+          s.awayId = src ? (src.winnerId || null) : null;
+          s.awaySeed = src && s.awayId ? (s.awayId === src.homeId ? src.homeSeed : src.awaySeed) : null;
+        } else {
+          // 八强单败：两场 QF 胜者直接对话，不存在轮空种子；常规赛排名更高者为主场
+          const idx = (sfSource[j] || [j * 2, j * 2 + 1]).filter((k) => qf[k] && qf[k].winnerId);
+          const a = qf[idx[0]], c = qf[idx[1]];
+          if (a && c && a.winnerId && c.winnerId) {
+            const seedOf = (q, id) => id === q.homeId ? q.homeSeed : q.awaySeed;
+            const seedA = numOr(seedOf(a, a.winnerId), 99);
+            const seedC = numOr(seedOf(c, c.winnerId), 99);
+            const aHome = seedA <= seedC;
+            s.homeId = aHome ? a.winnerId : c.winnerId;
+            s.homeSeed = aHome ? seedA : seedC;
+            s.awayId = aHome ? c.winnerId : a.winnerId;
+            s.awaySeed = aHome ? seedC : seedA;
+          } else {
+            s.homeId = null; s.awayId = null; s.homeSeed = null; s.awaySeed = null;
+          }
+        }
       });
     } else if (completedRound === 1) {
       const sf = rounds[1].series;
@@ -8344,6 +8368,11 @@
       const awaySrc = sf[numOr((finalSource[1] || [1])[0], 1)];
       f.homeId = homeSrc ? (homeSrc.winnerId || null) : null;
       f.awayId = awaySrc ? (awaySrc.winnerId || null) : null;
+      // 兜底：任何异常配置都不能让同一支球队出现在总决赛两边
+      if (f.homeId && f.homeId === f.awayId) {
+        const alt = sf.find((x) => x !== homeSrc && x.winnerId && x.winnerId !== f.homeId);
+        f.awayId = alt ? alt.winnerId : null;
+      }
       const order = po.regularOrder || [];
       f.homeSeed = f.homeId ? (order.indexOf(f.homeId) + 1 || null) : null;
       f.awaySeed = f.awayId ? (order.indexOf(f.awayId) + 1 || null) : null;
@@ -8383,6 +8412,71 @@
     fillNextPlayoffRound(state, r);
     state.playoffs.round = r + 1;
     return { advanced: true, round: state.playoffs.round };
+  }
+
+  // 校验对阵图：同一轮内同一支球队出现两次，或出现自己打自己，即为晋级错乱
+  function hasCorruptedPlayoffs(state) {
+    if (!state || !state.playoffs || !Array.isArray(state.playoffs.rounds)) return false;
+    return state.playoffs.rounds.some((round) => {
+      const seen = new Set();
+      return (round.series || []).some((s) => {
+        if (s.homeId && s.homeId === s.awayId) return true;
+        for (const id of [s.homeId, s.awayId]) {
+          if (!id) continue;
+          if (seen.has(id)) return true;
+          seen.add(id);
+        }
+        return false;
+      });
+    });
+  }
+  // 依据有效的 1/4 决赛胜者重算半决赛与总决赛
+  function repairPlayoffBracket(state, rng) {
+    if (!state || !hasCorruptedPlayoffs(state)) return { ok: true, repaired: 0 };
+    const rounds = state.playoffs.rounds;
+    const qf = rounds[0].series, sf = rounds[1].series, fin = rounds[2].series;
+    const qfWinners = qf.map((s) => s.winnerId).filter(Boolean);
+    const qfOk = qf.every((s) => s.played && s.winnerId && s.homeId && s.awayId && s.homeId !== s.awayId)
+      && new Set(qfWinners).size === qfWinners.length;
+    if (!qfOk) return { ok: false, repaired: 0, reason: 'quarterfinals_invalid' };
+    rng = rng || Math.random;
+    [sf, fin].forEach((arr) => arr.forEach((s) => {
+      s.played = false; s.homeId = null; s.awayId = null; s.homeSeed = null; s.awaySeed = null;
+      s.homeWins = 0; s.awayWins = 0; s.winnerId = null;
+    }));
+    fillNextPlayoffRound(state, 0);
+    sf.forEach((s) => { if (s.homeId && s.awayId && s.homeId !== s.awayId) simulateAIPlayoffSeries(state, s, rng); });
+    fillNextPlayoffRound(state, 1);
+    fin.forEach((s) => { if (s.homeId && s.awayId && s.homeId !== s.awayId) simulateAIPlayoffSeries(state, s, rng); });
+    addNews(state, 'playoff', '【对阵校验】已依据 1/4 决赛胜者重算半决赛与总决赛，修复重复晋级。');
+    return { ok: true, repaired: sf.length + fin.length };
+  }
+  // 已结束赛季的对阵错乱：撤销上次结算后重算，保证冠军 / 奖杯 / 历史与对阵图一致
+  function recomputeFinishedPlayoffs(state, rng) {
+    if (!state || state.phase !== 'offseason' || !hasCorruptedPlayoffs(state))
+      return { ok: false, message: '当前没有需要重算的已结束赛季对阵。' };
+    rng = rng || Math.random;
+    const old = state.seasonSummary;
+    if (old) {
+      (state.rosters[old.championId] || []).forEach((p) => { p.titles = Math.max(0, (p.titles || 0) - 1); });
+      state.cash = Math.max(0, (state.cash || 0) - (old.prize || 0));
+      state.boardConfidence = clamp((state.boardConfidence || 50) - (old.boardDelta || 0), 3, 100);
+      if (old.championId === state.clubId && Array.isArray(state.honors)) {
+        state.honors = state.honors.filter((h) => !(h.year === (state.year || 0) && h.type === 'lpl' && /总冠军/.test(String(h.title || ''))));
+      }
+    }
+    if (Array.isArray(state.trophyDetails)) state.trophyDetails = state.trophyDetails.filter((t) => t.season !== state.season);
+    if (Array.isArray(state.history)) state.history = state.history.filter((h) => h.season !== state.season);
+    state.seasonSummary = null;
+    state.phase = 'playoffs';
+    const rep = repairPlayoffBracket(state, rng);
+    if (!rep.ok) {
+      state.phase = 'offseason';
+      state.seasonSummary = old || null;
+      return { ok: false, message: '1/4 决赛数据不完整，无法重算。' };
+    }
+    const next = endSeason(state, rng);
+    return { ok: true, championId: next && next.championId, message: `已重算本赛季季后赛，新的总冠军：${teamName(next && next.championId)}。` };
   }
 
   // 用户季后赛系列赛结束后写入结果
@@ -10014,6 +10108,7 @@
     updateUserPostMatch,
     // 季后赛
     formatForYear, makePlayoffSeries, beginPlayoffs, beginGauntlet, recordGauntletSeries, advanceGauntletAI,
+    hasCorruptedPlayoffs, repairPlayoffBracket, recomputeFinishedPlayoffs,
     getPlayoffSeriesById, getUserPlayoffSeries, isRoundComplete, advancePlayoffsAI,
     recordPlayoffSeries, finalizePlayoffRoundIfComplete, simulateAIPlayoffSeries, fillNextPlayoffRound,
     // 赛季

@@ -52,6 +52,9 @@
   font-size: 10px; padding: 2px 7px; border-radius: 6px;
   background: var(--soft, #f1f5f9); color: var(--muted, #64748b);
 }
+.ia-playoff-warn { border-color: rgba(220, 38, 38, .35); background: rgba(220, 38, 38, .05); }
+.ia-playoff-warn .ia-block-head { background: rgba(220, 38, 38, .1); border-bottom-color: rgba(220, 38, 38, .22); }
+.ia-playoff-warn .modal-note { margin: 0; padding: 10px 14px; }
 .ia-search { display: flex; gap: 8px; padding: 12px 14px; flex-wrap: wrap; }
 .ia-search input {
   flex: 1 1 220px; min-width: 0; padding: 8px 11px; border-radius: 8px;

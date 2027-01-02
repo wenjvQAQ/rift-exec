@@ -272,6 +272,7 @@
         </div>
         <div class="start-top-right">
           <span class="season-pill"><i></i> ${isCustom ? league.name + ' CREATE-A-CLUB' : 'LPL CLUB MANAGER'} · ${startYear} 赛季</span>
+          <button class="btn ghost sm start-theme" data-action="toggleUiTheme" title="切换明亮 / 深色主题" aria-label="切换明亮 / 深色主题">${icon('star', 15)} <span>${document.body.classList.contains('theme-dark') ? '明亮' : '深色'}</span></button>
           <button class="btn ghost sm" data-action="openSettings">${icon('settings', 15)} 设置</button>
           <button class="btn ghost sm" data-action="openPatch125Notes">${icon('star', 15)} 1.2.5 更新公告<i class="pn-new-dot">NEW</i></button>
           <button class="btn ghost sm" data-action="openHelp">${icon('book', 15)} 玩法说明</button>
@@ -375,39 +376,52 @@
     const syn = E.getSynergy(S, S.clubId);
     const win = E.getTransferWindow(S);
     const expiring = E.getUserRoster(S).filter((p) => p.contractYears <= 1).length;
-    const nav = [
-      { id: 'dashboard', label: '总览', icon: 'dashboard' },
-      { id: 'roster', label: '阵容管理', icon: 'roster', badge: expiring ? `${expiring} 合同年` : null, badgeCls: 'warn' },
-      { id: 'transfer', label: '转会市场', icon: 'transfer', badge: win.open ? '窗口开放' : null, badgeCls: 'open' },
-      { id: 'tactics', label: '训练与战术', icon: 'tactics' },
-      { id: 'schedule', label: '赛程与比赛', icon: 'calendar' },
-      { id: 'intl', label: '国际赛事', icon: 'shield', badge: S.intlLive ? '进行中' : ((S.intlArchive || []).length ? '史册' : null), badgeCls: S.intlLive ? 'open' : 'gold' },
-      { id: 'standings', label: '积分榜', icon: 'standings' },
-      { id: 'analytics', label: '数据中心', icon: 'trend', badge: (E.getReviewArchive ? E.getReviewArchive(S).length : 0) ? 'v1.2.4' : null, badgeCls: 'open' },
-      { id: 'registry', label: '联赛名录', icon: 'book' },
-      { id: 'honors', label: '荣誉室', icon: 'medal', badge: (S.honors || []).length ? `${(S.honors || []).length} 冠` : null, badgeCls: 'gold' },
-      { id: 'academy', label: '青训体系', icon: 'star', badge: (S.youthSquad || []).filter((p) => p.ready).length ? `${(S.youthSquad || []).filter((p) => p.ready).length} 可提拔` : null, badgeCls: 'gold' },
-      { id: 'finance', label: '财务与设施', icon: 'finance' },
-      { id: 'operations', label: '俱乐部运营', icon: 'briefcase', badge: (S.operations && S.operations.demand) ? '诉求' : null, badgeCls: 'gold' },
-      { id: 'objectives', label: '赛季目标', icon: 'target', badge: S.phase === 'offseason' ? '待总结' : null, badgeCls: 'gold' }
+    const navMap = {
+      dashboard: { label: '总览', icon: 'dashboard' },
+      analytics: { label: '数据中心', icon: 'trend', badge: (E.getReviewArchive ? E.getReviewArchive(S).length : 0) ? 'v1.2.4' : null, badgeCls: 'open' },
+      objectives: { label: '赛季目标', icon: 'target', badge: S.phase === 'offseason' ? '待总结' : null, badgeCls: 'gold' },
+      roster: { label: '阵容管理', icon: 'roster', badge: expiring ? `${expiring} 合同年` : null, badgeCls: 'warn' },
+      transfer: { label: '转会市场', icon: 'transfer', badge: win.open ? '窗口开放' : null, badgeCls: 'open' },
+      tactics: { label: '训练与战术', icon: 'tactics' },
+      academy: { label: '青训体系', icon: 'star', badge: (S.youthSquad || []).filter((p) => p.ready).length ? `${(S.youthSquad || []).filter((p) => p.ready).length} 可提拔` : null, badgeCls: 'gold' },
+      schedule: { label: '赛程与比赛', icon: 'calendar' },
+      intl: { label: '国际赛事', icon: 'shield', badge: S.intlLive ? '进行中' : ((S.intlArchive || []).length ? '史册' : null), badgeCls: S.intlLive ? 'open' : 'gold' },
+      standings: { label: '积分榜', icon: 'standings' },
+      honors: { label: '荣誉室', icon: 'medal', badge: (S.honors || []).length ? `${(S.honors || []).length} 冠` : null, badgeCls: 'gold' },
+      registry: { label: '联赛名录', icon: 'book' },
+      finance: { label: '财务与设施', icon: 'finance' },
+      operations: { label: '俱乐部运营', icon: 'briefcase', badge: (S.operations && S.operations.demand) ? '诉求' : null, badgeCls: 'gold' }
+    };
+    const navGroups = [
+      { label: '指挥中枢', en: 'COMMAND', ids: ['dashboard', 'analytics', 'objectives'] },
+      { label: '队伍经营', en: 'SQUAD', ids: ['roster', 'transfer', 'tactics', 'academy'] },
+      { label: '赛程与荣誉', en: 'SEASON', ids: ['schedule', 'intl', 'standings', 'honors', 'registry'] },
+      { label: '俱乐部', en: 'CLUB', ids: ['finance', 'operations'] }
     ];
+    const league = D.leagueForYear(S.leagueTier || 'lpl', S.year);
     return `<aside class="sidebar" id="sidebar" style="--tc:${team.colors.primary}">
       <div class="side-brand">
         <span class="brand-mark">RE</span>
-        <span class="brand-text"><strong>峡谷操盘手</strong><small>RIFT EXEC</small></span>
+        <span class="brand-text"><strong>峡谷操盘手</strong><small>RIFT EXEC · COMMAND DECK</small></span>
         <button class="icon-btn side-close" data-action="toggleSidebar" aria-label="关闭菜单">${icon('close', 18)}</button>
       </div>
       <div class="side-club">
         ${crest(team.id, 44)}
         <div class="sc-info"><strong>${esc(team.name)}</strong><span>${team.code || team.id} · ${S.year || ''} 赛季</span></div>
       </div>
-      <div class="league-strip"><span class="lg-dot" style="--lc:${D.leagueForYear(S.leagueTier || 'lpl', S.year).color}"></span>${esc(D.leagueForYear(S.leagueTier || 'lpl', S.year).fullName)}<small>${esc(D.leagueForYear(S.leagueTier || 'lpl', S.year).tierName)}</small></div>
+      <div class="league-strip"><span class="lg-dot" style="--lc:${league.color}"></span>${esc(league.fullName)}<small>${esc(league.tierName)}</small></div>
       <nav class="side-nav" aria-label="主导航">
-        ${nav.map((n) => `<button class="nav-item ${ui.view === n.id ? 'active' : ''}" data-action="nav" data-view="${n.id}">
-          <span class="ni-icon">${icon(n.icon, 18)}</span>
-          <span class="ni-label">${n.label}</span>
-          ${n.badge ? `<span class="ni-badge ${n.badgeCls || ''}">${n.badge}</span>` : ''}
-        </button>`).join('')}
+        ${navGroups.map((g) => `<div class="sn-group">
+          <div class="sn-label"><span>${g.label}</span><small>${g.en}</small></div>
+          ${g.ids.map((id) => {
+            const n = navMap[id];
+            return `<button class="nav-item ${ui.view === id ? 'active' : ''}" data-action="nav" data-view="${id}">
+              <span class="ni-icon">${icon(n.icon, 18)}</span>
+              <span class="ni-label">${n.label}</span>
+              ${n.badge ? `<span class="ni-badge ${n.badgeCls || ''}">${n.badge}</span>` : ''}
+            </button>`;
+          }).join('')}
+        </div>`).join('')}
       </nav>
       <div class="side-status">
         <div class="ss-row"><span>董事会信心</span><b>${Math.round(S.boardConfidence)}% · ${mood.label}</b></div>
@@ -428,14 +442,19 @@
     const meta = VIEW_META[ui.view] || VIEW_META.dashboard;
     const cta = ctaInfo(S, ui.busy);
     const mood = E.getBoardMood(S.boardConfidence);
+    const standing = getUserStanding(S);
     return `<header class="topbar">
       <div class="tb-left">
         <button class="icon-btn menu-btn" data-action="toggleSidebar" aria-label="打开菜单">${icon('menu', 20)}</button>
         <div class="tb-title"><span class="tb-kicker"><span class="tbe">${esc(meta.en)} · </span>${phaseLabel(S)}</span><h1>${esc(meta.title)}</h1></div>
       </div>
-      <div class="tb-right">
+      <div class="tb-kpis">
         <div class="tb-stat"><span>可用资金</span><b class="${S.cash < 0 ? 'neg' : ''}">${fmt(S.cash)} 万</b></div>
         <div class="tb-stat tb-hide-md"><span>董事会</span><b class="mood-${mood.tone}">${Math.round(S.boardConfidence)}%</b></div>
+        <div class="tb-stat tb-hide-md"><span>联赛排名</span><b>#${standing.rank}</b></div>
+      </div>
+      <div class="tb-right">
+        <button class="icon-btn tb-icon tb-theme" data-action="toggleUiTheme" title="切换明亮 / 深色主题" aria-label="切换明亮 / 深色主题">${icon('star', 18)}</button>
         <button class="icon-btn tb-icon" data-action="openPatch125Notes" title="1.2.5 版本更新" aria-label="1.2.5 版本更新">${icon('star', 18)}</button>
         <button class="icon-btn tb-icon" data-action="openSettings" title="游戏设置" aria-label="游戏设置">${icon('settings', 18)}</button>
         <button class="icon-btn tb-icon" data-action="openSaves" title="存档 / 读档" aria-label="存档 / 读档">${icon('save', 18)}</button>

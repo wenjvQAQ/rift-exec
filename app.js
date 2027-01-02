@@ -80,9 +80,17 @@
     } catch (e) { settings = base; }
     applySettings();
   }
+  function bodySettingClasses() {
+    return (settings.reduceMotion ? ' reduce-motion' : '')
+      + (settings.simplifyLiveFx ? ' simplify-live-fx' : '')
+      + (settings.uiTheme === 'dark' ? ' theme-dark' : '');
+  }
   function applySettings() {
     document.body.classList.toggle('reduce-motion', !!settings.reduceMotion);
     document.body.classList.toggle('simplify-live-fx', !!settings.simplifyLiveFx);
+    const dark = settings.uiTheme === 'dark';
+    document.body.classList.toggle('theme-dark', dark);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
     if (AU) AU.configure(settings);
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* noop */ }
   }
@@ -268,7 +276,7 @@
         difficulty: ui.startDifficulty,
         saveInfo: store.slots.auto ? store.slots.auto.meta : null
       });
-      document.body.className = 'mode-start';
+      document.body.className = 'mode-start' + bodySettingClasses();
       const rail = app.querySelector('.crest-rail');
       const railSel = rail && rail.querySelector('.rail-item.selected');
       if (rail && railSel) {
@@ -278,7 +286,7 @@
     }
     registerAllTeams();
     app.innerHTML = V.shell(S, ui, V.renderView(S, ui));
-    document.body.className = 'mode-game' + (ui.busy ? ' is-busy' : '');
+    document.body.className = 'mode-game' + (ui.busy ? ' is-busy' : '') + bodySettingClasses();
     if (ui.focusId) {
       const el = document.getElementById(ui.focusId);
       if (el) {
@@ -1880,7 +1888,20 @@
       modalRoot.querySelectorAll('[data-action="settingsTheme"]').forEach((btn) => {
         btn.classList.toggle('on', btn.dataset.theme === theme);
       });
-      toast(`设置界面主题：${theme === 'dark' ? '深色演播室' : '明亮指挥台'}`, 'info', 1500);
+      app.querySelectorAll('.start-theme span').forEach((el) => { el.textContent = theme === 'dark' ? '明亮' : '深色'; });
+      toast(`全站主题：${theme === 'dark' ? '深色演播室' : '明亮指挥台'}`, 'info', 1500);
+    },
+    toggleUiTheme() {
+      const next = settings.uiTheme === 'dark' ? 'light' : 'dark';
+      settings.uiTheme = next;
+      applySettings();
+      const dlg = modalRoot.querySelector('.settings-console-dialog');
+      if (dlg) dlg.classList.toggle('theme-dark', next === 'dark');
+      modalRoot.querySelectorAll('[data-action="settingsTheme"]').forEach((btn) => {
+        btn.classList.toggle('on', btn.dataset.theme === next);
+      });
+      app.querySelectorAll('.start-theme span').forEach((el) => { el.textContent = next === 'dark' ? '明亮' : '深色'; });
+      toast(`全站主题：${next === 'dark' ? '深色演播室' : '明亮指挥台'}`, 'info', 1600);
     },
     settingsJump(el) {
       const main = modalRoot.querySelector('.sc-main');

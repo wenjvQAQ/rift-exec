@@ -22,7 +22,8 @@
     academy: { title: '青训体系', en: 'YOUTH ACADEMY' },
     registry: { title: '联赛名录', en: 'LEAGUE REGISTRY' },
     objectives: { title: '赛季目标', en: 'SEASON OBJECTIVES' },
-    honors: { title: '荣誉室', en: 'TROPHY ROOM' }
+    honors: { title: '荣誉室', en: 'TROPHY ROOM' },
+    analytics: { title: '数据中心', en: 'REVIEW LAB · v1.2.4' }
   };
 
   const ATTR_ORDER = ['mech', 'lane', 'fight', 'macro', 'consistency', 'leadership'];
@@ -382,6 +383,7 @@
       { id: 'schedule', label: '赛程与比赛', icon: 'calendar' },
       { id: 'intl', label: '国际赛事', icon: 'shield', badge: S.intlLive ? '进行中' : ((S.intlArchive || []).length ? '史册' : null), badgeCls: S.intlLive ? 'open' : 'gold' },
       { id: 'standings', label: '积分榜', icon: 'standings' },
+      { id: 'analytics', label: '数据中心', icon: 'trend', badge: (E.getReviewArchive ? E.getReviewArchive(S).length : 0) ? 'v1.2.4' : null, badgeCls: 'open' },
       { id: 'registry', label: '联赛名录', icon: 'book' },
       { id: 'honors', label: '荣誉室', icon: 'medal', badge: (S.honors || []).length ? `${(S.honors || []).length} 冠` : null, badgeCls: 'gold' },
       { id: 'academy', label: '青训体系', icon: 'star', badge: (S.youthSquad || []).filter((p) => p.ready).length ? `${(S.youthSquad || []).filter((p) => p.ready).length} 可提拔` : null, badgeCls: 'gold' },
@@ -2835,9 +2837,134 @@
     </div>`;
   }
 
+  /* ======================================================================
+     v1.2.4 复盘数据中心：经济差曲线与战术统计视图
+     ====================================================================== */
+  function reviewCurveSVG(points, opts) {
+    opts = opts || {};
+    const w = opts.width || 640, h = opts.height || 180;
+    const pad = { l: 42, r: 14, t: 14, b: 24 };
+    const data = (points || []).filter((p) => p && isFinite(p.goldDiff));
+    if (!data.length) return `<div class="rv-empty">${icon('trend', 16)} 暂无经济曲线数据，打完第一场比赛后自动生成。</div>`;
+    const maxAbs = Math.max(2500, ...data.map((p) => Math.abs(p.goldDiff)));
+    const maxMin = Math.max(1, ...data.map((p) => p.min || 0));
+    const x = (m) => pad.l + (m / maxMin) * (w - pad.l - pad.r);
+    const y = (g) => pad.t + (1 - (g + maxAbs) / (2 * maxAbs)) * (h - pad.t - pad.b);
+    const z = y(0);
+    const line = data.map((p, i) => `${i ? 'L' : 'M'}${x(p.min).toFixed(1)},${y(p.goldDiff).toFixed(1)}`).join(' ');
+    const last = data[data.length - 1];
+    const area = `${line} L${x(last.min).toFixed(1)},${z.toFixed(1)} L${x(data[0].min).toFixed(1)},${z.toFixed(1)} Z`;
+    const marks = (opts.marks || []).map((p) => `<circle cx="${x(p.min).toFixed(1)}" cy="${y(p.goldDiff).toFixed(1)}" r="3.6" class="rv-curve-mark"><title>${esc(p.text || (p.min + ' 分钟'))}</title></circle>`).join('');
+    const grid = [-maxAbs, -maxAbs / 2, 0, maxAbs / 2, maxAbs].map((v) => `<line x1="${pad.l}" y1="${y(v).toFixed(1)}" x2="${w - pad.r}" y2="${y(v).toFixed(1)}" class="${v === 0 ? 'rv-zero' : 'rv-grid'}"/><text x="${pad.l - 6}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end" class="rv-axis">${v > 0 ? '+' : ''}${(v / 1000).toFixed(1)}k</text>`).join('');
+    const ticks = [0, 10, 20, 30, 40, 50].filter((m) => m <= maxMin).map((m) => `<text x="${x(m).toFixed(1)}" y="${h - 6}" text-anchor="middle" class="rv-axis">${m}'</text>`).join('');
+    return `<svg class="rv-curve" viewBox="0 0 ${w} ${h}" role="img" aria-label="经济差曲线">
+      ${grid}${ticks}
+      <path d="${area}" class="rv-curve-area ${last.goldDiff >= 0 ? 'pos' : 'neg'}"/>
+      <path d="${line}" class="rv-curve-line"/>
+      ${marks}
+    </svg>`;
+  }
+
+  function analyticsView(S, ui) {
+    const A = E.buildAnalytics(S, (ui.analyticsSeason == null ? 'all' : ui.analyticsSeason));
+    const s = A.summary;
+    const tab = ['overview', 'players', 'draft', 'archive'].includes(ui.analyticsTab) ? ui.analyticsTab : 'overview';
+    const seasons = A.seasons.length ? A.seasons : [S.season];
+    const seasonChips = `<button class="fchip sm ${A.season === 'all' ? 'active' : ''}" data-action="setAnalyticsSeason" data-season="all">全部赛季</button>`
+      + seasons.map((y) => `<button class="fchip sm ${A.season === y ? 'active' : ''}" data-action="setAnalyticsSeason" data-season="${y}">${y} 赛季</button>`).join('');
+    const tabs = [
+      ['overview', 'trend', '赛季走势'], ['players', 'roster', '选手表现'],
+      ['draft', 'shield', 'BP 偏好'], ['archive', 'book', '复盘档案']
+    ].map(([k, ic, label]) => `<button class="seg-tab ${tab === k ? 'active' : ''}" data-action="setAnalyticsTab" data-tab="${k}">${icon(ic, 15)} ${label}</button>`).join('');
+    const winLoss = A.reports.slice().reverse().map((m) => `<span class="an-dot ${m.win ? 'win' : 'loss'}" title="${esc(m.stage + (m.week ? ' 第' + m.week + '周' : '') + ' vs ' + m.oppName + ' ' + m.score)}"></span>`).join('');
+    const goldPts = A.games.map((g, i) => ({
+      min: i + 1, goldDiff: g.goldDiff,
+      text: `${g.stage}${g.week ? ' W' + g.week : ''} 第${g.gameIdx + 1}局 vs ${g.oppName}`
+    }));
+    const avgPhase = (fn) => Math.round(A.games.reduce((a, g) => a + fn(g), 0) / Math.max(1, A.games.length));
+    const tiles = [
+      { ic: 'medal', label: '系列赛战绩', val: `${s.seriesWins} 胜 ${s.series - s.seriesWins} 负`, sub: `胜率 ${s.winRate}% · 共 ${s.series} 个 BO` },
+      { ic: 'trend', label: '小局胜率', val: `${s.gameWins} / ${s.games}`, sub: `场均时长 ${s.avgDuration} 分钟` },
+      { ic: 'bolt', label: '场均经济差', val: `${s.avgGoldDiff >= 0 ? '+' : ''}${fmt(s.avgGoldDiff)}`, sub: `前 10 分钟 ${s.avgEarlyGold >= 0 ? '+' : ''}${fmt(s.avgEarlyGold)} · 中期 ${s.avgMidGold >= 0 ? '+' : ''}${fmt(s.avgMidGold)}`, tone: s.avgGoldDiff >= 0 ? 'pos' : 'neg' },
+      { ic: 'flame', label: '一血率', val: `${s.firstBloodRate}%`, sub: `小龙控制 ${s.dragonRate}%` },
+      { ic: 'star', label: '场均评分', val: s.avgRating.toFixed(2), sub: `覆盖 ${A.players.length} 名出场选手` },
+      { ic: 'shield', label: '复盘档案', val: `${A.reports.length} 场`, sub: `已存教练笔记 ${Object.keys(A.notes || {}).length} 条` }
+    ].map((t) => `<div class="an-tile"><span class="an-tile-ico">${icon(t.ic, 16)}</span><span class="an-tile-label">${t.label}</span><b class="an-tile-val ${t.tone || ''}">${t.val}</b><small>${t.sub}</small></div>`).join('');
+    let content = '';
+    if (tab === 'overview') {
+      const phases = [
+        { label: '对线期 0–10′', val: avgPhase((g) => g.earlyGold) },
+        { label: '中期 10–22′', val: avgPhase((g) => g.midGold) },
+        { label: '终局经济差', val: avgPhase((g) => g.goldDiff) }
+      ].map((p) => {
+        const w = Math.min(50, Math.max(3, Math.abs(p.val) / 120));
+        return `<div class="an-phase-row"><span>${p.label}</span><div class="an-phase-track"><i class="${p.val >= 0 ? 'pos' : 'neg'}" style="left:${(p.val >= 0 ? 50 : 50 - w).toFixed(1)}%;width:${w.toFixed(1)}%"></i></div><b class="${p.val >= 0 ? 'pos' : 'neg'}">${p.val >= 0 ? '+' : ''}${fmt(p.val)}</b></div>`;
+      }).join('');
+      content = `<div class="an-overview">
+        <section class="an-card">
+          <div class="an-card-head"><span>${icon('trend', 15)} 逐局经济差走势</span><small>我方视角 · 每个点为一局终局经济差</small></div>
+          ${reviewCurveSVG(goldPts, { height: 190, marks: goldPts.filter((_, i) => i % 3 === 0) })}
+        </section>
+        <section class="an-card">
+          <div class="an-card-head"><span>${icon('flame', 15)} 阶段运营均值</span><small>基于时间轴真实经济节点</small></div>
+          <div class="an-phase-list">${phases}</div>
+          <div class="an-wl"><span>${icon('check', 13)} 胜负序列</span><div class="an-dots">${winLoss || '<small>暂无已完成比赛</small>'}</div></div>
+        </section>
+      </div>`;
+    } else if (tab === 'players') {
+      const rows = A.players.map((p, i) => `<tr>
+        <td class="an-rank">${String(i + 1).padStart(2, '0')}</td>
+        <td><div class="gd-player">${avatar({ name: p.name, role: p.role }, 26)}<div><strong>${esc(p.name)}</strong><small>${esc(p.topChamp)}</small></div></div></td>
+        <td>${roleBadge(p.role, { short: true })}</td>
+        <td class="num">${p.games}</td>
+        <td class="num"><b>${p.kda.toFixed(2)}</b><small>${p.avgK}/${p.avgD}/${p.avgA}</small></td>
+        <td class="num"><small>${(p.avgDmg / 1000).toFixed(1)}k</small></td>
+        <td class="num"><small>${(p.avgGold / 1000).toFixed(1)}k</small></td>
+        <td class="num"><span class="rating-badge r-${p.avgRating >= 8 ? 'great' : p.avgRating >= 7 ? 'good' : p.avgRating >= 6 ? 'mid' : 'bad'}">${p.avgRating.toFixed(2)}</span><small>最高 ${p.best.toFixed(1)}</small></td>
+      </tr>`).join('');
+      content = A.players.length
+        ? `<section class="an-card"><div class="an-card-head"><span>${icon('roster', 15)} 出场选手场均表现</span><small>按场均评分排序 · 仅统计我方选手</small></div><div class="table-wrap"><table class="data-table compact an-table"><thead><tr><th>#</th><th>选手 / 常用英雄</th><th>位置</th><th>局数</th><th>KDA</th><th>场均伤害</th><th>场均经济</th><th>评分</th></tr></thead><tbody>${rows}</tbody></table></div></section>`
+        : `<div class="empty-inline">${icon('trend', 16)} 打完比赛后，这里会自动汇总每名选手的评分、KDA、伤害与英雄池。</div>`;
+    } else if (tab === 'draft') {
+      const picked = A.champions.filter((c) => c.picked > 0).slice(0, 12);
+      const banned = A.champions.filter((c) => c.bans > 0).slice(0, 12);
+      const chip = (c, mode) => `<span class="an-champ-chip ${mode}" title="${mode === 'pick' ? '选用 ' + c.picked + ' 次 · 胜 ' + c.wins + ' 次' : '禁用 ' + c.bans + ' 次'}">
+        <b>${esc(c.champ)}</b><small>${mode === 'pick' ? `${c.picked} 选 · ${c.picked ? Math.round(c.wins / c.picked * 100) : 0}% 胜` : `${c.bans} 禁`}</small>
+      </span>`;
+      content = `<div class="an-draft-grid">
+        <section class="an-card"><div class="an-card-head"><span>${icon('shield', 15)} 高频选用</span><small>按选用次数排序</small></div><div class="an-champ-list">${picked.length ? picked.map((c) => chip(c, 'pick')).join('') : '<small class="an-muted">暂无选角记录</small>'}</div></section>
+        <section class="an-card"><div class="an-card-head"><span>${icon('close', 15)} 高频禁用</span><small>按禁用次数排序</small></div><div class="an-champ-list">${banned.length ? banned.map((c) => chip(c, 'ban')).join('') : '<small class="an-muted">暂无禁用记录</small>'}</div></section>
+      </div>`;
+    } else {
+      const list = A.reports.map((m) => {
+        const note = A.notes && A.notes[m.key];
+        return `<div class="an-archive-row ${m.win ? 'win' : 'loss'}">
+          <div class="an-ar-stage">${esc(m.stage)}${m.week ? ` · W${m.week}` : ''}<small>${m.season} 赛季</small></div>
+          <div class="an-ar-vs">${crest(m.oppId, 26)}<strong>${esc(m.oppName)}</strong><span class="${m.win ? 'pos' : 'neg'}">${m.score} ${m.win ? '胜' : '负'}</span></div>
+          <div class="an-ar-meta"><span>${m.games} 局 · 均时 ${m.avgDuration}′</span><span>均经差 ${m.avgGoldDiff >= 0 ? '+' : ''}${fmt(m.avgGoldDiff)} · 均分 ${m.avgRating.toFixed(2)}</span>${note ? `<span class="an-ar-note">${icon('book', 11)} 有笔记</span>` : ''}</div>
+          <button class="btn sm ${m.win ? 'primary' : 'ghost'}" data-action="openGameReview" data-key="${esc(m.key)}">${icon('trend', 13)} 进入复盘</button>
+        </div>`;
+      }).join('');
+      content = `<section class="an-card">
+        <div class="an-card-head"><span>${icon('book', 15)} 复盘档案</span><small>常规赛 / 季后赛 / 国际赛逐场沉淀，可写教练笔记</small></div>
+        <div class="an-archive-list">${list || `<div class="empty-inline">${icon('book', 16)} 还没有可复盘的比赛，点击右上角「开始比赛」后自动归档。</div>`}</div>
+      </section>`;
+    }
+    return `<div class="view analytics rv-root">
+      <div class="an-hero">
+        <div class="an-hero-copy"><span class="kicker">REVIEW LAB · v1.2.4</span><h2>数据中心与赛后复盘</h2><p>每一局的经济曲线、阶段运营、选手评分与 BP 选择都会自动沉淀，帮你从比分之外看清胜负的原因。</p></div>
+        <div class="an-hero-actions"><button class="btn sm ghost" data-action="openPatch124Notes">${icon('star', 14)} 1.2.4 更新说明</button>${A.reports.length ? `<button class="btn sm primary" data-action="openGameReview" data-key="${esc(A.reports[0].key)}">${icon('play', 14)} 复盘最近一场</button>` : ''}</div>
+      </div>
+      <div class="an-toolbar"><div class="an-tabs">${tabs}</div><div class="an-seasons">${seasonChips}</div></div>
+      <div class="an-tiles">${tiles}</div>
+      ${content}
+    </div>`;
+  }
+
   function renderView(S, ui) {
     switch (ui.view) {
       case 'intl': return intlView(S, ui);
+      case 'analytics': return analyticsView(S, ui);
       case 'roster': return rosterView(S, ui);
       case 'transfer': return transferView(S, ui);
       case 'tactics': return tacticsView(S, ui);
@@ -2866,7 +2993,7 @@
 
   global.RiftViews = {
     startScreen, shell, renderView, dashboardView, rosterView, transferView, tacticsView, scheduleView, operationsView,
-    bracketView, honorsView, standingsView, financeView, academyView, objectivesView, registryView, intlView, previewForUser, ctaInfo, getUserStanding, phaseLabel,
+    bracketView, honorsView, standingsView, financeView, academyView, objectivesView, registryView, intlView, analyticsView, reviewCurveSVG, previewForUser, ctaInfo, getUserStanding, phaseLabel,
     userNextPlayoffSeries, userStillAlive, formChip, valTone, seriesCard, teamShort, allTransferTargets, liveObjectives,
     ATTR_ORDER
   };

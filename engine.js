@@ -9044,6 +9044,7 @@
     state.phase = 'regular';
     state.playoffs = null;
     state.schedule = generateSchedule(TEAMS.map((t) => t.id));
+    if (typeof archiveCurrentReports === 'function') archiveCurrentReports(state);
     state.matchReports = {};
     state.lastWeekReport = null;
     state.lastLineup = null;
@@ -9501,6 +9502,232 @@
     return { ...w, next: null };
   }
 
+  /* ======================================================================
+     17. v1.2.4 复盘数据中心：跨赛季归档、单局曲线与阶段评分
+     只读 matchReports / reviewArchive，不改动任何模拟口径
+     ====================================================================== */
+  function archiveCurrentReports(state) {
+    if (!state) return;
+    const arch = Object.assign({}, state.reviewArchive || {});
+    Object.keys(state.matchReports || {}).forEach((id) => {
+      const s = state.matchReports[id];
+      if (!s || !Array.isArray(s.games) || !s.games.length) return;
+      if (s.homeId !== state.clubId && s.awayId !== state.clubId) return;
+      const key = `${state.season}@${id}`;
+      arch[key] = Object.assign({}, s, { _reviewSeason: state.season, _reportId: id });
+    });
+    const keys = Object.keys(arch);
+    if (keys.length > 120) {
+      keys.slice(0, keys.length - 120).forEach((k) => { delete arch[k]; });
+    }
+    state.reviewArchive = arch;
+  }
+
+  function reviewReportMeta(state, id, series, season, key) {
+    if (!series || !Array.isArray(series.games) || !series.games.length) return null;
+    const uid = state && state.clubId;
+    const side = series.homeId === uid ? 'A' : series.awayId === uid ? 'B' : null;
+    if (!side) return null;
+    const oppSide = side === 'A' ? 'B' : 'A';
+    const oppId = side === 'A' ? series.awayId : series.homeId;
+    const opp = (state && state.teams || []).find((t) => t.id === oppId) || null;
+    const games = series.games;
+    let gWins = 0, goldDiffSum = 0, durSum = 0, ratingSum = 0;
+    let fb = 0, drag = 0, dragOpp = 0, baron = 0, baronOpp = 0;
+    games.forEach((g) => {
+      if (g.winnerId === uid) gWins++;
+      const raw = numOr(g.goldDiff, numOr(g.gold && g.gold.A, 0) - numOr(g.gold && g.gold.B, 0));
+      goldDiffSum += side === 'A' ? raw : -raw;
+      durSum += numOr(g.duration, 30);
+      ((g.players && g.players[side]) || []).forEach((r) => { ratingSum += numOr(r.rating, 6.5); });
+      if (g.firstBloodSide === side) fb++;
+      if (g.dragons) { drag += numOr(g.dragons[side], 0); dragOpp += numOr(g.dragons[oppSide], 0); }
+      if (g.barons) { baron += numOr(g.barons[side], 0); baronOpp += numOr(g.barons[oppSide], 0); }
+    });
+    const ownWins = side === 'A' ? numOr(series.homeWins, 0) : numOr(series.awayWins, 0);
+    const oppWins = side === 'A' ? numOr(series.awayWins, 0) : numOr(series.homeWins, 0);
+    const stage = /po|playoff|gauntlet/i.test(id) ? '季后赛' : /intl|msi|worlds|firststand|fs/i.test(id) ? '国际赛' : '常规赛';
+    const wm = /^w(\d+)/.exec(id);
+    const week = stage === '常规赛' ? (wm ? Number(wm[1]) : null) : null;
+    return {
+      key: key || `${season || 1}@${id}`, reportId: id, season: season || 1, week, stage,
+      homeId: series.homeId, awayId: series.awayId, side,
+      oppId, oppName: opp ? opp.name : (oppId || '对手'),
+      win: series.winnerId === uid, score: `${ownWins}:${oppWins}`, ownWins, oppWins,
+      games: games.length, gWins, gLoss: games.length - gWins,
+      avgDuration: round1(durSum / games.length),
+      avgGoldDiff: Math.round(goldDiffSum / games.length),
+      avgRating: round2(ratingSum / Math.max(1, games.length * 5)),
+      firstBlood: fb, dragons: drag, dragonOpp: dragOpp, barons: baron, baronOpp: baronOpp,
+      mvpName: series.mvp && series.mvp.name ? series.mvp.name : '',
+      series
+    };
+  }
+
+  function getReviewArchive(state) {
+    if (!state) return [];
+    const list = [];
+    const seen = new Set();
+    const arch = state.reviewArchive || {};
+    Object.keys(arch).forEach((k) => {
+      const s = arch[k];
+      const id = s._reportId || (s && s.id) || k.split('@').slice(1).join('@');
+      const season = numOr(s._reviewSeason, numOr(s.season, state.season));
+      const key = k.includes('@') ? k : `${season}@${id}`;
+      if (seen.has(key)) return;
+      const m = reviewReportMeta(state, id, s, season, key);
+      if (m) { seen.add(key); m.archived = true; list.push(m); }
+    });
+    const cur = state.matchReports || {};
+    Object.keys(cur).forEach((id) => {
+      const key = `${state.season}@${id}`;
+      if (seen.has(key)) return;
+      const m = reviewReportMeta(state, id, cur[id], state.season, key);
+      if (m) list.push(m);
+    });
+    list.sort((a, b) => (b.season - a.season) || String(b.key).localeCompare(String(a.key)));
+    return list;
+  }
+
+  function buildAnalytics(state, seasonFilter) {
+    const all = getReviewArchive(state);
+    const seasons = Array.from(new Set(all.map((m) => m.season))).sort((a, b) => b - a);
+    const sel = seasonFilter === 'all' ? 'all' : (Number(seasonFilter) || seasons[0] || (state && state.season) || 1);
+    const reports = all.filter((m) => sel === 'all' || m.season === sel);
+    const games = [];
+    const players = {};
+    const champs = {};
+    reports.forEach((m) => {
+      const s = m.series;
+      const side = m.side;
+      s.games.forEach((g, gi) => {
+        const raw = numOr(g.goldDiff, numOr(g.gold && g.gold.A, 0) - numOr(g.gold && g.gold.B, 0));
+        const gd = side === 'A' ? raw : -raw;
+        const tl = (g.timeline || []).slice().sort((a, b) => a.min - b.min);
+        const goldAt = (maxMin) => {
+          let last = 0;
+          tl.forEach((e) => { if (e.min <= maxMin) last = numOr(e.goldDiff, 0); });
+          return side === 'A' ? last : -last;
+        };
+        games.push({
+          key: m.key, reportId: m.reportId, season: m.season, stage: m.stage, week: m.week,
+          gameIdx: gi, oppId: m.oppId, oppName: m.oppName, win: g.winnerId === state.clubId,
+          duration: numOr(g.duration, 30), goldDiff: gd,
+          earlyGold: goldAt(10), midGold: goldAt(22) - goldAt(10),
+          kills: side === 'A' ? numOr(g.killsA, 0) : numOr(g.killsB, 0),
+          deaths: side === 'A' ? numOr(g.killsB, 0) : numOr(g.killsA, 0),
+          firstBlood: g.firstBloodSide === side ? 1 : 0,
+          dragons: numOr(g.dragons && g.dragons[side], 0),
+          dragonOpp: numOr(g.dragons && g.dragons[side === 'A' ? 'B' : 'A'], 0),
+          barons: numOr(g.barons && g.barons[side], 0),
+          mvp: (g.mvp && g.mvp.name) || ''
+        });
+        ((g.players && g.players[side]) || []).forEach((r) => {
+          const id = r.playerId || `${r.name}|${r.role}`;
+          if (!players[id]) players[id] = { playerId: id, name: r.name, role: r.role, games: 0, rating: 0, kills: 0, deaths: 0, assists: 0, dmg: 0, gold: 0, best: 0, champs: {} };
+          const p = players[id];
+          p.games++; p.rating += numOr(r.rating, 6.5);
+          p.kills += numOr(r.kills, 0); p.deaths += numOr(r.deaths, 0); p.assists += numOr(r.assists, 0);
+          p.dmg += numOr(r.dmg, 0); p.gold += numOr(r.gold, 0);
+          p.best = Math.max(p.best, numOr(r.rating, 0));
+          if (r.champ) p.champs[r.champ] = (p.champs[r.champ] || 0) + 1;
+        });
+        const picks = g.picks || {};
+        ROLES.forEach((role) => {
+          const ch = picks[side] && picks[side][role];
+          if (ch) {
+            if (!champs[ch]) champs[ch] = { champ: ch, picked: 0, wins: 0, bans: 0 };
+            champs[ch].picked++;
+            if (g.winnerId === state.clubId) champs[ch].wins++;
+          }
+        });
+        (((g.draftBans && g.draftBans[side]) || [])).forEach((ch) => {
+          if (!champs[ch]) champs[ch] = { champ: ch, picked: 0, wins: 0, bans: 0 };
+          champs[ch].bans++;
+        });
+      });
+    });
+    const n = games.length;
+    const avg = (fn) => n ? round2(games.reduce((a, g) => a + fn(g), 0) / n) : 0;
+    const dragTotal = games.reduce((a, g) => a + g.dragons + g.dragonOpp, 0);
+    const playerList = Object.values(players).map((p) => ({
+      playerId: p.playerId, name: p.name, role: p.role, games: p.games,
+      avgRating: round2(p.rating / p.games), avgK: round2(p.kills / p.games),
+      avgD: round2(p.deaths / p.games), avgA: round2(p.assists / p.games),
+      avgDmg: Math.round(p.dmg / p.games), avgGold: Math.round(p.gold / p.games),
+      kda: round2((p.kills + p.assists) / Math.max(1, p.deaths)),
+      best: round2(p.best),
+      topChamp: Object.keys(p.champs).sort((a, b) => p.champs[b] - p.champs[a])[0] || '—'
+    })).sort((a, b) => b.avgRating - a.avgRating);
+    const summary = {
+      series: reports.length,
+      seriesWins: reports.filter((m) => m.win).length,
+      winRate: reports.length ? round1(reports.filter((m) => m.win).length / reports.length * 100) : 0,
+      games: n,
+      gameWins: games.filter((g) => g.win).length,
+      avgDuration: avg((g) => g.duration),
+      avgGoldDiff: Math.round(avg((g) => g.goldDiff)),
+      avgEarlyGold: Math.round(avg((g) => g.earlyGold)),
+      avgMidGold: Math.round(avg((g) => g.midGold)),
+      firstBloodRate: n ? round1(games.reduce((a, g) => a + g.firstBlood, 0) / n * 100) : 0,
+      dragonRate: dragTotal ? round1(games.reduce((a, g) => a + g.dragons, 0) / dragTotal * 100) : 0,
+      avgRating: playerList.length ? round2(playerList.reduce((a, p) => a + p.avgRating * p.games, 0) / Math.max(1, playerList.reduce((a, p) => a + p.games, 0))) : 0
+    };
+    const champList = Object.values(champs).sort((a, b) => (b.picked + b.bans) - (a.picked + a.bans));
+    return { seasons, season: sel, reports, games, summary, players: playerList, champions: champList, notes: (state && state.reviewNotes) || {} };
+  }
+
+  function buildGameReview(series, gameIdx, side) {
+    const g = series && series.games && series.games[gameIdx];
+    if (!g) return null;
+    const sign = side === 'B' ? -1 : 1;
+    const tl = (g.timeline || []).slice().sort((a, b) => a.min - b.min);
+    const dur = Math.max(1, numOr(g.duration, 30));
+    const curve = [{ min: 0, goldDiff: 0, label: '开局' }].concat(tl.map((e) => ({
+      min: round1(e.min), goldDiff: Math.round(numOr(e.goldDiff, 0) * sign),
+      type: e.type, side: e.side, text: e.text || '', important: !!e.important
+    })));
+    if (curve[curve.length - 1].min < dur) {
+      curve.push({ min: dur, goldDiff: Math.round(numOr(g.goldDiff, 0) * sign), type: 'end', label: '终局' });
+    }
+    const goldAt = (maxMin) => {
+      let last = 0;
+      tl.forEach((e) => { if (e.min <= maxMin) last = numOr(e.goldDiff, 0) * sign; });
+      return Math.round(last);
+    };
+    const finalGold = Math.round(numOr(g.goldDiff, 0) * sign);
+    const phases = [
+      { id: 'early', name: '对线期', range: '0–10 分钟', gold: goldAt(10) },
+      { id: 'mid', name: '中期运营', range: '10–22 分钟', gold: goldAt(22) - goldAt(10) },
+      { id: 'late', name: '后期决胜', range: '22 分钟–终局', gold: finalGold - goldAt(22) }
+    ].map((p) => Object.assign({}, p, { score: clamp(round1(6.5 + p.gold / 2600), 2, 9.8) }));
+    const turns = [];
+    for (let i = 1; i < curve.length; i++) {
+      const d = curve[i].goldDiff - curve[i - 1].goldDiff;
+      if (Math.abs(d) >= 2000) turns.push({ min: curve[i].min, delta: Math.round(d), text: curve[i].text, side: curve[i].side, type: curve[i].type });
+    }
+    turns.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+    const picksA = (g.picks && g.picks.A) || {}, picksB = (g.picks && g.picks.B) || {};
+    const bansA = (g.draftBans && g.draftBans.A) || [], bansB = (g.draftBans && g.draftBans.B) || [];
+    return {
+      curve, phases, turns: turns.slice(0, 3), duration: dur, goldDiff: finalGold,
+      draft: {
+        picksA, picksB, bansA, bansB,
+        fitA: numOr(g.draft && g.draft.fitA, 0), fitB: numOr(g.draft && g.draft.fitB, 0),
+        edge: numOr(g.draft && g.draft.edge, 0)
+      }
+    };
+  }
+
+  function saveReviewNote(state, key, text) {
+    if (!state || !key) return '';
+    state.reviewNotes = state.reviewNotes || {};
+    const clean = String(text || '').trim().slice(0, 300);
+    if (clean) state.reviewNotes[key] = clean;
+    else delete state.reviewNotes[key];
+    return clean;
+  }
+
   // 核心导出
   const API = {
     // 工具
@@ -9566,6 +9793,8 @@
     applyOrigin, applyOriginsToAll, ensureKoreanFreeAgents, krImportTargetForYear,
     // 俱乐部辅助
     getBoardMood, getRosterSummary, getSquadRadar, getSquadDiagnosis, computeFinancesProjection,
+    // v1.2.4 复盘数据中心
+    archiveCurrentReports, reviewReportMeta, getReviewArchive, buildAnalytics, buildGameReview, saveReviewNote,
     TEAM_MAP
   };
 

@@ -45,6 +45,8 @@
     scheduleTab: 'mine',
     scheduleRound: 1,
     standingsTab: null,
+    analyticsTab: 'overview',
+    analyticsSeason: 'all',
     focusId: null,
     modalOpts: null,
     liveData: null,
@@ -2155,8 +2157,17 @@
       toast(`已采用「${D.STYLES[el.dataset.id].name}」作为当前战术体系。`, 'success');
     },
     openMatchReport(el) {
-      const rep = S.matchReports && S.matchReports[el.dataset.id];
-      if (!rep) { toast('该场比赛没有可用的详细战报。', 'error'); return; }
+      const id = el.dataset.id;
+      const rep = S.matchReports && S.matchReports[id];
+      if (!rep) {
+        const key = `${S.season}@${id}`;
+        if (S.reviewArchive && S.reviewArchive[key]) {
+          registerAllTeams();
+          openModal(M.reviewModal(S, key, 0), { size: 'xl', cls: 'review-lab-dialog' });
+          return;
+        }
+        toast('该场比赛没有可用的详细战报。', 'error'); return;
+      }
       registerAllTeams(); ensureTeamsInIndex([rep.homeId, rep.awayId]);
       openLiveMatch(rep, { title: '比赛战报回放', replay: true });
     },
@@ -2264,6 +2275,32 @@
       openModal(M.ldlSeasonFinaleModal(S, honor), { size: 'xl', cls: 'ldl-finale-dialog' });
     },
     openPatch123Notes() { openModal(M.patchNotes123Modal(), { size: 'xl', cls: 'patch-notes-dialog ya-patch123-dialog' }); },
+
+    // 1.2.4 数据中心与复盘室
+    setAnalyticsTab(el) { ui.analyticsTab = el.dataset.tab || 'overview'; render(); },
+    setAnalyticsSeason(el) { ui.analyticsSeason = el.dataset.season === 'all' ? 'all' : Number(el.dataset.season); render(); },
+    openAnalytics() { closeModal(true); ui.view = 'analytics'; ui.navOpen = false; render(); scrollTop(); },
+    openGameReview(el) {
+      if (!S) return;
+      const key = el.dataset.key;
+      const list = E.getReviewArchive(S);
+      if (!list.some((m) => m.key === key)) { toast('该场比赛暂无复盘档案。', 'error'); return; }
+      registerAllTeams();
+      openModal(M.reviewModal(S, key, 0), { size: 'xl', cls: 'review-lab-dialog' });
+    },
+    reviewGameTab(el) {
+      const key = el.dataset.key, idx = Number(el.dataset.idx) || 0;
+      openModal(M.reviewModal(S, key, idx), { size: 'xl', cls: 'review-lab-dialog' });
+    },
+    saveReviewNote(el) {
+      if (!S || !el.dataset.key) return;
+      const ta = document.getElementById('reviewNoteInput');
+      const val = ta ? ta.value : '';
+      E.saveReviewNote(S, el.dataset.key, val);
+      autosave(); render();
+      toast(val.trim() ? '教练复盘笔记已保存。' : '已清空本场复盘笔记。', 'success');
+    },
+    openPatch124Notes() { openModal(M.patchNotes124Modal(), { size: 'xl', cls: 'patch-notes-dialog rv-patch124-dialog' }); },
 
     showSeasonSummary() {
       if (!S.seasonSummary) { toast('暂无赛季总结。', 'info'); return; }

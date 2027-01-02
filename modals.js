@@ -2054,6 +2054,95 @@
     return shell({ kicker: 'PATCH NOTES · V1.2.3', title: '1.2.3 新秀舞台更新说明', body, bodyCls: 'patch-notes-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 前往新秀舞台</button>` });
   }
 
+  function patchNotes124Modal() {
+    const notes = [
+      {
+        en: 'REVIEW LAB', icon: 'trend', tag: '数据中心',
+        title: '跨赛季复盘中枢上线',
+        desc: '新增侧栏「数据中心」，把常规赛、季后赛与国际赛的逐局战报自动归档成可对比的战术台账，不再只能一场一场翻找。',
+        bullets: ['系列赛胜率、小局胜率、场均经济差、一血率与小龙控制率一屏总览', '胜负序列与逐局经济差走势，一眼看出起伏节点', '赛季切换支持全部赛季与单赛季筛选，跨赛季归档自动保留']
+      },
+      {
+        en: 'GOLD CURVE', icon: 'bolt', tag: '逐局复盘',
+        title: '经济曲线与三阶段评分',
+        desc: '复盘室以我方视角重绘每局经济差曲线，标注关键团战、大龙与指挥节点，并把对线 / 中期 / 后期拆成独立评分。',
+        bullets: ['自动识别经济差波动 ≥ 2000 的关键转折点与对应战报', '对线期、中期运营、后期决胜三段评分与阶段经济增量', 'BP 对位、阵容契合差与双方禁用池完整回看']
+      },
+      {
+        en: 'PLAYER & DRAFT', icon: 'roster', tag: '表现洞察',
+        title: '选手表现与 BP 偏好',
+        desc: '从真实逐局数据汇总每名出场选手的场均评分、KDA、伤害、经济与常用英雄，并统计高频选用 / 禁用英雄的胜率。',
+        bullets: ['按场均评分排序，展示最高单局评分与招牌英雄', '高频选用附胜率、高频禁用附次数，便于版本准备', '所有指标直接取自比赛同源数据，不另起一套数值']
+      },
+      {
+        en: 'COACH NOTES', icon: 'book', tag: '教练笔记',
+        title: '把复盘结论写进存档',
+        desc: '每场复盘都能留下教练笔记，随本地存档一起保存；档案列表会标记「有笔记」，下次切回来直接接着看。',
+        bullets: ['支持 300 字以内笔记，可随时修改或清空', '一键跳转完整逐局战报，曲线与原始时间轴互相印证', '纯只读聚合层，不改变比赛引擎、BP 与既有存档结构']
+      }
+    ];
+    const cards = notes.map((n, i) => `<article class="pn-card">
+      <div class="pn-card-top"><span class="pn-icon">${icon(n.icon, 18)}</span><span class="pn-en">${n.en}</span><span class="pn-badge">${n.tag}</span></div>
+      <h4><em>${String(i + 1).padStart(2, '0')}</em> ${n.title}</h4>
+      <p>${n.desc}</p>
+      <ul>${n.bullets.map((b) => `<li>${icon('check', 12)}<span>${b}</span></li>`).join('')}</ul>
+    </article>`).join('');
+    const body = `<div class="pn-body">
+      <div class="pn-hero">
+        <div class="pn-hero-copy">
+          <span class="kicker">VERSION 1.2.4 · REVIEW LAB</span>
+          <h3>峡谷操盘手 <b>v1.2.4</b>「复盘数据中心」</h3>
+          <p>赢要赢得明白，输要输得清楚。把所有比赛数据收进一间复盘室，让每一次调整都有依据。</p>
+          <div class="pn-hero-tags"><span>${icon('trend', 12)} 数据中心</span><span>${icon('bolt', 12)} 经济曲线</span><span>${icon('roster', 12)} 选手洞察</span><span>${icon('book', 12)} 教练笔记</span></div>
+        </div>
+        <div class="pn-version-seal"><span>RELEASE</span><strong>1.2.4</strong><small>LAB</small></div>
+      </div>
+      <div class="pn-grid">${cards}</div>
+      <div class="pn-core">
+        <div class="pn-core-head">${icon('shield', 15)}<strong>存档与玩法兼容</strong></div>
+        <div class="pn-core-items">
+          <span>旧存档自动读取现有 matchReports 生成复盘数据，无需清档</span>
+          <span>跨赛季切换时自动归档上一赛季战报，最多保留最近 120 场</span>
+          <span>直播、每局独立 BP、LDL 新秀舞台与手机端布局全部保持原样</span>
+          <span>纯只读统计层，不改动模拟内核与比赛结果口径</span>
+        </div>
+      </div>
+      <div class="pn-foot"><p>${icon('save', 13)} <b>存档兼容：</b>v1.2.4 沿用合并式迁移，新增复盘笔记字段；纯静态零构建，双击 index.html 或在线页面均可运行。</p></div>
+    </div>`;
+    return shell({ kicker: 'PATCH NOTES · V1.2.4', title: '1.2.4 复盘数据中心更新说明', body, bodyCls: 'patch-notes-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 前往数据中心</button>` });
+  }
+
+  function reviewModal(S, key, gameIdx) {
+    const list = E.getReviewArchive(S);
+    const m = list.find((x) => x.key === key) || list[0];
+    if (!m) return shell({ kicker: 'REVIEW LAB', title: '复盘室', body: `<div class="empty-inline">${icon('book', 16)} 还没有可复盘的比赛。</div>`, foot: `<button class="btn primary" data-action="closeModal">${icon('check', 15)} 关闭</button>` });
+    const gi = U.clamp(Number(gameIdx) || 0, 0, m.series.games.length - 1);
+    const detail = gameDetailHTML(m.series, gi, {
+      tabAction: 'reviewGameTab', review: true, side: m.side, reviewKey: m.key
+    });
+    const note = (S.reviewNotes && S.reviewNotes[m.key]) || '';
+    const hasLiveReport = !!(S.matchReports && S.matchReports[m.reportId]);
+    const body = `<div class="rv-lab">
+      <div class="rv-hero ${m.win ? 'win' : 'loss'}">
+        <div class="rv-hero-main">
+          <span class="kicker">${esc(m.stage)} · ${m.season} 赛季${m.week ? ' · 第 ' + m.week + ' 周' : ''}</span>
+          <h3>${esc(m.oppName)} <em>${m.score} ${m.win ? '胜' : '负'}</em></h3>
+          <div class="rv-hero-tags"><span>${m.games} 局 · 均时 ${m.avgDuration}′</span><span>均经差 ${m.avgGoldDiff >= 0 ? '+' : ''}${fmt(m.avgGoldDiff)}</span><span>均分 ${m.avgRating.toFixed(2)}</span>${m.mvpName ? `<span>系列赛 MVP ${esc(m.mvpName)}</span>` : ''}</div>
+        </div>
+        <div class="rv-hero-seal">${m.win ? 'WIN' : 'LOSS'}<small>${m.score}</small></div>
+      </div>
+      <div class="rv-note-box">
+        <div class="rv-note-head"><span>${icon('book', 14)} 教练复盘笔记</span><small>随本地存档保存，最多 300 字</small></div>
+        <div class="rv-note-row"><textarea id="reviewNoteInput" maxlength="300" rows="2" placeholder="记下这场的BP思路、关键转折或下轮调整…">${esc(note)}</textarea><button class="btn sm primary" data-action="saveReviewNote" data-key="${esc(m.key)}">${icon('save', 13)} 保存笔记</button></div>
+      </div>
+      ${detail}
+    </div>`;
+    return shell({
+      kicker: 'V1.2.4 · REVIEW LAB', title: '赛后复盘室', body, bodyCls: 'review-lab-body',
+      foot: `${hasLiveReport ? `<button class="btn ghost" data-action="openMatchReport" data-id="${esc(m.reportId)}">${icon('book', 14)} 完整逐局战报</button>` : ''}<button class="btn ghost" data-action="openAnalytics">${icon('trend', 14)} 返回数据中心</button><button class="btn primary" data-action="closeModal">${icon('check', 16)} 关闭复盘</button>`
+    });
+  }
+
   function helpModal() {
     const body = `<div class="help-grid">
       <section><h4><span>01</span> 两种开局，一套体系</h4><p>「自建战队」由你命名、选色、定预算，从次级联赛（2014-2017 赛季为 LSPL，2018 赛季起为 LDL）起步，常规赛前 2 名可升级 LPL；「接手 LPL 俱乐部」则替换原经理，继承当年真实 LPL 参赛俱乐部（如 2024 赛季完整 17 队）之一的阵容与目标。LPL 参赛规模随年份还原历史：2013-2014 为 8 队、2018 为 14 队、2019 为 16 队、2020-2024 为 17 队、2025 为 16 队、2026 为 14 队；常规赛采用双循环赛制，奇数队数时每周 1 队轮空。两种模式的菜单、流程、数据展示与青训体系完全一致。董事会每赛季给出三项硬指标：常规赛排名、季后赛成绩、赛季末资金。开局可选难度：休闲 / 标准 / 硬核（影响每周收入与董事会耐心）。2015 赛季起在常规赛第 12 周（按赛季周数比例缩放）前后按真实名额规则决出季中冠军赛席位（2015-2022 为春季/常规赛积分头名 1 席，2023 起前 2 席且 1 号种子直通正赛；2020 年特别还原为季中杯 MSC 中韩对抗赛），季后赛结束后进入全球总决赛（2013 年 2 席、2014-2019 年 3 席、2020 年起 4 席）。国际赛完整还原入围赛、小组循环、对抗赛、瑞士轮（2023 起 S 赛，3 胜晋级 / 3 负淘汰，赛点局 BO3）、无重置双败（2023 起 MSI）与 BO5 淘汰阶段，比赛挂起联赛进行，可逐场直播、快模拟单场、推进至下一战、模拟本阶段或整届模拟，并支持历届史册回看。外援生态贴近真实 LPL：2013 年无韩援，2014 年韩援初现，2015-2016 为韩援潮（自由市场韩援候选较多），此后联赛以本土选手为绝对主体、适量引进韩援；越南外援历史上仅有 SofM 等极个别案例，欧美外援基本为零。LPL 规则首发最多同时上场 2 名外援（占外援名额者包括韩援、越援及 LMS 赛区注册选手，超过 2 人时默契受罚且换人/最优阵容会自动合规）；历史上仅 Doinb（2019 年底生效）、Scout（2021）、SofM（2021 年底）、Rookie（2021 年底）4 人获批 LPL 本土选手身份，获批后不再占用外援名额。2025 赛季起新增每年 3 月窗口（常规赛早期）的全球先锋赛（First Stand）：2025 年由联赛积分第 1 名出战 5 队 BO3 单循环 + 交叉半决赛 BO5，2026 年起由联赛前 2 名出战 8 队两组 GSL 双败 BO5 + 交叉半决赛 BO5。未签约的外部 LCK 韩援候选会在跨赛季时返回原赛区。</p></section>
@@ -2070,9 +2159,56 @@
       <section><h4><span>12</span> 退役与生涯规划</h4><p>退役完全由选手个人因素模拟：年龄曲线、相对生涯巅峰的下滑幅度、个人特质（劳模/训练狂延长生涯，玻璃人更易受困伤病）、累计伤停、士气与出场时间、合同年续约前景、征战年限与冠军荣誉。你可以在选手详情中查看「退役倾向」与具体原因，也可主动「商议提前退役」（放弃剩余薪资、免买断费，生涯档案收入「荣誉室 · 退役名人堂」）。生涯末期的老将也可能在赛季中主动表达退役想法，由你决定尊重退役、真诚挽留还是按合同留人。退役后选手按特质与领导力转型教练、解说、主播或青训导师。</p></section>
       <section><h4><span>13</span> 音效、语音解说与自定义语音包</h4><p>右上角「设置」可开启三类声音：① <strong>WebAudio 合成音效</strong>（纯代码生成，无需下载音频文件，GitHub Pages 与本地 file:// 均可用）；② <strong>TTS 语音解说</strong>（调用浏览器本地 speechSynthesis，支持切换普通话、粤语、英语等系统声音，可调语速/音调/音量；解说自动跳过低优先级节点避免落后于直播）；③ <strong>自定义语音包</strong>（为「一血、团战、大龙、龙魂远古龙、五杀、临场指挥、胜利、落败」8 个场景上传你自己的解说录音，优先于 TTS 播放）。录音只保存在你浏览器的 IndexedDB 本地库中，不上传任何服务器；你也可以直接把喜欢的英文/粤语/日语解说片段导入对应槽位。比赛直播顶栏有「音效」「解说」快捷开关，关闭比赛弹窗、跳过动画或进入结算页会自动停止所有声音。</p></section>
       <section><h4><span>14</span> Rust WASM 原生引擎与实战推演实验室</h4><p>正式比赛默认由使用 <strong>Rust 编写并编译为 WebAssembly（WASM）</strong>的原生模拟内核驱动：逐分钟对线经济、双向减员团战解算、小龙/龙魂/远古龙、虚空巢虫与先锋、大龙逼团与高地决胜团都在原生内核中以纯数值方式高速推进，再由界面层组装中文战报、BP 英雄与战术地图帧。WASM 二进制已内联在页面脚本中，因此双击本地文件（file://）或部署到 GitHub Pages 都能直接运行；若浏览器不支持 WebAssembly 或运行异常，会自动无缝回退到内置 JavaScript 引擎。战术页右上角或「赛前情报」弹窗中的<strong>「实战推演实验室」</strong>可利用原生批量蒙特卡洛能力，在几百毫秒内对比 5 套战术风格针对指定对手的数千个系列赛胜率、大比分与时长分布，并支持一键采用推荐战术。</p></section>
-      <section><h4><span>15</span> 三大国际赛与拳头「冠军定制削弱」蓝贴</h4><p>只有全球先锋赛（First Stand，2025 年起）、季中冠军赛（MSI）与全球总决赛（S 赛）三大国际赛冠军夺冠后，拳头平衡团队才会发布定制削弱蓝贴（2020 MSC 季中杯等特殊赛事不触发）。同一时间只生效最新一份主补丁，旧蓝贴自动归档。蓝贴包含双层机制：① 英雄本体削弱（全服生效）：点名冠军五人首发最招牌的 5 个英雄直接削弱本体数值——所有队伍只要选手英雄池里带有这些英雄，都会按其在池内的排位权重承受实战惩罚，BP 中选出被削英雄时阵容收益也同步下降，同时各队在 BP 阶段会优先避开这些版本陷阱英雄；② 被削冠军专属针对：冠军队因五人本命被点名吃满英雄削弱，还额外承受「冠军研究针对」，若继续使用夺冠战术风格（非均衡）再吃「夺冠体系针对」。惩罚随联赛周数线性消退；S 赛蓝贴在休赛期蓄力，新赛季第 1 周满威力生效。若我方夺冠被削：① 前往「训练与战术」切换非被针对战术，立即免疫体系针对；② 启用不含被削英雄的替补/轮换调整英雄池；③ 在蓝贴或大厅点击「版本适应特训」（250 万资金，每份蓝贴限一次）将剩余影响周期压缩至 45% 并提升全队士气。国际赛大厅与「荣誉室」可随时回看历届蓝贴。</p></section>
+      <section><h4><span>15</span> 数据中心与复盘室（1.2.4）</h4><p>侧栏「数据中心」自动把常规赛、季后赛与国际赛的逐局战报归档为可分析的战术台账：系列赛 / 小局胜率、场均经济差、一血率、小龙控制率、胜负序列与逐局经济差走势；「选手表现」按场均评分汇总 KDA、伤害、经济与常用英雄；「BP 偏好」统计高频选用（含胜率）与禁用。点任一「进入复盘」打开赛后复盘室，可看我方视角的经济差曲线、三阶段评分、关键转折点、BP 对位，并写下随存档保存的教练笔记。跨赛季时自动归档上一赛季战报，纯只读统计，不影响比赛结果。</p></section>
+      <section><h4><span>16</span> 三大国际赛与拳头「冠军定制削弱」蓝贴</h4><p>只有全球先锋赛（First Stand，2025 年起）、季中冠军赛（MSI）与全球总决赛（S 赛）三大国际赛冠军夺冠后，拳头平衡团队才会发布定制削弱蓝贴（2020 MSC 季中杯等特殊赛事不触发）。同一时间只生效最新一份主补丁，旧蓝贴自动归档。蓝贴包含双层机制：① 英雄本体削弱（全服生效）：点名冠军五人首发最招牌的 5 个英雄直接削弱本体数值——所有队伍只要选手英雄池里带有这些英雄，都会按其在池内的排位权重承受实战惩罚，BP 中选出被削英雄时阵容收益也同步下降，同时各队在 BP 阶段会优先避开这些版本陷阱英雄；② 被削冠军专属针对：冠军队因五人本命被点名吃满英雄削弱，还额外承受「冠军研究针对」，若继续使用夺冠战术风格（非均衡）再吃「夺冠体系针对」。惩罚随联赛周数线性消退；S 赛蓝贴在休赛期蓄力，新赛季第 1 周满威力生效。若我方夺冠被削：① 前往「训练与战术」切换非被针对战术，立即免疫体系针对；② 启用不含被削英雄的替补/轮换调整英雄池；③ 在蓝贴或大厅点击「版本适应特训」（250 万资金，每份蓝贴限一次）将剩余影响周期压缩至 45% 并提升全队士气。国际赛大厅与「荣誉室」可随时回看历届蓝贴。</p></section>
     </div>`;
     return shell({ kicker: 'HOW TO PLAY', title: '玩法说明', body, bodyCls: 'help-body', foot: `<button class="btn primary" data-action="closeModal">${icon('check', 16)} 明白了</button>` });
+  }
+
+  /* ------------------------------ v1.2.4 复盘模块（嵌入单局详情） ------------------------------ */
+  function reviewModulesHTML(series, gameIdx, opts) {
+    const R = E.buildGameReview(series, gameIdx, opts.side);
+    if (!R) return '';
+    const marks = R.curve.filter((p) => p.type && p.type !== 'end' && /fight|baron|elder|penta|command/.test(p.type)).slice(0, 8);
+    const phaseCards = R.phases.map((p) => `<div class="rv-phase ${p.gold >= 0 ? 'pos' : 'neg'}">
+      <span class="rv-phase-name">${p.name}<small>${p.range}</small></span>
+      <b>${p.gold >= 0 ? '+' : ''}${fmt(p.gold)}</b>
+      <div class="rv-phase-score"><i style="width:${Math.round(p.score / 10 * 100)}%"></i></div>
+      <small>阶段评分 ${p.score.toFixed(1)}</small>
+    </div>`).join('');
+    const turns = R.turns.length ? R.turns.map((t) => `<li class="rv-turn ${t.delta >= 0 ? 'pos' : 'neg'}">
+      <span class="rv-turn-min">${t.min}′</span><b>${t.delta >= 0 ? '+' : ''}${fmt(t.delta)}</b><span>${esc(t.text || '经济差急剧变化')}</span>
+    </li>`).join('') : '<li class="rv-turn-empty">本局没有超过 2000 经济差的剧烈转折，属于平稳推进。</li>';
+    const pickRow = (side) => D.ROLES.map((role) => {
+      const ch = (R.draft['picks' + side] || {})[role];
+      return `<span class="rv-bp-cell"><small>${D.ROLE_META[role].name}</small><b>${ch ? esc(ch) : '—'}</b></span>`;
+    }).join('');
+    const bans = (arr) => arr.length ? arr.map((c) => `<span class="rv-ban-chip">${esc(c)}</span>`).join('') : '<small>—</small>';
+    const own = opts.side === 'B' ? 'B' : 'A';
+    const opp = own === 'A' ? 'B' : 'A';
+    return `<div class="rv-modules">
+      <div class="rv-mod-card">
+        <div class="rv-mod-head"><span>${icon('trend', 15)} 经济差曲线（我方视角）</span><small>终局 ${R.goldDiff >= 0 ? '+' : ''}${fmt(R.goldDiff)} · ${R.duration} 分钟</small></div>
+        ${global.RiftViews && global.RiftViews.reviewCurveSVG ? global.RiftViews.reviewCurveSVG(R.curve, { height: 196, marks }) : ''}
+      </div>
+      <div class="rv-mod-grid">
+        <div class="rv-mod-card">
+          <div class="rv-mod-head"><span>${icon('bolt', 15)} 三阶段评分</span><small>按经济差换算</small></div>
+          <div class="rv-phases">${phaseCards}</div>
+        </div>
+        <div class="rv-mod-card">
+          <div class="rv-mod-head"><span>${icon('flame', 15)} 关键转折点</span><small>经济差波动 ≥ 2000</small></div>
+          <ul class="rv-turns">${turns}</ul>
+        </div>
+      </div>
+      <div class="rv-mod-card">
+        <div class="rv-mod-head"><span>${icon('shield', 15)} BP 对位复盘</span><small>阵容契合 ${R.draft.fitA.toFixed(1)} : ${R.draft.fitB.toFixed(1)}${R.draft.edge ? ` · 差值 ${R.draft.edge > 0 ? '+' : ''}${R.draft.edge}` : ''}</small></div>
+        <div class="rv-bp-grid">
+          <div class="rv-bp-side ${own === 'A' ? 'mine' : ''}"><span class="rv-bp-tag">${own === 'A' ? '我方 · 蓝方' : '我方 · 红方'}</span><div class="rv-bp-picks">${pickRow(own)}</div><div class="rv-bp-bans"><small>禁用</small>${bans(R.draft[`bans${own.toUpperCase()}`])}</div></div>
+          <div class="rv-bp-side ${opp === 'A' ? 'mine' : ''}"><span class="rv-bp-tag">${opp === 'A' ? '对手 · 蓝方' : '对手 · 红方'}</span><div class="rv-bp-picks">${pickRow(opp)}</div><div class="rv-bp-bans"><small>禁用</small>${bans(R.draft[`bans${opp.toUpperCase()}`])}</div></div>
+        </div>
+      </div>
+    </div>`;
   }
 
   /* ------------------------------ 比赛详情（静态 / 实时共用） ------------------------------ */
@@ -2118,6 +2254,7 @@
       </li>`;
     }).join('');
     return `<div class="gd-wrap" data-game-idx="${gi}">
+      ${opts.review ? reviewModulesHTML(series, gi, opts) : ''}
       <div class="gd-tabs">${tabs}</div>
       <div class="gd-scoreline">
         <div class="gd-team home ${g.winnerSide === 'A' ? 'win' : ''}">${crest(series.homeId, 42)}<div><strong>${esc(home.name)}</strong><small>${g.winnerSide === 'A' ? '本局胜者' : ''}</small></div></div>
@@ -2383,6 +2520,6 @@
   global.RiftModals = {
     shell, onboardingModal, youthDetailModal, eventModal, eventOutcomeModal, lineupPickerModal, playerDetailModal, offerModal,
     confirmModal, scoutModal, simLabModal, teamInfoModal, regularEndModal, roundReadyModal, seasonSummaryModal,
-    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, patchNotes122Modal, patchNotes123Modal, promotionCeremonyModal, ldlLineupModal, ldlStandingsModal, ldlSeasonFinaleModal, ldlHonorsModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
+    newSeasonConfirmModal, newSeasonModal, savesModal, helpModal, patchNotesModal, patchNotes121Modal, patchNotes122Modal, patchNotes123Modal, patchNotes124Modal, reviewModal, reviewModulesHTML, promotionCeremonyModal, ldlLineupModal, ldlStandingsModal, ldlSeasonFinaleModal, ldlHonorsModal, demandModal, settingsModal, voicePackSectionHTML, ttsVoiceOptionsHTML, gameDetailHTML, miniDuel, clubDetailModal, renameYouthModal, intlReportModal, riotPatchModal, trophyCeremonyModal, historyLoreModal, sponsorNegotiationModal, pauseTacticModal, substitutionModal, interviewModal, INTL_STAGE
   };
 })(typeof window !== 'undefined' ? window : globalThis);
